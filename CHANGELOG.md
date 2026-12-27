@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 更新中英文 README，补充正式公网入口 `https://start.mugsun.com`、在线
+  `curl` 下载及默认直连线上的 CLI 用法示例。
+
 ### Added
 
 - 从零重建 `mugsun-start` 仓库骨架，移除 Spring Initializr 与 Apache NOTICE 遗留。

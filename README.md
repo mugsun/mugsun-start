@@ -1,12 +1,12 @@
 # mugsun-start
 
-[English](./README_EN.md) | [文档](https://docs.mugsun.com/start/) | [接口契约](./docs/api-contract.md)
+[English](./README_EN.md) | [在线使用](https://start.mugsun.com) | [文档](https://docs.mugsun.com/start/) | [接口契约](./docs/api-contract.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 [![JDK 21](https://img.shields.io/badge/JDK-21%2B-ED8B00.svg)](#本地运行)
 [![Spring Boot 4.1.3](https://img.shields.io/badge/Spring%20Boot-4.1.3-6DB33F.svg)](#架构与目录)
 
-Mugsun 开源生态的官方项目脚手架生成器（`start.mugsun.com`）。选择工程形态、可选模块、数据库方言或 `mugsun-core` Starter，实时预览目录树与关键源码，一键下载确定性 ZIP 或通过 CLI 初始化可编译运行的工程。
+Mugsun 开源生态的官方项目脚手架生成器（[start.mugsun.com](https://start.mugsun.com)）。选择工程形态、可选模块、数据库方言或 `mugsun-core` Starter，实时预览目录树与关键源码，一键下载确定性 ZIP 或通过 CLI 初始化可编译运行的工程。
 
 ## 支持的工程形态
 
@@ -49,6 +49,25 @@ Mugsun 开源生态的官方项目脚手架生成器（`start.mugsun.com`）。�
 
 完整请求/响应格式、错误码与校验规则见 [`docs/api-contract.md`](./docs/api-contract.md)。
 
+## 在线使用
+
+直接访问 **[start.mugsun.com](https://start.mugsun.com)** 使用在线向导，支持四类工程形态、七大数据库方言、目录与源码实时预览及确定性 ZIP 下载。
+
+也可以通过 `curl` 直接从线上服务下载工程包或检查健康状态：
+
+```bash
+# 下载独立业务服务
+curl -fSL -o demo-service.zip \
+  'https://start.mugsun.com/starter.zip?type=starter-service&artifactId=demo-service&starters=web,i18n,trace,doc'
+
+# 下载全栈平台（PostgreSQL 16 + AI 模块）
+curl -fSL -o acme-erp.zip \
+  'https://start.mugsun.com/starter.zip?type=fullstack&groupId=com.acme&artifactId=acme-erp&database=postgresql&modules=ai'
+
+# 检查线上服务状态
+curl -fsS https://start.mugsun.com/healthz
+```
+
 ## 本地运行
 
 ### 1. 启动生成服务（JDK 21）
@@ -78,7 +97,12 @@ pnpm dev
 ### 3. 使用 CLI（`create-mugsun`）
 
 ```bash
-npx create-mugsun my-app --type starter-service --server http://localhost:8090
+# 源码构建薄客户端（默认直连 https://start.mugsun.com）
+cd cli && pnpm install && pnpm build
+node dist/cli.js my-app --type starter-service --starters web,i18n,trace,doc --yes
+
+# 指向本地或自托管生成服务
+node dist/cli.js my-app --type starter-service --server http://localhost:8090
 ```
 
 ## 相关仓库

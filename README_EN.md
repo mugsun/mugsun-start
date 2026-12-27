@@ -1,12 +1,12 @@
 # mugsun-start
 
-[中文](./README.md) | [Docs](https://docs.mugsun.com/en/start/) | [API Contract](./docs/api-contract.md)
+[中文](./README.md) | [Live Site](https://start.mugsun.com) | [Docs](https://docs.mugsun.com/en/start/) | [API Contract](./docs/api-contract.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 [![JDK 21](https://img.shields.io/badge/JDK-21%2B-ED8B00.svg)](#run-locally)
 [![Spring Boot 4.1.3](https://img.shields.io/badge/Spring%20Boot-4.1.3-6DB33F.svg)](#layout)
 
-The official project scaffold generator for the Mugsun open-source ecosystem (`start.mugsun.com`). Choose a project type, optional modules, database dialect, or `mugsun-core` starters, preview the directory tree and key files in real time, and download a deterministic ZIP or scaffold directly via CLI.
+The official project scaffold generator for the Mugsun open-source ecosystem ([start.mugsun.com](https://start.mugsun.com)). Choose a project type, optional modules, database dialect, or `mugsun-core` starters, preview the directory tree and key files in real time, and download a deterministic ZIP or scaffold directly via CLI.
 
 ## Supported Project Types
 
@@ -49,6 +49,25 @@ The official project scaffold generator for the Mugsun open-source ecosystem (`s
 
 See [`docs/api-contract.md`](./docs/api-contract.md) for complete schemas, error codes, and validation rules.
 
+## Use Online
+
+Open **[start.mugsun.com](https://start.mugsun.com)** directly to generate projects across all four active project types and seven database dialects with live source preview and deterministic ZIP downloads.
+
+You can also download archives or check service status via `curl`:
+
+```bash
+# Download a standalone service
+curl -fSL -o demo-service.zip \
+  'https://start.mugsun.com/starter.zip?type=starter-service&artifactId=demo-service&starters=web,i18n,trace,doc'
+
+# Download a full-stack workspace (PostgreSQL 16 + AI module)
+curl -fSL -o acme-erp.zip \
+  'https://start.mugsun.com/starter.zip?type=fullstack&groupId=com.acme&artifactId=acme-erp&database=postgresql&modules=ai'
+
+# Check live service status
+curl -fsS https://start.mugsun.com/healthz
+```
+
 ## Run Locally
 
 ### 1. Start the generator service (JDK 21)
@@ -78,7 +97,12 @@ Open <http://localhost:3093>. Set `VITE_API_BASE=http://localhost:8090` in `web/
 ### 3. Run the CLI (`create-mugsun`)
 
 ```bash
-npx create-mugsun my-app --type starter-service --server http://localhost:8090
+# Build the thin client from source (defaults to https://start.mugsun.com)
+cd cli && pnpm install && pnpm build
+node dist/cli.js my-app --type starter-service --starters web,i18n,trace,doc --yes
+
+# Point at a local or self-hosted generator server
+node dist/cli.js my-app --type starter-service --server http://localhost:8090
 ```
 
 ## Related Repositories
