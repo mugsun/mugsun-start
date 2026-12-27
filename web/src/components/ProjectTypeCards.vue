@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Select, ArrowDown, ArrowUp } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowUp } from '@element-plus/icons-vue'
 import type { FutureExtensionMeta, ProjectTypeMeta } from '@/api'
+import { metadata } from '@/lib/store'
 import { loc } from '@/lib/l10n'
-import { projectTypeIcon } from './moduleIcons'
 
 const props = defineProps<{
   types: ProjectTypeMeta[]
@@ -27,167 +27,250 @@ function displayDesc(ty: ProjectTypeMeta): string {
   return te(key) ? t(key) : loc(ty.description, locale.value)
 }
 
+const activeType = computed(() => props.types.find((ty) => ty.id === model.value) ?? props.types[0] ?? null)
+
+const platformMeta = computed(() => {
+  const p = metadata.value?.platform
+  if (!p) return ''
+  return `v${p.mugsunCoreVersion} · JDK ${p.javaVersion}`
+})
+
+const segCols = computed(() => Math.min(Math.max(props.types.length, 1), 5))
+
 const plannedItems = computed(() =>
   props.plannedTypes.map((pt) => ({
     id: pt.id,
-    name: loc(pt.name, locale.value),
-    description: loc(pt.description, locale.value),
+    name: pt.id === 'cloud' ? t('type.plannedTitle') : loc(pt.name, locale.value),
+    note: pt.id === 'cloud' ? t('type.plannedNote') : loc(pt.description, locale.value),
     ext: props.futureExtensions[pt.id]
   }))
 )
 </script>
 
 <template>
-  <section class="step-block" aria-labelledby="h-type">
-    <div class="step-head">
-      <span class="step-num" aria-hidden="true">1</span>
-      <h2 id="h-type">{{ t('step.s1') }}</h2>
+  <section class="rail-group" aria-labelledby="h-type">
+    <div class="group-head">
+      <h2 id="h-type" class="group-title">{{ t('type.sectionTitle') }}</h2>
+      <span v-if="platformMeta" class="group-meta">{{ platformMeta }}</span>
     </div>
 
-    <div v-if="loading && !types.length" class="type-grid">
-      <el-skeleton v-for="i in 4" :key="i" :rows="2" animated class="sk-card" />
+    <div v-if="loading && !types.length" class="seg-skeleton">
+      <el-skeleton :rows="1" animated />
     </div>
 
-    <el-radio-group v-else v-model="model" class="type-grid" :aria-label="t('step.s1')">
+    <el-radio-group
+      v-else
+      v-model="model"
+      class="segmented"
+      :style="{ '--seg-cols': segCols }"
+      :aria-label="t('type.sectionTitle')"
+    >
       <el-radio
         v-for="ty in types"
         :key="ty.id"
         :value="ty.id"
         :data-project-type="ty.id"
-        class="type-card"
-        :class="{ on: model === ty.id }"
+        class="seg-item"
+        :class="{ active: model === ty.id }"
       >
-        <div class="card-top">
-          <el-icon class="type-ico" :size="16" aria-hidden="true"><component :is="projectTypeIcon(ty.id)" /></el-icon>
-          <span class="t">{{ displayTitle(ty) }}</span>
-          <el-icon v-if="model === ty.id" class="check" aria-hidden="true"><Select /></el-icon>
-        </div>
-        <span class="d">{{ displayDesc(ty) }}</span>
+        {{ displayTitle(ty) }}
       </el-radio>
     </el-radio-group>
 
-    <div v-if="plannedItems.length" class="planned-strip">
-      <div class="planned-bar">
-        <span class="planned-text">{{ t('type.plannedStrip') }}</span>
-        <button
-          type="button"
-          class="planned-toggle"
-          :aria-expanded="showPlannedDetail"
-          @click="showPlannedDetail = !showPlannedDetail"
-        >
-          <span>{{ showPlannedDetail ? t('type.plannedCollapse') : t('type.plannedToggle') }}</span>
-          <el-icon :size="12" aria-hidden="true">
-            <ArrowUp v-if="showPlannedDetail" />
-            <ArrowDown v-else />
-          </el-icon>
-        </button>
-      </div>
-      <div v-if="showPlannedDetail" class="planned-detail">
-        <div v-for="item in plannedItems" :key="item.id" class="planned-row">
-          <div class="planned-title">
-            <strong>{{ item.name }}</strong>
-            <code v-if="item.ext?.targetRepo">{{ item.ext.targetRepo }}</code>
-          </div>
-          <p class="planned-note">{{ item.ext ? loc(item.ext.notes, locale) : item.description }}</p>
-          <p v-if="item.ext?.plannedCapabilities?.length" class="planned-caps">
-            <span class="cap-label">{{ t('type.plannedCapabilities') }}：</span>
-            <code>{{ item.ext.plannedCapabilities.join(' · ') }}</code>
-          </p>
+    <div class="caption-row">
+      <p v-if="activeType" class="rail-caption">{{ displayDesc(activeType) }}</p>
+      <button
+        v-if="plannedItems.length"
+        type="button"
+        class="planned-strip"
+        data-testid="toggle-planned"
+        :aria-expanded="showPlannedDetail"
+        @click="showPlannedDetail = !showPlannedDetail"
+      >
+        <span>{{ t('type.plannedBadge') }}</span>
+        <el-icon :size="12" aria-hidden="true">
+          <ArrowUp v-if="showPlannedDetail" />
+          <ArrowDown v-else />
+        </el-icon>
+      </button>
+    </div>
+
+    <div v-if="showPlannedDetail && plannedItems.length" class="planned-detail" data-testid="planned-detail">
+      <div v-for="item in plannedItems" :key="item.id" class="planned-row">
+        <div class="planned-title">
+          <strong>{{ item.name }}</strong>
+          <code v-if="item.ext?.targetRepo">{{ item.ext.targetRepo }}</code>
         </div>
+        <p class="planned-note">{{ item.note }}</p>
+        <p v-if="item.ext?.plannedCapabilities?.length" class="planned-caps">
+          <span>{{ t('type.plannedCapabilities') }}：</span>
+          <code>{{ item.ext.plannedCapabilities.join(' · ') }}</code>
+        </p>
       </div>
     </div>
   </section>
 </template>
 
 <style scoped>
-.step-block { min-width: 0; }
-.step-head { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; }
-.step-num {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  background: var(--brand-tint);
-  border: 1px solid var(--brand-border);
-  color: var(--link);
+.rail-group {
+  min-width: 0;
+}
+
+.group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.group-title {
+  margin: 0;
   font-size: 12px;
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
+  color: var(--text-2);
+  letter-spacing: 0.02em;
 }
-.step-head h2 { font-size: 15px; font-weight: 600; margin: 0; color: var(--text-primary); line-height: 1.4; }
-.type-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; }
-@media (max-width: 639px) { .type-grid { grid-template-columns: minmax(0, 1fr); } }
-.sk-card { padding: 14px; border-radius: 8px; background: var(--bg-surface); }
-.type-card.el-radio {
+
+.group-meta {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(var(--seg-cols, 4), minmax(0, 1fr));
+  padding: 3px;
+  border-radius: 7px;
+  background: var(--bg-muted);
+  gap: 2px;
+  width: 100%;
+}
+
+.seg-item.el-radio {
   position: relative;
   width: 100%;
-  box-sizing: border-box;
-  min-width: 0;
-  height: auto;
+  height: 30px;
   margin: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  align-items: flex-start;
-  white-space: normal;
-  transition: border-color 0.15s, background-color 0.15s;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  transition: background-color 0.14s, color 0.14s, border-color 0.14s;
 }
-.type-card.el-radio:hover { border-color: var(--border-hover); }
-.type-card.on {
-  border: 1.5px solid var(--sel-border);
-  background: var(--brand-tint);
-  padding: 11.5px 13.5px;
+
+.seg-item.el-radio:hover:not(.active) {
+  color: var(--text-1);
 }
-.type-card.on:hover { border-color: var(--sel-border); }
-.type-card :deep(.el-radio__input) { position: absolute; opacity: 0; pointer-events: none; }
-.type-card :deep(.el-radio__label) {
+
+.seg-item.active {
+  background: var(--bg);
+  border-color: var(--border);
+}
+
+.seg-item :deep(.el-radio__input) {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.seg-item :deep(.el-radio__label) {
   padding: 0;
-  min-width: 0;
-  width: 100%;
-  white-space: normal;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.seg-item.active :deep(.el-radio__label) {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.seg-item:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.caption-row {
+  margin-top: 7px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
-.type-card:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
-.card-top { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.type-ico { color: var(--text-secondary); flex: none; }
-.type-card.on .type-ico { color: var(--link); }
-.t { font-size: 14px; font-weight: 600; color: var(--text-primary); line-height: 1.35; flex: 1; min-width: 0; }
-.check { color: var(--link); font-size: 15px; flex: none; }
-.d { font-size: 12.5px; color: var(--text-secondary); line-height: 1.45; font-weight: 400; }
 
-.planned-strip { margin-top: 10px; }
-.planned-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--text-muted); }
-.planned-toggle {
+.rail-caption {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-3);
+  line-height: 1.45;
+}
+
+.planned-strip {
   appearance: none;
   border: 0;
   background: transparent;
   padding: 0;
+  align-self: flex-start;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  font-family: inherit;
+  gap: 4px;
+  font-family: var(--sans);
   font-size: 12px;
-  color: var(--link);
+  color: var(--text-3);
   cursor: pointer;
+  transition: color 0.14s;
 }
-.planned-toggle:hover { text-decoration: underline; }
+
+.planned-strip:hover {
+  color: var(--text-1);
+}
+
 .planned-detail {
   margin-top: 8px;
-  padding: 12px 14px;
-  border-radius: 8px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  font-size: 12.5px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font-size: 12px;
 }
-.planned-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; color: var(--text-primary); }
-.planned-title code { font-family: var(--mono); font-size: 11.5px; color: var(--text-secondary); }
-.planned-note { margin: 0 0 6px; color: var(--text-secondary); line-height: 1.5; }
-.planned-caps { margin: 0; font-size: 12px; color: var(--text-secondary); }
-.planned-caps code { font-family: var(--mono); font-size: 11.5px; color: var(--text-regular); }
+
+.planned-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+  color: var(--text-1);
+}
+
+.planned-title code {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.planned-note {
+  margin: 0 0 6px;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.planned-caps {
+  margin: 0;
+  color: var(--text-3);
+  line-height: 1.5;
+}
+
+.planned-caps code {
+  font-family: var(--mono);
+  color: var(--text-2);
+}
 </style>

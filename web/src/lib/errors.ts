@@ -13,8 +13,8 @@ const FALLBACK_KEY: Record<string, string> = {
   UNSUPPORTED_OPTION: 'bar.unsupported',
   INVALID_PARAMETER: 'bar.invalidOther',
   OPTION_NOT_APPLICABLE: 'bar.optionNotApplicable',
-  BINARY_FILE_NOT_PREVIEWABLE: 'explore.binaryError',
-  FILE_NOT_FOUND: 'explore.notFound',
+  BINARY_FILE_NOT_PREVIEWABLE: 'studio.binaryError',
+  FILE_NOT_FOUND: 'studio.notFound',
   TEMPLATE_UNAVAILABLE: 'bar.templateUnavailable'
 }
 

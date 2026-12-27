@@ -7,15 +7,14 @@ import { WarningFilled } from '@element-plus/icons-vue'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import enLocale from 'element-plus/es/locale/lang/en'
 import AppHeader from './components/AppHeader.vue'
-import QuickPresets from './components/QuickPresets.vue'
 import ProjectTypeCards from './components/ProjectTypeCards.vue'
 import ProjectForm from './components/ProjectForm.vue'
 import DatabaseSelector from './components/DatabaseSelector.vue'
 import ModuleList from './components/ModuleList.vue'
 import StarterSelector from './components/StarterSelector.vue'
 import AppOptionsForm from './components/AppOptionsForm.vue'
-import WorkspacePanel from './components/WorkspacePanel.vue'
-import ExploreModal from './components/ExploreModal.vue'
+import BuiltInFooter from './components/BuiltInFooter.vue'
+import StudioCanvas from './components/StudioCanvas.vue'
 import ActionBar from './components/ActionBar.vue'
 import StartDrawer from './components/StartDrawer.vue'
 import { api, apiBase, usingMock, ApiError, isAbort, type DownloadProgress } from './api'
@@ -32,9 +31,12 @@ import {
   currentTypeMeta,
   isMobileOnly,
   databases,
+  starters,
   missingSources,
   loadMetadata,
   loadPreview,
+  previewRequestKey,
+  previewState,
   requestKey,
   applyQuery,
   toRequest,
@@ -67,14 +69,12 @@ const downloadProgress = ref<DownloadProgress | null>(null)
 const invalidCount = ref(0)
 const drawer = ref(false)
 const downloaded = ref(false)
-const guideAvailable = ref(false)
-const exploreOpen = ref(false)
-const exploreTargetPath = ref<string | null>(null)
+const mobilePane = ref<'config' | 'studio'>('config')
 
-const footerBaseline = computed(() => {
-  const p = metadata.value?.platform
-  if (!p) return ''
-  return t('footerBaseline', { core: p.mugsunCoreVersion, boot: p.springBootVersion, java: p.javaVersion })
+// starter-service 形态下，若未勾选任何需要数据库的 Starter（如 MyBatis / Testcontainers），柔和弱化数据库区提示
+const dbSectionDimmed = computed(() => {
+  if (!currentTypeMeta.value?.supportsStarters) return false
+  return !starters.value.some((s) => s.requiresDatabase && form.starters.includes(s.id))
 })
 
 applyQuery(location.search)
@@ -83,28 +83,30 @@ onMounted(() => {
   void loadMetadata()
 })
 
-// 首页移除底部目录树后，由根组件统一驱动实时目录与文件规模预览（防抖 280ms）
-// 若前端已检测到字段格式/关键字非法，则跳过静默预览，避免浏览器控制台出现预期内的 HTTP 400 噪音
+// 合并去重：仅由单一 computed(metaState === 'ready' ? requestKey() : '') 驱动预览，
+// 彻底根除首次挂载时 metaState 与 requestKey 双重触发 POST /api/v1/preview 的竞态取消。
 const debouncedPreview = useDebounceFn(() => {
+  if (metaState.value !== 'ready') return
+  const key = requestKey()
+  if (key === previewRequestKey.value && previewState.value === 'ready') return
   if (hasClientValidationErrors(toRequest(), metadata.value)) return
   void loadPreview()
-}, 280)
+}, 250)
 
-watch(requestKey, () => {
-  if (metaState.value === 'ready') debouncedPreview()
-})
 watch(
-  metaState,
-  (s) => {
-    if (s === 'ready') void loadPreview()
+  () => (metaState.value === 'ready' ? requestKey() : ''),
+  (key, prevKey) => {
+    if (!key) return
+    if (!prevKey) {
+      if (key !== previewRequestKey.value && !hasClientValidationErrors(toRequest(), metadata.value)) {
+        void loadPreview()
+      }
+      return
+    }
+    debouncedPreview()
   },
   { immediate: true }
 )
-
-function openExplore(path?: string) {
-  exploreTargetPath.value = path ?? null
-  exploreOpen.value = true
-}
 
 function openGuide(fromDownload = false) {
   downloaded.value = fromDownload
@@ -125,7 +127,10 @@ async function download() {
     bad = topBad + addonBad
   }
   invalidCount.value = bad
-  if (invalidCount.value > 0) return
+  if (invalidCount.value > 0) {
+    if (compactLayout.value) mobilePane.value = 'config'
+    return
+  }
 
   generating.value = true
   slow.value = false
@@ -149,7 +154,6 @@ async function download() {
       setFallbackDownloadInfo(outcome.filename, outcome.sizeBytes)
     }
     downloadError.value = null
-    guideAvailable.value = true
     openGuide(true)
   } catch (e) {
     if (isAbort(e)) return
@@ -170,6 +174,7 @@ function handleGenerateError(e: unknown) {
   const n = applyServerErrors(err)
   if (n) {
     invalidCount.value = n
+    if (compactLayout.value) mobilePane.value = 'config'
     void (async () => {
       if (isMobileOnly.value) {
         const focusedApp = (await standaloneAppRef.value?.focusFirstServerError()) ?? false
@@ -203,35 +208,66 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 
 <template>
   <el-config-provider :locale="epLocale">
-    <AppHeader :narrow="narrow" :dark="isDark" @toggle-dark="toggleDark()" />
-    <div v-if="!online" class="offline" role="alert">{{ t('offline') }}</div>
+    <div class="app-shell" :class="{ 'is-compact': compactLayout }">
+      <AppHeader
+        :narrow="narrow"
+        :compact-layout="compactLayout"
+        :dark="isDark"
+        :generating="generating"
+        :download-progress="downloadProgress"
+        @toggle-dark="toggleDark()"
+        @share="share"
+        @download="download"
+      />
 
-    <div class="page-shell">
-      <div class="hero-grid-bg" aria-hidden="true" />
-      <main class="page" :class="{ 'has-mobile-bar': compactLayout }">
-        <div class="hero">
-          <h1>{{ t('title') }}</h1>
-          <p>{{ t('subtitle') }}</p>
-        </div>
+      <div v-if="!online" class="offline" role="alert">{{ t('offline') }}</div>
 
-        <div v-if="metaState === 'error'" class="meta-error" role="alert">
-          <el-icon :size="30" class="err-icon" aria-hidden="true"><WarningFilled /></el-icon>
+      <div v-if="metaState === 'error'" class="meta-error-wrap">
+        <div class="meta-error" role="alert">
+          <el-icon :size="28" class="err-icon" aria-hidden="true"><WarningFilled /></el-icon>
           <p>{{ t('modules.loadError') }}</p>
           <el-button type="primary" @click="loadMetadata()">{{ t('modules.retry') }}</el-button>
         </div>
+      </div>
 
-        <template v-else>
-          <QuickPresets v-if="metaState === 'ready'" />
+      <div v-else-if="metaState === 'loading'" class="studio-loading">
+        <aside class="rail-skeleton"><el-skeleton :rows="10" animated /></aside>
+        <main class="canvas-skeleton"><el-skeleton :rows="12" animated /></main>
+      </div>
 
-          <div v-if="metaState === 'loading'" class="workbench">
-            <div class="sk-box"><el-skeleton :rows="8" animated /></div>
-            <div class="sk-box"><el-skeleton :rows="6" animated /></div>
+      <template v-else>
+        <!-- <1024px 移动端：顶部双段切换器（配置 | 预览与启动），解除 100vh 锁屏 -->
+        <div v-if="compactLayout" class="mobile-switch-bar" data-testid="mobile-pane-switch">
+          <div class="mobile-segmented" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              class="mseg-btn"
+              :class="{ active: mobilePane === 'config' }"
+              :aria-selected="mobilePane === 'config'"
+              data-testid="mobile-tab-config"
+              @click="mobilePane = 'config'"
+            >
+              {{ t('studio.mobileTabConfig') }}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="mseg-btn"
+              :class="{ active: mobilePane === 'studio' }"
+              :aria-selected="mobilePane === 'studio'"
+              data-testid="mobile-tab-studio"
+              @click="mobilePane = 'studio'"
+            >
+              {{ t('studio.mobileTabPreview') }}
+            </button>
           </div>
+        </div>
 
-          <div v-else class="workbench">
-            <!-- 左栏（61%）：1 / 2 / 3 极简分步流，以 1px 细分割线建立层级 -->
-            <div class="steps-col">
-              <!-- Step 1: 项目形态 -->
+        <main class="studio" :class="{ compact: compactLayout }">
+          <!-- 左检查器栏（clamp(390px, 32vw, 456px)）：独立滚动 + 吸底静默内置能力条 -->
+          <aside v-show="!compactLayout || mobilePane === 'config'" class="rail" data-testid="inspector-rail">
+            <div class="rail-scroll">
               <ProjectTypeCards
                 v-model="form.projectType"
                 :types="activeProjectTypes"
@@ -240,193 +276,244 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                 :loading="false"
               />
 
-              <!-- Step 2: 命名与数据库（或 mobile-app 基础信息 + 折叠第 3 步） -->
-              <section class="step-section" aria-labelledby="h-step2">
-                <div class="step-head">
-                  <span class="step-num" aria-hidden="true">2</span>
-                  <h2 id="h-step2">{{ isMobileOnly ? t('step.s2Mobile') : t('step.s2') }}</h2>
-                </div>
+              <template v-if="isMobileOnly">
+                <AppOptionsForm ref="standaloneAppRef" :standalone="true">
+                  <template #extra-identity>
+                    <ProjectForm ref="formRef" />
+                  </template>
+                </AppOptionsForm>
+              </template>
 
-                <template v-if="isMobileOnly">
-                  <AppOptionsForm ref="standaloneAppRef" :standalone="true">
-                    <template #extra-identity>
-                      <ProjectForm ref="formRef" />
-                    </template>
-                  </AppOptionsForm>
-                </template>
+              <template v-else>
+                <ProjectForm ref="formRef" />
 
-                <template v-else>
-                  <ProjectForm ref="formRef" />
-                  <DatabaseSelector
-                    v-if="currentTypeMeta?.supportsDatabase"
-                    v-model="form.database"
-                    :databases="databases"
-                  />
-                </template>
-              </section>
+                <DatabaseSelector
+                  v-if="currentTypeMeta?.supportsDatabase"
+                  v-model="form.database"
+                  :databases="databases"
+                  :dimmed="dbSectionDimmed"
+                />
 
-              <!-- Step 3: 扩展功能（fullstack/backend）或 Starter 选择（starter-service） -->
-              <section v-if="!isMobileOnly" class="step-section">
                 <StarterSelector v-if="currentTypeMeta?.supportsStarters" />
                 <ModuleList v-else ref="moduleListRef" />
-              </section>
+              </template>
             </div>
 
-            <!-- 右栏（39%）：桌面端 Sticky 工作台（摘要 + 冲突一键化解 + CTA + 3 步跑起来 + 关键文件） -->
-            <WorkspacePanel
+            <BuiltInFooter />
+          </aside>
+
+          <!-- 右实时产物工作室（1fr）：CLI条 + 精选源码标签 + 语法高亮 + 增量 Diff + 启动步骤 + 目录树 -->
+          <div v-show="!compactLayout || mobilePane === 'studio'" class="studio-pane" data-testid="studio-pane">
+            <StudioCanvas
               :compact-layout="compactLayout"
-              :generating="generating"
               :slow="slow"
-              :download-progress="downloadProgress"
               :invalid-count="invalidCount"
-              :show-guide="guideAvailable && !drawer"
-              @download="download"
-              @share="share"
-              @explore="openExplore"
-              @guide="openGuide(false)"
               @close-alert="invalidCount = 0"
             />
           </div>
+        </main>
+      </template>
 
-          <footer v-if="footerBaseline" class="page-footer">
-            <span>{{ footerBaseline }}</span>
-          </footer>
-        </template>
-      </main>
+      <!-- 仅 <1024px 展示 58px 精简底栏 -->
+      <ActionBar
+        v-if="compactLayout"
+        :generating="generating"
+        :slow="slow"
+        :download-progress="downloadProgress"
+        :invalid-count="invalidCount"
+        @download="download"
+        @share="share"
+        @close-alert="invalidCount = 0"
+      />
+
+      <StartDrawer v-model="drawer" :narrow="narrow" :downloaded="downloaded" />
     </div>
-
-    <!-- 仅平板/移动端 (<1024px) 展示底部吸底操作条；桌面端已由右侧 Sticky 工作台承接 -->
-    <ActionBar
-      v-if="compactLayout"
-      :generating="generating"
-      :slow="slow"
-      :download-progress="downloadProgress"
-      :invalid-count="invalidCount"
-      :show-guide="guideAvailable && !drawer"
-      @download="download"
-      @share="share"
-      @explore="openExplore()"
-      @guide="openGuide(false)"
-      @close-alert="invalidCount = 0"
-    />
-
-    <ExploreModal v-model="exploreOpen" :initial-path="exploreTargetPath" />
-    <StartDrawer v-model="drawer" :narrow="narrow" :downloaded="downloaded" />
   </el-config-provider>
 </template>
 
 <style scoped>
-.page-shell {
-  position: relative;
-  overflow-x: clip;
-}
-/* 顶部极淡 24px 工程点阵渐隐背景（纯 CSS，0 图片、0 JS） */
-.hero-grid-bg {
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 240px;
-  pointer-events: none;
-  z-index: 0;
-  background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
-  background-size: 24px 24px;
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 0%, transparent 100%);
-}
-.page {
-  position: relative;
-  z-index: 1;
-  max-width: var(--page-max);
-  margin: 0 auto;
-  padding: 20px var(--gutter) 44px;
-}
-.page.has-mobile-bar { padding-bottom: 148px; }
-
-.hero { margin-bottom: 16px; }
-.hero h1 {
-  font-size: 24px;
-  font-weight: 600;
-  letter-spacing: -0.025em;
-  margin: 0 0 4px;
-  line-height: 1.3;
-  color: var(--text);
-}
-.hero p {
-  margin: 0;
-  font-size: 14px;
-  color: var(--text-2);
-  line-height: 1.5;
-}
-
-.workbench {
-  display: grid;
-  grid-template-columns: minmax(0, 1.56fr) minmax(348px, 1fr);
-  gap: 32px;
-  align-items: start;
-}
-@media (max-width: 1023px) {
-  .workbench { grid-template-columns: minmax(0, 1fr); gap: 24px; }
-}
-
-.steps-col { min-width: 0; }
-.step-section {
-  margin-top: 22px;
-  padding-top: 22px;
-  border-top: 1px solid var(--border);
-}
-.step-head { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; }
-.step-num {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  background: var(--brand-tint);
-  border: 1px solid var(--brand-border);
-  color: var(--link);
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-}
-.step-head h2 { font-size: 15px; font-weight: 600; margin: 0; color: var(--text); line-height: 1.4; }
-
-.sk-box { padding: 18px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); }
-.meta-error {
-  min-height: 240px;
+.app-shell {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  text-align: center;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 24px;
+  width: 100%;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--bg);
 }
-.meta-error p { margin: 0; color: var(--text-2); max-width: 420px; }
-.err-icon { color: var(--el-color-danger); }
+
+.app-shell.is-compact {
+  height: auto;
+  min-height: 100vh;
+  overflow: visible;
+}
+
 .offline {
   background: var(--warn-bg);
   color: var(--warn-text);
   border-bottom: 1px solid var(--warn-border);
   text-align: center;
-  padding: 8px 16px;
+  padding: 7px 16px;
+  font-size: 12px;
+  flex: none;
+}
+
+.meta-error-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 16px;
+}
+
+.meta-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+  background: var(--bg-rail);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 28px 32px;
+  max-width: 440px;
+}
+
+.meta-error p {
+  margin: 0;
+  color: var(--text-2);
   font-size: 13px;
 }
 
-.page-footer {
-  margin-top: 36px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--text-3);
+.err-icon {
+  color: var(--el-color-danger);
 }
 
-@media (max-width: 639px) {
-  .page { padding-top: 16px; }
-  .hero h1 { font-size: 21px; }
+.studio-loading {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: clamp(390px, 32vw, 456px) minmax(0, 1fr);
+}
+
+.rail-skeleton {
+  background: var(--bg-rail);
+  border-right: 1px solid var(--border);
+  padding: 20px 22px;
+}
+
+.canvas-skeleton {
+  background: var(--bg);
+  padding: 20px 24px;
+}
+
+@media (max-width: 1023px) {
+  .studio-loading {
+    grid-template-columns: 1fr;
+  }
+  .rail-skeleton {
+    border-right: 0;
+  }
+  .canvas-skeleton {
+    display: none;
+  }
+}
+
+/* 桌面端：calc(100vh - 52px) 黄金比例双屏工作室 */
+.studio {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: clamp(390px, 32vw, 456px) minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.rail {
+  background: var(--bg-rail);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.rail-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 22px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.studio-pane {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* 移动端 <1024px */
+.mobile-switch-bar {
+  position: sticky;
+  top: 52px;
+  z-index: 30;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  padding: 6px 14px;
+}
+
+.mobile-segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  border-radius: 7px;
+  background: var(--bg-muted);
+  gap: 2px;
+}
+
+.mseg-btn {
+  appearance: none;
+  height: 30px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.mseg-btn.active {
+  background: var(--bg);
+  border-color: var(--border);
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.studio.compact {
+  display: block;
+  overflow: visible;
+  padding-bottom: 66px;
+}
+
+.studio.compact .rail {
+  height: auto;
+  border-right: 0;
+  overflow: visible;
+}
+
+.studio.compact .rail-scroll {
+  overflow: visible;
+  padding: 16px 14px 20px;
+}
+
+.studio.compact .studio-pane {
+  height: calc(100vh - 156px);
+  min-height: 480px;
 }
 </style>

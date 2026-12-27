@@ -36,17 +36,46 @@ function optDesc(opt: DeliveryOptionMeta): string {
 </template>
 
 <style scoped>
-.delivery-list { display: flex; flex-direction: column; gap: 6px; }
+.delivery-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .delivery-check.el-checkbox {
   height: auto;
   margin: 0;
-  padding: 4px 0;
+  padding: 3px 0;
   align-items: flex-start;
   white-space: normal;
 }
-.delivery-check :deep(.el-checkbox__input) { margin-top: 2px; }
-.delivery-check :deep(.el-checkbox__label) { padding-left: 8px; white-space: normal; line-height: 1.4; }
-.dc-body { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
-.dn { font-size: 13px; font-weight: 500; color: var(--text-primary); }
-.dd { font-size: 12px; color: var(--text-secondary); font-weight: 400; }
+
+.delivery-check :deep(.el-checkbox__input) {
+  margin-top: 2px;
+}
+
+.delivery-check :deep(.el-checkbox__label) {
+  padding-left: 8px;
+  white-space: normal;
+  line-height: 1.4;
+}
+
+.dc-body {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dn {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.dd {
+  font-size: 12px;
+  color: var(--text-3);
+  font-weight: 400;
+}
 </style>

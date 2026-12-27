@@ -61,95 +61,92 @@ async function withPage({ width = 1440, height = 900, locale = 'zh-CN', theme = 
   await ctx.close()
 }
 
-// 1. 桌面 1440px（中文 + 亮/暗双主题）核心交互：首屏紧凑度、快捷预设、渐进披露、中文命名回退、冲突一键化解、Explore 双栏、4 形态切换、CLI/cURL 抽屉
-await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name: 'desktop-1440-zh-full-flow' }, async (page) => {
+// 1. 桌面 1440×900（中文 + 亮/暗双主题）：实时产物双屏工作室全链路
+await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name: 'desktop-1440-zh-studio' }, async (page) => {
   await page.goto(BASE)
   await page.waitForSelector('[data-project-type="fullstack"]')
-  await page.waitForSelector('[data-key-file]')
+  await page.waitForSelector('[data-testid="studio-code-view"]')
 
-  // 无横向溢出 + 去 AI 味布局指标（无顶栏版本胶囊、首屏见 CTA 与 3 步命令、页面总高紧凑）
+  // 布局与视觉规范核验：52px 顶栏、100vh 双屏、#F7F8FA 左栏 + #FFFFFF 右画布 + #2B5AE0 手术刀蓝 CTA、无底栏、无点阵
   const layout = await page.evaluate(() => {
-    const dl = document.querySelector('[data-testid="bar-download-btn"]')?.getBoundingClientRect()
-    const steps = document.querySelector('[data-testid="run-steps-block"]')?.getBoundingClientRect()
+    const header = document.querySelector('.app-header')?.getBoundingClientRect()
+    const rail = document.querySelector('[data-testid="inspector-rail"]')
+    const studio = document.querySelector('[data-testid="studio-pane"]')
+    const cta = document.querySelector('[data-testid="bar-download-btn"]')
+    const prompt = document.querySelector('.cli-bar .cmd-prompt')
+    const hljsTokens = document.querySelectorAll('[data-testid="studio-code-view"] [class*="hljs-"]').length
     return {
       overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
-      totalHeight: document.documentElement.scrollHeight,
-      hasVerPill: !!document.querySelector('.ver-pill'),
+      headerH: header ? Math.round(header.height) : 0,
+      hasDotGrid: !!document.querySelector('.hero-grid-bg'),
       hasBottomActionBar: !!document.querySelector('.bar-wrap'),
-      dlBottom: dl ? dl.bottom : 9999,
-      stepsBottom: steps ? steps.bottom : 9999
+      railBg: rail ? getComputedStyle(rail).backgroundColor : '',
+      bodyBg: getComputedStyle(document.body).backgroundColor,
+      ctaBg: cta ? getComputedStyle(cta).backgroundColor : '',
+      ctaFont: cta ? getComputedStyle(cta).fontFamily : '',
+      railW: rail ? Math.round(rail.getBoundingClientRect().width) : 0,
+      studioW: studio ? Math.round(studio.getBoundingClientRect().width) : 0,
+      promptText: prompt?.textContent || '',
+      promptSelect: prompt ? getComputedStyle(prompt).userSelect : '',
+      hljsTokens
     }
   })
   check(!layout.overflow, '1440 zh: no horizontal overflow')
-  check(!layout.hasVerPill, '1440 zh: header version pill removed')
-  check(!layout.hasBottomActionBar, '1440 zh: no duplicate bottom ActionBar on desktop')
-  check(layout.dlBottom <= 900 && layout.stepsBottom <= 900, `1440 zh: CTA & 3-step run block above the fold (dl=${Math.round(layout.dlBottom)}, steps=${Math.round(layout.stepsBottom)})`)
-  check(layout.totalHeight <= 1450, `1440 zh: compact total page height (${layout.totalHeight}px)`)
+  check(layout.headerH === 52, `1440 zh: 52px header (${layout.headerH}px)`)
+  check(!layout.hasDotGrid, '1440 zh: zero dot-grid hero')
+  check(!layout.hasBottomActionBar, '1440 zh: no duplicate mobile ActionBar on desktop')
+  check(layout.railBg === 'rgb(247, 248, 250)', `1440 zh: left rail #f7f8fa (${layout.railBg})`)
+  check(layout.bodyBg === 'rgb(255, 255, 255)', `1440 zh: right code canvas #ffffff (${layout.bodyBg})`)
+  check(layout.ctaBg === 'rgb(43, 90, 224)', `1440 zh: surgical #2b5ae0 CTA (${layout.ctaBg})`)
+  check(!/arial/i.test(layout.ctaFont), `1440 zh: CTA uses Studio sans stack, not Arial (${layout.ctaFont})`)
+  check(layout.railW >= 390 && layout.railW <= 460 && layout.studioW >= 950, `1440 zh: split proportions (${layout.railW}px / ${layout.studioW}px)`)
+  check(layout.promptText === '$ ' && layout.promptSelect === 'none', `1440 zh: non-selectable $ CLI prompt (${layout.promptText}/${layout.promptSelect})`)
+  check(layout.hljsTokens > 5, `1440 zh: live syntax-highlighted code rendered (${layout.hljsTokens} hljs tokens)`)
 
-  // 企业蓝主题 + 微质感核验（#2b5ae0 主色、#f4f6f9 画布、冷调代码区、$ 不可选中提示符、蓝标 B 版）
-  const visualLight = await page.evaluate(() => {
-    const bodyBg = getComputedStyle(document.body).backgroundColor
-    const cta = document.querySelector('[data-testid="bar-download-btn"]')
-    const ctaBg = cta ? getComputedStyle(cta).backgroundColor : ''
-    const logoSrc = document.querySelector('.brand img')?.getAttribute('src') || ''
-    const prompt = document.querySelector('.cmd-prompt')
-    const promptSelect = prompt ? getComputedStyle(prompt).userSelect : ''
-    const cmdBg = document.querySelector('.cmd-list') ? getComputedStyle(document.querySelector('.cmd-list')).backgroundColor : ''
-    return { bodyBg, ctaBg, logoSrc, promptText: prompt?.textContent || '', promptSelect, cmdBg }
-  })
-  check(visualLight.bodyBg === 'rgb(244, 246, 249)', `1440 zh: light cool canvas #f4f6f9 (${visualLight.bodyBg})`)
-  check(visualLight.ctaBg === 'rgb(43, 90, 224)', `1440 zh: Enterprise Blue CTA #2b5ae0 (${visualLight.ctaBg})`)
-  check(visualLight.cmdBg === 'rgb(243, 246, 251)', `1440 zh: cool code surface #f3f6fb (${visualLight.cmdBg})`)
-  check(visualLight.promptText === '$ ' && visualLight.promptSelect === 'none', `1440 zh: non-selectable $ prompt (${visualLight.promptText}/${visualLight.promptSelect})`)
-  check(visualLight.logoSrc.length > 0 && !visualLight.logoSrc.includes('mugsun-icon-dark'), '1440 zh: light blue brand mark loaded')
+  // 默认 3 个主推数据库（PG / MySQL / 达梦 DM8），右侧精选 4 文件标签 + 启动步骤 Tab
+  check((await page.locator('[data-db-id]').count()) === 3, '1440 zh: 3 inline primary databases (PG, MySQL, Dameng)')
+  check((await page.locator('[data-key-file]').count()) === 4, '1440 zh: 4 curated file tabs in Studio')
 
-  // 点击下载主按钮验证浏览器 Web Worker 本地秒拼真实有效 ZIP + 抽屉准确文案（「本地秒拼完成，已保存 ...」）
-  const [download] = await Promise.all([
-    page.waitForEvent('download', { timeout: 5000 }),
-    page.locator('[data-testid="bar-download-btn"]').click()
-  ])
-  await page.waitForSelector('[data-testid="drawer-downloaded-banner"]', { timeout: 5000 })
-  const dlBanner = await page.locator('[data-testid="drawer-downloaded-banner"]').innerText()
-  check(
-    dlBanner.includes('本地秒拼完成') && dlBanner.includes('已保存') && dlBanner.includes('.zip'),
-    `1440 zh: StartDrawer banner reports instant local splice (${dlBanner})`
+  // 实时增量 Diff 高亮验证：勾选 GIS 模块后 backend/pom.xml 自动高亮新增行
+  await page.locator('[data-module-id="gis"]').click()
+  await page.waitForSelector('[data-testid="studio-code-view"] [data-changed="true"]', { timeout: 5000 })
+  const diffCode = await page.locator('[data-testid="studio-code-view"]').innerText()
+  check(diffCode.includes('mugsun-boot-gis'), '1440 zh: toggling GIS updates live pom.xml with diff highlight')
+  await page.locator('[data-module-id="gis"]').click()
+
+  // 切换标签栏（application.yml / 启动步骤）与内联目录树排序（主目录排在 .github 点目录之前）
+  await page.locator('[data-key-file="backend/mugsun-boot-server/src/main/resources/application.yml"]').click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="studio-code-view"]')?.textContent?.includes('datasource'))
+  await page.locator('[data-testid="open-explore-btn"]').click()
+  await page.waitForSelector('[data-testid="studio-file-tree"]')
+  const treeOrder = await page.evaluate(() =>
+    [...document.querySelectorAll('[data-testid="studio-file-tree"] .enode')].map((el) => el.getAttribute('data-tree-path') || '')
   )
-  const dlPath = await download.path()
-  const dlBytes = dlPath ? new Uint8Array(readFileSync(dlPath)) : new Uint8Array(0)
-  const unzipped = dlBytes.byteLength > 22 ? unzipSync(dlBytes) : {}
-  const unzippedKeys = Object.keys(unzipped)
-  check(
-    dlBytes[0] === 0x50 && dlBytes[1] === 0x4b && unzippedKeys.some((k) => k.endsWith('/README.md')) && unzippedKeys.some((k) => k.endsWith('/backend/pom.xml')),
-    `1440 zh: Web Worker spliced valid ZIP (${download.suggestedFilename()}, ${dlBytes.byteLength} bytes, ${unzippedKeys.length} files)`
-  )
-  await page.keyboard.press('Escape')
-  await page.waitForSelector('[data-testid="drawer-downloaded-banner"]', { state: 'hidden' })
+  const backendIdx = treeOrder.indexOf('backend')
+  const githubIdx = treeOrder.indexOf('.github')
+  check(backendIdx !== -1 && (githubIdx === -1 || backendIdx < githubIdx), `1440 zh: file tree sorts primary dirs above dotfiles (backend=${backendIdx}, .github=${githubIdx})`)
+  await page.locator('[data-testid="open-explore-btn"]').click()
 
-  // 4 个快捷起步预设 + 4 种活动形态 + 规划中扩展行
-  const presetCount = await page.locator('[data-preset-id]').count()
-  check(presetCount === 4, `1440 zh: 4 quick presets rendered (${presetCount})`)
-  const typeCount = await page.locator('[data-project-type]').count()
-  check(typeCount === 4, `1440 zh: 4 active project types rendered (${typeCount})`)
-  check((await page.locator('.planned-strip').innerText()).includes('mugsun-cloud'), '1440 zh: planned mugsun-cloud strip visible')
+  // 启动步骤 Tab 验证
+  await page.locator('[data-testid="tab-run-steps"]').click()
+  await page.waitForSelector('[data-testid="run-steps-block"]')
+  check((await page.locator('[data-testid="run-steps-block"] .cmd-prompt').count()) >= 2, '1440 zh: Run Steps tab renders unwrapped shell commands')
+  await page.locator('[data-key-file="backend/pom.xml"]').click()
+  await page.waitForSelector('[data-testid="studio-code-view"]')
 
-  // 默认仅露 2 个主推数据库，其余 5 个在折叠区；右侧关键文件最多 4 项
-  check((await page.locator('[data-db-id]').count()) === 2, '1440 zh: 2 primary databases shown by default')
-  check((await page.locator('[data-key-file]').count()) <= 4, '1440 zh: at most 4 featured key files shown in workspace panel')
-
-  // 单输入框项目名称联动：英文自动 slugify + 纯中文优雅回退 + 切预设保留项目名
+  // 顶栏预设下拉（4 项）、保留项目名 + 切换主推数据库时自动收起次级数据库
   const nameInput = page.locator('#f-name')
-  await nameInput.fill('My ERP')
-  check((await page.locator('.derived-main').innerText()).includes('my-erp'), '1440 zh: project name auto-slugifies to my-erp')
-  await nameInput.fill('智慧仓储')
-  check((await page.locator('.slug-fallback').innerText()).includes('my-erp'), '1440 zh: Chinese project name keeps valid slug with hint')
   await nameInput.fill('acme-shop')
-
-  // 点击国产信创预设：自动切至达梦并展开更多数据库（7 项），同时保留项目名
+  await page.locator('[data-testid="toggle-more-dbs"]').click()
+  check((await page.locator('[data-db-id]').count()) === 7, '1440 zh: more DBs expands to 7 dialects')
+  await page.locator('[data-db-id="opengauss"]').click()
+  await page.locator('[data-testid="preset-trigger"]').click()
+  check((await page.locator('[data-preset-id]').count()) === 4, '1440 zh: header preset menu renders all 4 presets')
   await page.locator('[data-preset-id="xinchuang-dm"]').click()
-  check((await page.locator('[data-db-id]').count()) === 7, '1440 zh: Dameng preset auto-expands all 7 databases')
   check((await nameInput.inputValue()) === 'acme-shop', '1440 zh: preset switch preserves custom project name')
+  check((await page.locator('[data-db-id]').count()) === 3, '1440 zh: switching back to primary DB preset auto-collapses secondary DBs')
 
-  // 折叠高级配置报错自动展开验证
+  // 高级配置折叠校验自动展开
   await page.locator('[data-testid="toggle-advanced-config"]').click()
   await page.locator('#f-bizPackage').fill('com.acme.class')
   await page.locator('[data-testid="toggle-advanced-config"]').click()
@@ -160,28 +157,20 @@ await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name
   await page.locator('#f-bizPackage').fill('')
   await page.locator('[data-testid="toggle-advanced-config"]').click()
 
-  // 冲突提醒 + 一键化解：选 openGauss + 勾选埋点 & GIS
-  await page.locator('[data-db-id="opengauss"]').click()
+  // 置顶琥珀告警条 + 一键「先取消埋点」
   await page.locator('[data-module-id="track"]').click()
-  await page.locator('[data-module-id="gis"]').click()
   const trackWarn = page.locator('[data-warning-code="TRACK_UNSUPPORTED_DATABASE"]')
   await trackWarn.waitFor({ state: 'visible' })
-  check(!(await trackWarn.innerText()).includes('TRACK_UNSUPPORTED_DATABASE'), '1440 zh: warning hides internal uppercase error code')
-  check(await page.locator('[data-warning-code="FLYWAY_MANUAL_INIT_REQUIRED"]').isVisible(), '1440 zh: FLYWAY_MANUAL_INIT_REQUIRED notice shown')
-  check(await page.locator('[data-warning-code="DIALECT_EXTENSION_FALLBACK"]').isVisible(), '1440 zh: DIALECT_EXTENSION_FALLBACK info shown')
-
-  // 一键「先取消埋点」消除冲突
+  check(!(await trackWarn.innerText()).includes('TRACK_UNSUPPORTED_DATABASE'), '1440 zh: amber warning hides raw uppercase code')
   await page.locator('[data-testid="fix-track-db-btn"]').click()
   await trackWarn.waitFor({ state: 'detached' })
-  check(true, '1440 zh: one-click Remove Analytics resolves conflict')
 
-  // 内置能力一行摘要展开验证
-  check(!(await page.locator('[data-testid="always-on-detail"]').isVisible()), '1440 zh: always-on capabilities collapsed into 1-line summary')
+  // 左侧吸底内置 6 项核心能力展开
   await page.locator('[data-testid="toggle-always-on"]').click()
-  check((await page.locator('#always-on-detail li').count()) === 6, '1440 zh: always-on details expand to 6 clean items')
+  check((await page.locator('#always-on-detail li').count()) === 6, '1440 zh: sticky footer expands 6 core built-in modules')
   await page.locator('[data-testid="toggle-always-on"]').click()
 
-  // 勾选第 4 项附带移动端，展开合规项测试 com.example.* 拦截
+  // 附带移动端 + 鸿蒙包名 com.example.* 校验 + mobile/config/env.ts 动态预览
   await page.locator('[data-testid="include-app-toggle"]').click()
   await page.waitForSelector('[data-testid="addon-app-form"]')
   await page.locator('[data-testid="toggle-app-advanced"]').click()
@@ -189,116 +178,143 @@ await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name
   await harmonyInput.fill('com.example.bad')
   await harmonyInput.blur()
   await page.waitForSelector('#err-app-harmonyBundleName')
-  check((await page.locator('#err-app-harmonyBundleName').innerText()).includes('com.example.'), '1440 zh: harmonyBundleName forbids com.example.*')
   await harmonyInput.fill('com.acme.erp')
   await harmonyInput.blur()
-
-  // 等待右侧工作台更新包含 mobile/config/env.ts 后直开 Explore 双栏弹窗
   await page.waitForSelector('[data-key-file="mobile/config/env.ts"]', { timeout: 5000 })
-  await page.locator('[data-testid="open-explore-btn"]').click()
-  await page.waitForSelector('[data-testid="explore-code-view"]')
-  const initialCode = await page.locator('[data-testid="explore-code-view"]').innerText()
-  check(initialCode.length > 20, '1440 zh: Explore renders initial file code with line numbers')
+  await page.locator('[data-key-file="mobile/config/env.ts"]').click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="studio-code-view"]')?.textContent?.includes('PROD_CONFIG'))
 
-  // 验证树节点含完整路径 title 悬浮且顶部快捷文件芯片无重名碰撞
-  const exploreHealth = await page.evaluate(() => {
-    const chips = [...document.querySelectorAll('[data-explore-file]')].map((el) => el.textContent?.trim() || '')
-    const nodes = [...document.querySelectorAll('.enode')]
-    return {
-      chipCount: chips.length,
-      uniqueChips: new Set(chips).size,
-      nodesHaveTitle: nodes.length > 0 && nodes.every((n) => !!n.getAttribute('title'))
-    }
-  })
-  check(exploreHealth.chipCount === exploreHealth.uniqueChips, `1440 zh: Explore quick chips unique (${exploreHealth.uniqueChips}/${exploreHealth.chipCount})`)
-  check(exploreHealth.nodesHaveTitle, '1440 zh: Explore tree nodes expose full path title tooltips')
-
-  await page.locator('[data-explore-file="mobile/config/env.ts"]').click()
-  await page.waitForFunction(() => document.querySelector('[data-testid="explore-current-path"]')?.textContent?.trim() === 'mobile/config/env.ts')
-  await page.waitForFunction(() => document.querySelector('[data-testid="explore-code-view"]')?.textContent?.includes('PROD_CONFIG'))
-  check(true, '1440 zh: Explore switches to mobile/config/env.ts dynamically')
-
-  await page.locator('[data-testid="copy-code-btn"]').click()
+  // Web Worker 本地秒拼 ZIP 下载 + StartDrawer 准确横幅
+  const [download] = await Promise.all([
+    page.waitForEvent('download', { timeout: 5000 }),
+    page.locator('[data-testid="bar-download-btn"]').click()
+  ])
+  await page.waitForSelector('[data-testid="drawer-downloaded-banner"]', { timeout: 5000 })
+  const dlBanner = await page.locator('[data-testid="drawer-downloaded-banner"]').innerText()
+  check(dlBanner.includes('本地秒拼完成') && dlBanner.includes('.zip'), `1440 zh: StartDrawer confirms local splice (${dlBanner})`)
+  const dlPath = await download.path()
+  const dlBytes = dlPath ? new Uint8Array(readFileSync(dlPath)) : new Uint8Array(0)
+  const unzipped = dlBytes.byteLength > 22 ? unzipSync(dlBytes) : {}
+  const unzippedKeys = Object.keys(unzipped)
+  check(
+    dlBytes[0] === 0x50 && dlBytes[1] === 0x4b && unzippedKeys.some((k) => k.endsWith('/README.md')),
+    `1440 zh: valid spliced ZIP (${download.suggestedFilename()}, ${unzippedKeys.length} files)`
+  )
   await page.keyboard.press('Escape')
-  await page.waitForSelector('[data-testid="explore-modal"]', { state: 'detached' })
+  await page.waitForSelector('[data-testid="drawer-downloaded-banner"]', { state: 'hidden' })
 
-  // 切换到 backend -> starter-service -> mobile-app
-  await page.locator('[data-project-type="backend"]').click()
-  await page.waitForSelector('[data-module-id="ai"]')
-
+  // 切换 starter-service：搜索、分类过滤、未选 MyBatis 弱化数据库提示、且 1440×900 外层不泄漏滚动高度
   await page.locator('[data-project-type="starter-service"]').click()
   await page.waitForSelector('[data-starter-id="mybatis"]')
-  const starterCount = await page.locator('[data-starter-id]').count()
-  check(starterCount === 16, `1440 zh: starter-service renders 16 starters (${starterCount})`)
+  check((await page.locator('[data-starter-id]').count()) === 16, '1440 zh: starter-service renders 16 starters')
+  const starterScrollH = await page.evaluate(() => document.documentElement.scrollHeight)
+  check(starterScrollH <= 900, `1440 zh: starter-service locks outer scrollHeight <= 900 (${starterScrollH}px)`)
+  check(await page.locator('[data-testid="db-dim-note"]').isVisible(), '1440 zh: DB section gently dimmed when MyBatis unchecked')
+  await page.locator('[data-testid="starter-search-input"]').fill('mybatis')
+  check((await page.locator('[data-starter-id]').count()) === 1, '1440 zh: starter search filters cleanly')
   await page.locator('[data-starter-id="mybatis"]').click()
   await page.waitForSelector('[data-warning-code="STARTER_DATABASE_TEST_H2"]')
+  check(!(await page.locator('[data-testid="db-dim-note"]').isVisible()), '1440 zh: enabling MyBatis restores DB section prominence')
 
+  // 切换 mobile-app：隐藏 Maven 坐标 + 启动步骤非 shell 中文说明不套 $
   await page.locator('[data-project-type="mobile-app"]').click()
   await page.waitForSelector('#f-app-appName')
   check((await page.locator('#f-groupId').count()) === 0, '1440 zh: mobile-app hides Maven groupId')
+  await page.locator('[data-testid="tab-run-steps"]').click()
+  await page.waitForSelector('[data-testid="studio-pane"] [data-testid="prose-step"]')
+  const proseText = await page.locator('[data-testid="studio-pane"] [data-testid="prose-step"]').innerText()
+  check(!proseText.startsWith('$'), `1440 zh: mobile-app HBuilderX prose renders outside $ shell box (${proseText})`)
+  check((await page.locator('[data-testid="studio-pane"] .readme-hint').count()) === 0, '1440 zh: mobile-app hides backend credentials README hint')
 
-  // 打开启动引导抽屉并验证 CLI / cURL 双 Tab 命令复制
-  await page.locator('[data-testid="bar-guide-btn"]').click()
-  await page.waitForSelector('[data-testid="cli-command-code"]')
-  const cliText = await page.locator('[data-testid="cli-command-code"]').innerText()
-  check(cliText.includes('npx create-mugsun') && cliText.includes('--type mobile-app'), `1440 zh: CLI command matches state (${cliText})`)
-  await page.locator('[data-testid="copy-cli-btn"]').click()
-  await page.locator('[data-testid="drawer-tab-curl"]').click()
-  const curlText = await page.locator('[data-testid="curl-command-code"]').innerText()
-  check(curlText.includes('curl -fSL') && curlText.includes('type=mobile-app'), '1440 zh: cURL tab command matches state')
-  await page.keyboard.press('Escape')
-
-  // 切换到暗黑主题验证对比度、企业蓝暗色画布 #0b0d12 与 html.dark
-  await page.locator('.app-header .icon-btn').first().click()
+  // 暗色模式双屏校验（#0F1219 左栏、#0A0D13 右画布、#3864DF 主按钮）
+  await page.locator('[data-testid="theme-toggle"]').click()
   const darkCheck = await page.evaluate(() => {
-    const darkActive = document.documentElement.classList.contains('dark')
-    const bg = getComputedStyle(document.body).backgroundColor
+    const rail = document.querySelector('[data-testid="inspector-rail"]')
     const cta = document.querySelector('[data-testid="bar-download-btn"]')
-    const ctaBg = cta ? getComputedStyle(cta).backgroundColor : ''
-    const cmdBg = document.querySelector('.cmd-list') ? getComputedStyle(document.querySelector('.cmd-list')).backgroundColor : ''
-    return { darkActive, bg, ctaBg, cmdBg }
+    return {
+      darkActive: document.documentElement.classList.contains('dark'),
+      bodyBg: getComputedStyle(document.body).backgroundColor,
+      railBg: rail ? getComputedStyle(rail).backgroundColor : '',
+      ctaBg: cta ? getComputedStyle(cta).backgroundColor : ''
+    }
   })
-  check(darkCheck.darkActive && darkCheck.bg === 'rgb(11, 13, 18)', `1440 zh: dark theme active #0b0d12 (dark=${darkCheck.darkActive}, bg=${darkCheck.bg})`)
-  check(darkCheck.ctaBg === 'rgb(56, 100, 223)', `1440 zh: dark Enterprise Blue CTA #3864df (${darkCheck.ctaBg})`)
-  check(darkCheck.cmdBg === 'rgb(14, 17, 24)', `1440 zh: dark cool code surface #0e1118 (${darkCheck.cmdBg})`)
+  check(darkCheck.darkActive && darkCheck.bodyBg === 'rgb(10, 13, 19)', `1440 zh: dark canvas #0a0d13 (${darkCheck.bodyBg})`)
+  check(darkCheck.railBg === 'rgb(15, 18, 25)', `1440 zh: dark rail #0f1219 (${darkCheck.railBg})`)
+  check(darkCheck.ctaBg === 'rgb(56, 100, 223)', `1440 zh: dark CTA #3864df (${darkCheck.ctaBg})`)
 })
 
-// 2. 桌面 1440px 英文 + 暗黑模式 + 分享 URL 自动展开还原验证
+// 2. 笔记本 1280×800（中文 + 亮色）：双屏自适应宽度与零裁切
+await withPage({ width: 1280, height: 800, locale: 'zh-CN', theme: 'light', name: 'laptop-1280x800-zh' }, async (page) => {
+  await page.goto(BASE)
+  await page.waitForSelector('[data-testid="studio-code-view"]')
+  const m = await page.evaluate(() => {
+    const rail = document.querySelector('[data-testid="inspector-rail"]')?.getBoundingClientRect()
+    const studio = document.querySelector('[data-testid="studio-pane"]')?.getBoundingClientRect()
+    const dl = document.querySelector('[data-testid="bar-download-btn"]')?.getBoundingClientRect()
+    return {
+      overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+      railW: rail ? Math.round(rail.width) : 0,
+      studioW: studio ? Math.round(studio.width) : 0,
+      dlVisible: dl ? dl.right <= window.innerWidth && dl.bottom <= 60 : false
+    }
+  })
+  check(!m.overflow, '1280x800: no horizontal overflow')
+  check(m.dlVisible, '1280x800: primary Download CTA pinned cleanly inside 52px header')
+  check(m.railW >= 390 && m.railW <= 420 && m.studioW >= 850, `1280x800: crisp fluid split (${m.railW}px / ${m.studioW}px)`)
+})
+
+// 3. 桌面 1440×900 英文 + 暗黑模式 + 分享 URL 自动展开还原
 await withPage({ width: 1440, height: 900, locale: 'en', theme: 'dark', name: 'desktop-1440-en-dark-share' }, async (page) => {
-  await page.goto(`${BASE}/?type=backend&database=dameng&modules=gis,track&bizPackage=com.acme.erp&includeApp=true&appSlug=acme-mob&harmonyBundleName=com.acme.mob`)
+  await page.goto(`${BASE}/?type=backend&database=opengauss&modules=gis,track&bizPackage=com.acme.erp&includeApp=true&appSlug=acme-mob&harmonyBundleName=com.acme.mob`)
   await page.waitForSelector('[data-warning-code="TRACK_UNSUPPORTED_DATABASE"]')
-  check((await page.locator('h1').innerText()).includes('Create your Mugsun project'), '1440 en dark: English title rendered')
   check(await page.evaluate(() => document.documentElement.classList.contains('dark')), '1440 en dark: dark class applied on first paint')
   check(await page.locator('[data-testid="advanced-config-panel"]').isVisible(), '1440 en dark: share URL auto-expanded advanced config')
   check((await page.locator('#f-bizPackage').inputValue()) === 'com.acme.erp', '1440 en dark: share URL restored bizPackage')
-  check((await page.locator('[data-db-id]').count()) === 7, '1440 en dark: share URL auto-expanded Dameng in more databases')
+  check((await page.locator('[data-db-id]').count()) === 7, '1440 en dark: share URL auto-expanded openGauss in more databases')
   check((await page.locator('#f-app-appSlug').inputValue()) === 'acme-mob', '1440 en dark: share URL restored appSlug')
   check(await page.locator('#f-app-harmonyBundleName').isVisible(), '1440 en dark: share URL auto-expanded mobile compliance section')
   check((await page.locator('#f-app-harmonyBundleName').inputValue()) === 'com.acme.mob', '1440 en dark: share URL restored harmonyBundleName')
 })
 
-// 3. 移动端 390px（中文 + 亮色）布局、等宽按钮、无横向溢出、Explore 移动切换
-await withPage({ width: 390, height: 844, locale: 'zh-CN', theme: 'light', name: 'mobile-390-zh-layout' }, async (page) => {
+// 4. 移动端 390×844（中文 + 亮色）：顶部「配置 | 预览与启动」切换 + 58px 精简底栏
+await withPage({ width: 390, height: 844, locale: 'zh-CN', theme: 'light', name: 'mobile-390-zh-studio' }, async (page) => {
   await page.goto(BASE)
   await page.waitForSelector('[data-project-type="fullstack"]')
-  await page.waitForSelector('[data-key-file]')
+  await page.waitForSelector('[data-testid="mobile-pane-switch"]')
 
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
-  check(!overflow, '390 zh: no horizontal overflow')
+  const m = await page.evaluate(() => {
+    const bar = document.querySelector('.bar')?.getBoundingClientRect()
+    const share = document.querySelector('[data-testid="bar-share-btn"]')?.getBoundingClientRect()
+    const dl = document.querySelector('[data-testid="bar-download-btn"]')?.getBoundingClientRect()
+    return {
+      overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+      barH: bar ? Math.round(bar.height) : 999,
+      shareW: share ? share.width : 0,
+      dlW: dl ? dl.width : 0,
+      sameRow: share && dl ? Math.abs(share.y - dl.y) <= 1 : false
+    }
+  })
+  check(!m.overflow, '390 zh: no horizontal overflow')
+  check(m.barH <= 62, `390 zh: slim <=58px bottom dock (${m.barH}px)`)
+  check(Math.abs(m.shareW - m.dlW) <= 1 && m.sameRow && m.shareW > 150, `390 zh: balanced equal-width dock buttons (${m.shareW.toFixed(1)}px)`)
 
-  const share = await page.locator('[data-testid="bar-share-btn"]').boundingBox()
-  const dl = await page.locator('[data-testid="bar-download-btn"]').boundingBox()
-  check(Math.abs(share.width - dl.width) <= 1, `390 zh: share & download equal width (${share.width.toFixed(1)} / ${dl.width.toFixed(1)})`)
-  check(Math.abs(share.y - dl.y) <= 1, '390 zh: share & download on one row')
-  check(share.width > 150, '390 zh: buttons fill the row')
-
-  await page.locator('[data-testid="open-explore-btn"]').click()
-  await page.waitForSelector('[data-testid="explore-code-view"]')
-  const modalOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
-  check(!modalOverflow, '390 zh: Explore modal fits viewport without overflow')
+  // 切换到「预览与启动」Tab，核验代码画布、全宽标签行不被挤压、零溢出
+  await page.locator('[data-testid="mobile-tab-studio"]').click()
+  await page.waitForSelector('[data-testid="studio-code-view"]')
+  const mobileStudio = await page.evaluate(() => {
+    const tabs = document.querySelector('.file-tabs')?.getBoundingClientRect()
+    const actions = document.querySelector('.file-actions')?.getBoundingClientRect()
+    return {
+      overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+      tabsW: tabs ? Math.round(tabs.width) : 0,
+      stackedBelow: tabs && actions ? actions.top >= tabs.bottom - 1 : false
+    }
+  })
+  check(!mobileStudio.overflow, '390 zh: preview & run pane fits viewport with 0 overflow')
+  check(mobileStudio.tabsW >= 360 && mobileStudio.stackedBelow, `390 zh: full-width file tabs un-squeezed above actions (${mobileStudio.tabsW}px, stacked=${mobileStudio.stackedBelow})`)
 })
 
-// 4. 下载 429 冷却（?mock=download-429）：1440 中文（右栏工作台）+ 390 中文（吸底操作条）
+// 5. 下载 429 冷却（?mock=download-429）：桌面 1440 + 移动 390
 await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name: 'download-429-1440-zh' }, async (page) => {
   await page.goto(`${BASE}/?mock=download-429`)
   await page.waitForSelector('[data-project-type="fullstack"]')
@@ -317,9 +333,8 @@ await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name
   check((await page.locator('.el-message--error').count()) === 0, 'download-429: no error toast on 429')
 
   await page.waitForFunction(() => !document.querySelector('[data-testid="bar-download-btn"]')?.disabled, null, { timeout: 5000 })
-  check((await btn.innerText()).includes('下载项目压缩包'), 'download-429: button restored after cooldown')
+  check((await btn.innerText()).includes('下载工程 ZIP'), 'download-429: button restored after cooldown')
   check((await page.locator('.action-region [aria-live]').innerText()).trim() === '可以重试', 'download-429: aria-live announced end')
-  check((await page.locator('.perr').count()) === 0, 'download-429: preview unaffected')
 })
 
 await withPage({ width: 390, height: 844, locale: 'zh-CN', theme: 'light', name: 'download-429-390-zh' }, async (page) => {

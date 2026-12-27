@@ -17,38 +17,47 @@ export function slugifyIdentifier(raw: string, minLength = 1, maxLength = 50): s
   return /^[a-z][a-z0-9-]*$/.test(cleaned) ? cleaned : null
 }
 
-/** 精选优先级：右侧工作台最多展示 4 个高价值关键文件，避免超长深层路径撑爆版面 */
-const KEY_FILE_PRIORITY: readonly string[] = [
-  'README.md',
-  'docker-compose.yml',
-  'mobile/config/env.ts',
-  'config/env.ts',
+/** 工作室右侧代码标签栏优先级：覆盖真实服务端（mugsun-dialect.yml / mugsun-boot-server/pom.xml / compliance.ts）与 mock 关键文件 */
+const STUDIO_TAB_PRIORITY: readonly string[] = [
   'backend/pom.xml',
   'pom.xml',
-  'frontend/package.json',
-  'package.json',
-  'manifest.json',
-  'src/main/resources/application.yml',
+  'config/env.ts',
+  'backend/mugsun-boot-server/src/main/resources/mugsun-dialect.yml',
+  'mugsun-boot-server/src/main/resources/mugsun-dialect.yml',
   'backend/mugsun-boot-server/src/main/resources/application.yml',
   'mugsun-boot-server/src/main/resources/application.yml',
-  'harmony-configs/AppScope/app.json5'
+  'src/main/resources/application.yml',
+  'manifest.json',
+  'config/compliance.ts',
+  'docker-compose.yml',
+  'frontend/package.json',
+  'mobile/config/env.ts',
+  'mobile/config/compliance.ts',
+  'backend/mugsun-boot-server/pom.xml',
+  'mugsun-boot-server/pom.xml',
+  'harmony-configs/AppScope/app.json5',
+  'package.json',
+  'README.md'
 ]
 
-export function selectFeaturedKeyFiles(keyFiles: readonly string[], max = 4): string[] {
-  if (keyFiles.length <= max) return [...keyFiles]
+export function selectStudioKeyFiles(keyFiles: readonly string[], max = 4): string[] {
+  if (keyFiles.length <= max) {
+    const order = new Map(STUDIO_TAB_PRIORITY.map((p, i) => [p, i]))
+    return [...keyFiles].sort((a, b) => (order.get(a) ?? 999) - (order.get(b) ?? 999))
+  }
   const set = new Set(keyFiles)
   const picked: string[] = []
   const add = (p: string) => {
     if (set.has(p) && !picked.includes(p)) picked.push(p)
   }
 
-  // 若启用了移动端附带工程，优先保证 mobile/config/env.ts 可直接一键触达
-  add('README.md')
-  add('mobile/config/env.ts')
-
-  for (const cand of KEY_FILE_PRIORITY) {
+  for (const cand of STUDIO_TAB_PRIORITY) {
     if (picked.length >= max) break
     add(cand)
+  }
+  // 确保移动端附带时 mobile/config/env.ts 优先进入标签栏
+  if (set.has('mobile/config/env.ts') && !picked.includes('mobile/config/env.ts')) {
+    picked[picked.length - 1] = 'mobile/config/env.ts'
   }
   for (const kf of keyFiles) {
     if (picked.length >= max) break
@@ -57,41 +66,41 @@ export function selectFeaturedKeyFiles(keyFiles: readonly string[], max = 4): st
   return picked.slice(0, max)
 }
 
-/** 芯片显示用精简短路径：优先保留末两段（父目录/文件名）以区分同名文件，悬停 title 仍展示完整路径 */
-export function shortenFilePath(path: string, maxLen = 28): string {
-  if (path.length <= maxLen) return path
-  const segs = path.split('/')
-  if (segs.length <= 2) return path
-  const lastTwo = `${segs[segs.length - 2]}/${segs[segs.length - 1]}`
-  if (lastTwo.length + 2 <= maxLen + 4) return `…/${lastTwo}`
-  return segs[segs.length - 1]
-}
+/** 工作室文件标签精简显示：常见深层配置直出短名，重名路径自动逐级补充父目录消歧 */
+export function formatStudioTabLabels(paths: readonly string[]): Map<string, string> {
+  const shortOf = (p: string): string => {
+    if (p.endsWith('/src/main/resources/mugsun-dialect.yml') || p === 'src/main/resources/mugsun-dialect.yml') {
+      return 'mugsun-dialect.yml'
+    }
+    if (p.endsWith('/src/main/resources/application.yml') || p === 'src/main/resources/application.yml') {
+      return 'application.yml'
+    }
+    if (p === 'config/compliance.ts' || p === 'mobile/config/compliance.ts') {
+      return 'compliance.ts'
+    }
+    const segs = p.split('/')
+    if (segs.length <= 2) return p
+    return segs[segs.length - 1]
+  }
 
-/**
- * 为同一批快捷文件芯片生成不重名的短标签：
- * 默认使用 shortenFilePath（优先保留末两段如 …/mugsun-demo-biz/pom.xml）；
- * 若仍有碰撞，则逐级向上补充父目录段直至每个芯片文本唯一。
- */
-export function formatKeyFileLabels(paths: readonly string[], maxLen = 30): Map<string, string> {
   const labels = new Map<string, string>()
-  for (const p of paths) labels.set(p, shortenFilePath(p, maxLen))
+  for (const p of paths) labels.set(p, shortOf(p))
 
-  const hasDupes = () => {
-    const counts = new Map<string, number>()
-    for (const v of labels.values()) counts.set(v, (counts.get(v) ?? 0) + 1)
-    return counts
+  const countMap = () => {
+    const m = new Map<string, number>()
+    for (const v of labels.values()) m.set(v, (m.get(v) ?? 0) + 1)
+    return m
   }
 
   const maxDepth = paths.reduce((m, p) => Math.max(m, p.split('/').length), 2)
   for (let depth = 2; depth <= maxDepth; depth++) {
-    const counts = hasDupes()
+    const counts = countMap()
     let hasCollision = false
     for (const p of paths) {
-      const cur = labels.get(p)!
-      if ((counts.get(cur) ?? 0) <= 1) continue
+      if ((counts.get(labels.get(p)!) ?? 0) <= 1) continue
       hasCollision = true
       const segs = p.split('/')
-      labels.set(p, depth >= segs.length ? p : `…/${segs.slice(-depth).join('/')}`)
+      labels.set(p, depth >= segs.length ? p : segs.slice(-depth).join('/'))
     }
     if (!hasCollision) break
   }

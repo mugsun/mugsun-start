@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { formatKeyFileLabels, parseRunStep, selectFeaturedKeyFiles, shortenFilePath, slugifyIdentifier } from './slugify'
+import { formatStudioTabLabels, parseRunStep, selectStudioKeyFiles, slugifyIdentifier } from './slugify'
 
-describe('slugify and UI formatting helpers', () => {
+describe('slugify and Studio formatting helpers', () => {
   it('slugifies English/mixed project names and falls back to null on pure Chinese', () => {
     expect(slugifyIdentifier('my-erp')).toBe('my-erp')
     expect(slugifyIdentifier('My ERP_Admin')).toBe('my-erp-admin')
@@ -13,42 +13,45 @@ describe('slugify and UI formatting helpers', () => {
     expect(slugifyIdentifier('ab', 2)).toBe('ab')
   })
 
-  it('selects at most 4 featured key files and preserves mobile/config/env.ts when present', () => {
-    const many = [
-      'backend/mugsun-demo-biz/src/main/java/com/example/mugsun_demo/MugsunDemoBizAutoConfiguration.java',
-      'backend/mugsun-demo-biz/src/main/java/com/example/mugsun_demo/controller/MugsunDemoBizController.java',
-      'backend/pom.xml',
-      'backend/mugsun-boot-server/pom.xml',
-      'frontend/package.json',
-      'mobile/config/env.ts',
+  it('prioritizes real-server dialect YAML, compliance, and build files for Studio tabs with unique readable labels', () => {
+    const realFullstackKeys = [
+      'README.md',
       'docker-compose.yml',
-      'README.md'
-    ]
-    const picked = selectFeaturedKeyFiles(many, 4)
-    expect(picked).toHaveLength(4)
-    expect(picked).toContain('README.md')
-    expect(picked).toContain('mobile/config/env.ts')
-    expect(picked).toContain('docker-compose.yml')
-    expect(picked).toContain('backend/pom.xml')
-  })
-
-  it('shortens deep file paths by keeping trailing parent segment and disambiguates colliding chips', () => {
-    expect(shortenFilePath('README.md')).toBe('README.md')
-    expect(shortenFilePath('backend/pom.xml')).toBe('backend/pom.xml')
-    expect(shortenFilePath('backend/mugsun-boot-server/src/main/resources/application.yml', 28)).toBe('…/resources/application.yml')
-
-    const batch = [
       'backend/pom.xml',
-      'backend/mugsun-demo-biz/pom.xml',
       'backend/mugsun-boot-server/pom.xml',
-      'backend/a/src/main/resources/application.yml',
-      'backend/b/src/main/resources/application.yml'
+      'backend/mugsun-boot-server/src/main/resources/mugsun-dialect.yml',
+      'frontend/package.json'
     ]
-    const labels = formatKeyFileLabels(batch, 28)
-    expect(labels.get('backend/mugsun-demo-biz/pom.xml')).toBe('…/mugsun-demo-biz/pom.xml')
-    expect(labels.get('backend/mugsun-boot-server/pom.xml')).toBe('…/mugsun-boot-server/pom.xml')
-    // Even deeper collisions (same parent dir `resources/application.yml`) get uniquely disambiguated
-    expect(new Set(labels.values()).size).toBe(batch.length)
+    const tabs = selectStudioKeyFiles(realFullstackKeys, 4)
+    expect(tabs).toEqual([
+      'backend/pom.xml',
+      'backend/mugsun-boot-server/src/main/resources/mugsun-dialect.yml',
+      'docker-compose.yml',
+      'frontend/package.json'
+    ])
+    const labels = formatStudioTabLabels(tabs)
+    expect(labels.get('backend/pom.xml')).toBe('backend/pom.xml')
+    expect(labels.get('backend/mugsun-boot-server/src/main/resources/mugsun-dialect.yml')).toBe('mugsun-dialect.yml')
+    expect(labels.get('docker-compose.yml')).toBe('docker-compose.yml')
+    expect(labels.get('frontend/package.json')).toBe('frontend/package.json')
+
+    const mobileKeys = ['README.md', 'package.json', 'manifest.json', 'config/env.ts', 'config/compliance.ts']
+    const mobileTabs = selectStudioKeyFiles(mobileKeys, 4)
+    expect(mobileTabs).toEqual(['config/env.ts', 'manifest.json', 'config/compliance.ts', 'package.json'])
+    expect(formatStudioTabLabels(mobileTabs).get('config/compliance.ts')).toBe('compliance.ts')
+
+    // Mobile add-on ensures mobile/config/env.ts enters curated tabs
+    const withAppTabs = selectStudioKeyFiles([...realFullstackKeys, 'mobile/config/env.ts'], 4)
+    expect(withAppTabs).toContain('mobile/config/env.ts')
+
+    // Colliding filenames across nested modules are disambiguated automatically
+    const colliding = [
+      'backend/pom.xml',
+      'backend/mugsun-boot-server/pom.xml',
+      'backend/mugsun-demo-biz/pom.xml'
+    ]
+    const colLabels = formatStudioTabLabels(colliding)
+    expect(new Set(colLabels.values()).size).toBe(colliding.length)
   })
 
   it('recognizes live backend shell commands (including cp and ./scripts) and separates annotations from prose', () => {

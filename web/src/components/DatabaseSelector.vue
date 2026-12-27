@@ -3,16 +3,16 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useClipboard } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
-import { Select, ArrowDown, ArrowUp, DocumentCopy } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowUp, DocumentCopy } from '@element-plus/icons-vue'
 import type { DatabaseMeta } from '@/api'
 import { loc } from '@/lib/l10n'
 
-const props = defineProps<{ databases: DatabaseMeta[] }>()
+const props = withDefaults(defineProps<{ databases: DatabaseMeta[]; dimmed?: boolean }>(), { dimmed: false })
 const model = defineModel<string>({ required: true })
 const { t, te, locale } = useI18n()
 const { copy } = useClipboard({ legacy: true })
 
-const PRIMARY_ORDER = ['postgresql', 'mysql']
+const PRIMARY_ORDER = ['postgresql', 'mysql', 'dameng']
 
 const primaryDbs = computed<DatabaseMeta[]>(() => {
   const byId = new Map(props.databases.map((d) => [d.id, d]))
@@ -21,9 +21,9 @@ const primaryDbs = computed<DatabaseMeta[]>(() => {
     const hit = byId.get(id)
     if (hit) picked.push(hit)
   }
-  if (picked.length < 2) {
+  if (picked.length < 3) {
     for (const d of props.databases) {
-      if (picked.length >= 2) break
+      if (picked.length >= 3) break
       if (!picked.some((p) => p.id === d.id)) picked.push(d)
     }
   }
@@ -40,8 +40,14 @@ const showMore = ref(isSecondarySelected(model.value))
 
 watch(
   [model, secondaryDbs],
-  ([val]) => {
-    if (isSecondarySelected(val)) showMore.value = true
+  ([val], oldPair) => {
+    const prevVal = oldPair?.[0]
+    if (isSecondarySelected(val)) {
+      showMore.value = true
+    } else if (prevVal !== undefined && prevVal !== val) {
+      // 切回主推数据库（含点击预设切换回 PG / MySQL / 达梦）时自动收起次级数据库区
+      showMore.value = false
+    }
   },
   { immediate: true }
 )
@@ -53,180 +59,316 @@ function dbName(db: DatabaseMeta): string {
   return te(key) ? t(key) : loc(db.name, locale.value)
 }
 
-function dbDesc(db: DatabaseMeta): string {
-  const key = `db.desc.${db.id}`
-  return te(key) ? t(key) : db.initScriptRequired ? loc(db.warnings, locale.value) : `:${db.defaultPort}`
+function dbShortDesc(db: DatabaseMeta): string {
+  const key = `db.shortDesc.${db.id}`
+  return te(key) ? t(key) : `:${db.defaultPort}`
 }
+
+const secondaryPreviewNames = computed(() => secondaryDbs.value.map((d) => dbName(d)).join(' · '))
 
 async function copyInitHint(text: string) {
   await copy(text)
-  ElMessage.success(t('drawer.copied'))
+  ElMessage.success(t('studio.copied'))
 }
 </script>
 
 <template>
-  <div class="db-selector">
-    <div class="db-label">{{ t('db.label') }}</div>
+  <section class="rail-group" :class="{ 'is-dimmed': dimmed }" aria-labelledby="h-db">
+    <div class="group-head">
+      <h2 id="h-db" class="group-title">{{ t('db.label') }}</h2>
+      <span class="group-meta">
+        {{ dimmed ? t('db.metaNeedsStarter') : t('db.metaSeven', { n: databases.length }) }}
+      </span>
+    </div>
+
+    <p v-if="dimmed" class="dim-note" data-testid="db-dim-note">{{ t('db.dimNote') }}</p>
 
     <el-radio-group v-model="model" class="db-group" :aria-label="t('db.label')">
-      <div class="db-grid">
+      <div class="db-grid primary-grid">
         <el-radio
           v-for="db in primaryDbs"
           :key="db.id"
           :value="db.id"
           :data-db-id="db.id"
-          class="db-card"
-          :class="{ on: model === db.id }"
+          class="db-opt"
+          :class="{ active: model === db.id }"
         >
-          <div class="db-head">
-            <span class="db-title-group">
-              <span class="db-name">{{ dbName(db) }}</span>
-              <span v-if="db.default" class="db-rec">{{ t('db.recommended') }}</span>
-            </span>
-            <el-icon v-if="model === db.id" class="check" aria-hidden="true"><Select /></el-icon>
-          </div>
-          <span class="db-desc">{{ dbDesc(db) }}</span>
+          <span class="db-opt-name">
+            <span class="db-name-text">{{ dbName(db) }}</span>
+            <span v-if="model === db.id" class="active-dot" aria-hidden="true" />
+          </span>
+          <span class="db-opt-sub">{{ dbShortDesc(db) }}</span>
         </el-radio>
       </div>
 
-      <div v-if="secondaryDbs.length" class="more-wrap">
-        <button
-          type="button"
-          class="more-toggle"
-          data-testid="toggle-more-dbs"
-          :aria-expanded="showMore"
-          @click="showMore = !showMore"
+      <!-- 展开的其余 4 种方言，紧贴主网格下方；切换按钮严格位于网格下方 -->
+      <div v-if="showMore && secondaryDbs.length" class="db-grid secondary-grid" data-testid="more-dbs-grid">
+        <el-radio
+          v-for="db in secondaryDbs"
+          :key="db.id"
+          :value="db.id"
+          :data-db-id="db.id"
+          class="db-opt"
+          :class="{ active: model === db.id }"
         >
-          <span>{{ showMore ? t('db.moreCollapse') : t('db.moreToggle', { n: secondaryDbs.length }) }}</span>
-          <el-icon :size="12" aria-hidden="true">
-            <ArrowUp v-if="showMore" />
-            <ArrowDown v-else />
-          </el-icon>
-        </button>
-
-        <div v-if="showMore" class="db-grid secondary-grid" data-testid="more-dbs-grid">
-          <el-radio
-            v-for="db in secondaryDbs"
-            :key="db.id"
-            :value="db.id"
-            :data-db-id="db.id"
-            class="db-card compact"
-            :class="{ on: model === db.id }"
-          >
-            <div class="db-head">
-              <span class="db-name">{{ dbName(db) }}</span>
-              <el-icon v-if="model === db.id" class="check" aria-hidden="true"><Select /></el-icon>
-            </div>
-            <span class="db-desc">{{ dbDesc(db) }}</span>
-          </el-radio>
-        </div>
+          <span class="db-opt-name">
+            <span class="db-name-text">{{ dbName(db) }}</span>
+            <span v-if="model === db.id" class="active-dot" aria-hidden="true" />
+          </span>
+          <span class="db-opt-sub">{{ dbShortDesc(db) }}</span>
+        </el-radio>
       </div>
     </el-radio-group>
 
-    <!-- 仅在所选数据库需要手工建表（openGauss / 金仓）时展示精简建表命令 -->
-    <div v-if="selectedDb?.initScriptRequired && selectedDb.initCommandHint" class="detail-hint" role="note">
+    <div v-if="secondaryDbs.length" class="db-more-bar">
+      <span v-if="!showMore" class="db-more-preview" :title="secondaryPreviewNames">{{ secondaryPreviewNames }}</span>
+      <span v-else class="db-more-preview" />
+      <button
+        type="button"
+        class="more-toggle"
+        data-testid="toggle-more-dbs"
+        :aria-expanded="showMore"
+        @click="showMore = !showMore"
+      >
+        <span>{{ showMore ? t('db.moreCollapse') : t('db.moreToggle', { n: secondaryDbs.length }) }}</span>
+        <el-icon :size="12" aria-hidden="true">
+          <ArrowUp v-if="showMore" />
+          <ArrowDown v-else />
+        </el-icon>
+      </button>
+    </div>
+
+    <!-- openGauss / 金仓首次手工建表命令提示 -->
+    <div v-if="!dimmed && selectedDb?.initScriptRequired && selectedDb.initCommandHint" class="detail-hint" role="note">
       <div class="hint-head">
         <strong>{{ t('db.initHintLabel') }}</strong>
         <button
           type="button"
           class="copy-mini"
-          :aria-label="t('drawer.copy')"
+          :aria-label="t('studio.copyCmd')"
           @click="copyInitHint(loc(selectedDb.initCommandHint, locale))"
         >
-          <el-icon :size="13" aria-hidden="true"><DocumentCopy /></el-icon>
-          <span>{{ t('drawer.copy') }}</span>
+          <el-icon :size="12" aria-hidden="true"><DocumentCopy /></el-icon>
+          <span>{{ t('studio.copyCmd') }}</span>
         </button>
       </div>
-      <code>{{ loc(selectedDb.initCommandHint, locale) }}</code>
+      <div class="hint-code-wrap">
+        <code>{{ loc(selectedDb.initCommandHint, locale) }}</code>
+      </div>
     </div>
-  </div>
+  </section>
 </template>
 
 <style scoped>
-.db-selector { margin-top: 18px; }
-.db-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
+.rail-group {
+  min-width: 0;
+  transition: opacity 0.16s;
+}
+
+.rail-group.is-dimmed {
+  opacity: 0.65;
+}
+
+.rail-group.is-dimmed:hover,
+.rail-group.is-dimmed:focus-within {
+  opacity: 1;
+}
+
+.group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
   margin-bottom: 8px;
 }
-.db-group { display: flex; flex-direction: column; align-items: stretch; gap: 10px; width: 100%; }
-.db-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; }
-@media (max-width: 520px) { .db-grid { grid-template-columns: minmax(0, 1fr); } }
-.db-card.el-radio {
+
+.group-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+  letter-spacing: 0.02em;
+}
+
+.group-meta {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.dim-note {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--text-3);
+  line-height: 1.45;
+}
+
+.db-group {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+}
+
+.db-grid {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+
+.primary-grid {
+  grid-template-columns: minmax(0, 1.22fr) minmax(0, 0.92fr) minmax(0, 0.86fr);
+  gap: 7px;
+}
+
+.secondary-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.db-opt.el-radio {
   position: relative;
   width: 100%;
-  box-sizing: border-box;
-  min-width: 0;
   height: auto;
   margin: 0;
-  padding: 11px 13px;
+  padding: 8px 9px;
+  border-radius: 6px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
+  background: var(--bg);
   align-items: flex-start;
   white-space: normal;
-  transition: border-color 0.15s, background-color 0.15s;
+  transition: border-color 0.14s, box-shadow 0.14s;
 }
-.db-card.compact.el-radio { padding: 9px 12px; }
-.db-card.el-radio:hover { border-color: var(--border-hover); }
-.db-card.on {
-  border: 1.5px solid var(--sel-border);
-  background: var(--brand-tint);
-  padding: 10.5px 12.5px;
+
+.db-opt.el-radio:hover:not(.active) {
+  border-color: var(--border-hover);
 }
-.db-card.compact.on { padding: 8.5px 11.5px; }
-.db-card.on:hover { border-color: var(--sel-border); }
-.db-card :deep(.el-radio__input) { position: absolute; opacity: 0; pointer-events: none; }
-.db-card :deep(.el-radio__label) {
+
+.db-opt.active {
+  border-color: var(--brand-accent);
+  box-shadow: inset 0 0 0 0.5px var(--brand-accent);
+}
+
+.db-opt :deep(.el-radio__input) {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.db-opt :deep(.el-radio__label) {
   padding: 0;
   width: 100%;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   white-space: normal;
 }
-.db-card:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
-.db-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.db-title-group { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; }
-.db-name { font-size: 13.5px; font-weight: 600; color: var(--text-primary); line-height: 1.35; }
-.db-rec { font-size: 11px; font-weight: 600; color: var(--link); }
-.check { color: var(--link); font-size: 15px; flex: none; }
-.db-desc { font-size: 12px; color: var(--text-secondary); line-height: 1.4; font-weight: 400; }
 
-.more-wrap { display: flex; flex-direction: column; gap: 8px; }
+.db-opt:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.db-opt-name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+  line-height: 1.35;
+}
+
+.db-opt.active .db-opt-name {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.db-name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.active-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand-accent);
+  flex: none;
+}
+
+.db-opt-sub {
+  font-size: 12px;
+  color: var(--text-3);
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.db-more-bar {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.db-more-preview {
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
 .more-toggle {
   appearance: none;
   border: 0;
   background: transparent;
-  padding: 2px 0;
-  align-self: flex-start;
+  padding: 0;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-family: inherit;
-  font-size: 12.5px;
+  gap: 3px;
+  font-family: var(--sans);
+  font-size: 12px;
   font-weight: 500;
-  color: var(--link);
+  color: var(--text-2);
   cursor: pointer;
+  white-space: nowrap;
+  flex: none;
 }
-.more-toggle:hover { text-decoration: underline; }
-.secondary-grid { gap: 8px; }
+
+.more-toggle:hover {
+  color: var(--text-1);
+}
 
 .detail-hint {
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  color: var(--warn-text);
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
   background: var(--warn-bg);
   border: 1px solid var(--warn-border);
-  padding: 9px 12px;
-  border-radius: 8px;
+  color: var(--warn-text);
   font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
-.hint-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+.hint-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .copy-mini {
   appearance: none;
   border: 0;
@@ -234,20 +376,28 @@ async function copyInitHint(text: string) {
   color: var(--warn-text);
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  font-family: inherit;
-  font-size: 11.5px;
+  gap: 4px;
+  font-family: var(--sans);
+  font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   padding: 1px 4px;
   border-radius: 4px;
 }
-.copy-mini:hover { background: rgba(0, 0, 0, 0.06); }
+
+.copy-mini:hover {
+  background: rgba(133, 77, 14, 0.1);
+}
+
+.hint-code-wrap {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
 .detail-hint code {
   font-family: var(--mono);
-  font-size: 11.5px;
-  white-space: pre-wrap;
-  word-break: break-word;
+  font-size: 12px;
+  white-space: pre;
   line-height: 1.5;
 }
 </style>

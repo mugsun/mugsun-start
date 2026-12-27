@@ -19,6 +19,16 @@ export default defineConfig(({ command, mode }) => {
       Components({ resolvers: [ElementPlusResolver({ importStyle: 'css' })], dts: 'src/components.d.ts' })
     ],
     resolve: { alias: { '@': '/src' } },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules/highlight.js')) return 'hljs'
+            if (id.includes('node_modules/element-plus') || id.includes('node_modules/@element-plus')) return 'element-plus'
+          }
+        }
+      }
+    },
     server: { port: 3093, strictPort: true },
     preview: { port: 3093, strictPort: true },
     optimizeDeps: { include: ['vue', 'vue-i18n', '@vueuse/core', '@element-plus/icons-vue', 'element-plus/es'] },

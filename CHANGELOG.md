@@ -6,6 +6,11 @@
 
 ### Changed
 
+- 为 `server/` 新增按字节权重与 TTL 受限的 `previewFileCache` 单文件预览缓存，
+  `POST /api/v1/preview` 同轮预热关键文件，命中缓存零信号量占用且不重跑生成。
+- 重构 `web/` 为实时产物双屏工作室（Live-Artifact Split Studio）：左侧紧凑
+  检视器、右侧实时语法高亮与行级差异预览、可折叠排序目录树与响应式移动端切换，
+  并修复首屏重复请求 `/api/v1/preview`。
 - 重构 `server/` 打包与下载链路：静态条目启动预热 Level 9 预压缩直拷贝、
   构建锁与下载流并发解耦（64 并发）、新增 `POST /api/v1/generate/prepare`
   与 `GET /starter.zip?rev=...` 精确 `Content-Length`/`ETag`/不可变缓存，

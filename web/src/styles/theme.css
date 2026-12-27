@@ -1,91 +1,89 @@
 /* 选择器用 :root:root / html.dark:root 提高优先级：按需引入时 Element Plus 的变量样式会晚于本文件加载 */
-/* mugsun 极客企业蓝（Enterprise Crisp Blue #2B5AE0），与 mugsun-pc 后台 100% 同色同标，严格满足 WCAG 2.1 AA，零暖橙与 Element Plus 默认蓝残留 */
+/* Mugsun Start — 实时产物双屏工作室（Live-Artifact Split Studio）语义令牌 */
+/* 严格克制：无点阵、无管理后台灰底卡片墙、无投影、4 级字阶（12/13/14/20px）、WCAG 2.1 AA >= 4.5:1 */
 :root:root {
+  /* 品牌手术刀点缀色：仅用于 Logo 标、主 CTA、激活 2px 指示条、激活数据库 1.5px 细框/圆点 */
   --brand: #2b5ae0;
   --brand-hover: #214ac2;
   --brand-active: #1b3da3;
-  --brand-link: #2b5ae0;
-  --brand-soft: rgba(43, 90, 224, 0.06);
-  --brand-tint: #eff4ff;
-  --brand-tint-strong: rgba(43, 90, 224, 0.12);
-  --brand-border: rgba(43, 90, 224, 0.35);
+  --brand-accent: #2b5ae0;
+  --brand-soft: rgba(43, 90, 224, 0.08);
 
-  --bg: #f4f6f9;
-  --surface: #ffffff;
-  --surface-soft: #f8fafc;
-  --surface-code: #f3f6fb;
-  --border: #e5e9f0;
-  --border-strong: #d6dce6;
-  --border-hover: #bcc6d8;
+  /* 双屏画布与表面层级 */
+  --bg: #ffffff;
+  --bg-rail: #f7f8fa;
+  --bg-subtle: #fafafb;
+  --bg-muted: #ebedf2;
 
-  --text: #111827;
-  --text-2: #4b5563;
-  --text-3: #6b7280;
+  /* 1px 工程发丝线 */
+  --border: #e4e7ec;
+  --border-soft: #eef0f4;
+  --border-input: #d0d5dd;
+  --border-hover: #98a2b3;
 
-  /* 语义别名（供全站组件统一引用） */
-  --brand-1: var(--brand);
-  --brand-2: var(--brand-hover);
-  --brand-3: var(--brand-active);
-  --bg-page: var(--bg);
-  --bg-surface: var(--surface);
-  --bg-subtle: var(--surface-soft);
-  --surface-subtle: var(--surface-soft);
-  --card-bg: var(--surface);
-  --code-bg: var(--surface-code);
-  --code-gutter: #94a3b8;
-  --code-line-hover: var(--brand-soft);
-  --grid-dot: rgba(17, 24, 39, 0.048);
+  /* 3 级高对比文本（均满足 WCAG AA >= 4.5:1，包括 #f7f8fa 浅灰栏） */
+  --text-1: #0f172a;
+  --text-2: #475569;
+  --text-3: #5c6c82;
 
-  --border-subtle: var(--border);
-  --border-default: var(--border-strong);
+  /* 代码画布与增量高亮 */
+  --code-text: #1e293b;
+  --code-gutter: #64748b;
+  --code-hl-bg: #f5f8ff;
+  --code-hl-bar: #2b5ae0;
+  --code-hover-bg: rgba(15, 23, 42, 0.025);
 
-  --text-primary: var(--text);
-  --text-regular: var(--text-2);
-  --text-secondary: var(--text-2);
-  --text-muted: var(--text-3);
+  /* 浅色语法高亮色板（GitHub / Vercel Light 风格，全部 >= 4.5:1 on #ffffff） */
+  --syn-tag: #0f5132;
+  --syn-attr: #6f42c1;
+  --syn-str: #1d4ed8;
+  --syn-kw: #be123c;
+  --syn-num: #0369a1;
+  --syn-title: #0f172a;
+  --syn-cmt: #64748b;
+  --syn-pun: #64748b;
 
-  --link: var(--brand-link);
-  --focus: var(--brand-link);
-  --sel-border: var(--brand-link);
-
+  /* 状态色 */
   --warn-bg: #fffbeb;
   --warn-border: #edd39c;
   --warn-text: #854d0e;
-  --info-bg: #eff4ff;
-  --info-border: rgba(43, 90, 224, 0.24);
+  --info-bg: #f5f8ff;
+  --info-border: #d5e0fa;
   --info-text: #1e3a8a;
   --ok-bg: #ecfdf5;
   --ok-border: #a7f3d0;
   --ok-text: #166534;
+  --ok-dot: #16a34a;
 
-  --gutter: 24px;
-  --page-max: 1160px;
-  --mono: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  /* 严格排版栈 */
+  --sans: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono', 'Noto Sans Mono CJK SC', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+  --focus: var(--brand-accent);
 
+  /* Element Plus 令牌映射 */
   --el-bg-color: #ffffff;
-  --el-bg-color-page: #f4f6f9;
+  --el-bg-color-page: #ffffff;
   --el-bg-color-overlay: #ffffff;
   --el-fill-color-blank: #ffffff;
-  --el-fill-color-light: #f8fafc;
-  --el-text-color-primary: #111827;
-  --el-text-color-regular: #4b5563;
-  --el-text-color-secondary: #6b7280;
-  --el-border-color: #d6dce6;
-  --el-border-color-light: #e5e9f0;
-  --el-border-color-lighter: #e5e9f0;
-  --el-border-color-darker: #bcc6d8;
+  --el-fill-color-light: #f7f8fa;
+  --el-text-color-primary: #0f172a;
+  --el-text-color-regular: #475569;
+  --el-text-color-secondary: #5c6c82;
+  --el-border-color: #d0d5dd;
+  --el-border-color-light: #e4e7ec;
+  --el-border-color-lighter: #eef0f4;
+  --el-border-color-darker: #98a2b3;
   --el-border-radius-base: 6px;
-  --el-font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --el-font-family: var(--sans);
 
   --el-color-primary: #2b5ae0;
   --el-color-primary-light-3: #6386ea;
   --el-color-primary-light-5: #8ea8f0;
   --el-color-primary-light-7: #bcccf6;
   --el-color-primary-light-8: #d4dff9;
-  --el-color-primary-light-9: #eff4ff;
+  --el-color-primary-light-9: #f5f8ff;
   --el-color-primary-dark-2: #1b3da3;
 
-  /* 错误红：浅色 #c53030（白底 5.5:1），error 与 danger 同值（el-message 用 error） */
   --el-color-danger: #c53030;
   --el-color-danger-light-3: #d66e6e;
   --el-color-danger-light-5: #e29898;
@@ -104,52 +102,64 @@
 
 html.dark:root {
   --brand: #3864df;
-  --brand-hover: #3f6be3;
+  --brand-hover: #4570e6;
   --brand-active: #2e56c9;
-  --brand-link: #7ea2f8;
-  --brand-soft: rgba(126, 162, 248, 0.10);
-  --brand-tint: rgba(126, 162, 248, 0.10);
-  --brand-tint-strong: rgba(126, 162, 248, 0.16);
-  --brand-border: rgba(126, 162, 248, 0.42);
+  --brand-accent: #7ea2f8;
+  --brand-soft: rgba(126, 162, 248, 0.12);
 
-  --bg: #0b0d12;
-  --surface: #141720;
-  --surface-soft: #1b1f2b;
-  --surface-code: #0e1118;
-  --border: rgba(255, 255, 255, 0.09);
-  --border-strong: rgba(255, 255, 255, 0.15);
-  --border-hover: rgba(255, 255, 255, 0.24);
+  --bg: #0a0d13;
+  --bg-rail: #0f1219;
+  --bg-subtle: #131722;
+  --bg-muted: #1b2030;
 
-  --text: #f3f4f6;
-  --text-2: #a1a7b5;
-  --text-3: #717786;
+  --border: rgba(255, 255, 255, 0.10);
+  --border-soft: rgba(255, 255, 255, 0.06);
+  --border-input: rgba(255, 255, 255, 0.16);
+  --border-hover: rgba(255, 255, 255, 0.28);
 
-  --code-gutter: #5a6275;
-  --code-line-hover: rgba(126, 162, 248, 0.08);
-  --grid-dot: rgba(255, 255, 255, 0.05);
+  --text-1: #f1f5f9;
+  --text-2: #94a3b8;
+  --text-3: #8091a9;
 
-  --warn-bg: #261e12;
+  --code-text: #e2e8f0;
+  --code-gutter: #74859e;
+  --code-hl-bg: rgba(56, 100, 223, 0.14);
+  --code-hl-bar: #7ea2f8;
+  --code-hover-bg: rgba(255, 255, 255, 0.03);
+
+  /* 深色语法高亮色板（GitHub / Vercel Dark 风格，清晰柔和、高可读） */
+  --syn-tag: #7ee787;
+  --syn-attr: #d2a8ff;
+  --syn-str: #a5d6ff;
+  --syn-kw: #ff7b72;
+  --syn-num: #79c0ff;
+  --syn-title: #f1f5f9;
+  --syn-cmt: #8b949e;
+  --syn-pun: #8b949e;
+
+  --warn-bg: #231b0e;
   --warn-border: #5c431f;
   --warn-text: #f3c47d;
-  --info-bg: #171d2c;
-  --info-border: rgba(126, 162, 248, 0.26);
+  --info-bg: #131b2c;
+  --info-border: rgba(126, 162, 248, 0.28);
   --info-text: #c7d6fa;
-  --ok-bg: #11261c;
+  --ok-bg: #0f2419;
   --ok-border: #24573e;
   --ok-text: #86efac;
+  --ok-dot: #22c55e;
 
-  --el-bg-color: #141720;
-  --el-bg-color-page: #0b0d12;
-  --el-bg-color-overlay: #141720;
-  --el-fill-color-blank: #141720;
-  --el-fill-color-light: #1b1f2b;
-  --el-border-color: rgba(255, 255, 255, 0.15);
-  --el-border-color-light: rgba(255, 255, 255, 0.09);
-  --el-border-color-lighter: rgba(255, 255, 255, 0.09);
-  --el-border-color-darker: rgba(255, 255, 255, 0.24);
-  --el-text-color-primary: #f3f4f6;
-  --el-text-color-regular: #a1a7b5;
-  --el-text-color-secondary: #717786;
+  --el-bg-color: #0f1219;
+  --el-bg-color-page: #0a0d13;
+  --el-bg-color-overlay: #131722;
+  --el-fill-color-blank: #0a0d13;
+  --el-fill-color-light: #131722;
+  --el-border-color: rgba(255, 255, 255, 0.16);
+  --el-border-color-light: rgba(255, 255, 255, 0.10);
+  --el-border-color-lighter: rgba(255, 255, 255, 0.06);
+  --el-border-color-darker: rgba(255, 255, 255, 0.28);
+  --el-text-color-primary: #f1f5f9;
+  --el-text-color-regular: #94a3b8;
+  --el-text-color-secondary: #8091a9;
 
   --el-color-primary: #3864df;
   --el-color-primary-light-3: #2e4fa8;
@@ -157,7 +167,7 @@ html.dark:root {
   --el-color-primary-light-7: #1c2d5c;
   --el-color-primary-light-8: #172448;
   --el-color-primary-light-9: #121c36;
-  --el-color-primary-dark-2: #3f6be3;
+  --el-color-primary-dark-2: #4570e6;
 
   --el-color-danger: #f78989;
   --el-color-danger-light-3: #b5686a;
@@ -175,30 +185,47 @@ html.dark:root {
   --el-color-error-dark-2: #f9a7a7;
 }
 
-@media (max-width: 639px) {
-  :root:root {
-    --gutter: 16px;
-  }
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
 html,
 body {
   margin: 0;
+  padding: 0;
   background: var(--bg);
-  color: var(--text);
-  font-family: var(--el-font-family);
-  font-size: 14px;
-  line-height: 1.55;
+  color: var(--text-1);
+  font-family: var(--sans);
+  font-size: 13px;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
-/* 全局字重封顶 600 */
+@media (min-width: 1024px) {
+  html,
+  body,
+  #app {
+    height: 100%;
+    overflow: hidden;
+  }
+}
+
+button,
+input,
+textarea,
+select,
+.el-button {
+  font-family: var(--sans);
+}
+
 strong,
 b {
   font-weight: 600;
 }
 
-/* 主按钮：企业蓝 + 精工顶高光与轻阴影 */
+/* 主按钮：纯净企业蓝，无投影 */
 .el-button--primary {
   --el-button-bg-color: var(--brand);
   --el-button-border-color: var(--brand);
@@ -208,21 +235,15 @@ b {
   --el-button-active-border-color: var(--brand-active);
 }
 
-.el-button--primary:not(.is-link):not(.is-text):not(.is-plain) {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px rgba(43, 90, 224, 0.18);
-}
-
-/* 深色下文字型主色按钮、单选/复选选中文字用高对比链接蓝（7.17:1） */
 html.dark .el-button--primary.is-link,
 html.dark .el-button--primary.is-text {
-  --el-button-text-color: var(--brand-link);
+  --el-button-text-color: var(--brand-accent);
   --el-button-hover-link-text-color: #9cb8fa;
 }
-html.dark .el-checkbox__input.is-checked + .el-checkbox__label,
-html.dark .el-radio__input.is-checked + .el-radio__label,
+
 .el-checkbox__input.is-checked + .el-checkbox__label,
 .el-radio__input.is-checked + .el-radio__label {
-  color: var(--text);
+  color: var(--text-1);
 }
 
 .el-input__wrapper,
@@ -230,16 +251,31 @@ html.dark .el-radio__input.is-checked + .el-radio__label,
   border-radius: 6px;
 }
 
-/* 统一焦点样式：2px 品牌蓝外框，外偏 2px */
+.el-input__wrapper {
+  box-shadow: 0 0 0 1px var(--border-input) inset;
+  background-color: var(--bg);
+}
+
+.el-input__wrapper:hover {
+  box-shadow: 0 0 0 1px var(--border-hover) inset;
+}
+
+.el-input__wrapper.is-focus {
+  box-shadow: 0 0 0 1px var(--brand-accent) inset;
+}
+
+/* 统一焦点外框 */
 :focus-visible,
 .el-button:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+
 .el-tree-node:focus > .el-tree-node__content {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -251,6 +287,7 @@ html.dark .el-radio__input.is-checked + .el-radio__label,
   white-space: nowrap;
   border: 0;
 }
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
@@ -258,57 +295,88 @@ html.dark .el-radio__input.is-checked + .el-radio__label,
   }
 }
 
-/* 「正在准备下载…」保持实心企业蓝 + 白字，只加转圈图标（去掉 Element Plus 的半透明遮罩） */
+/* 加载中保持实心企业蓝 + 白字，去掉 Element Plus 的半透明遮罩 */
 .el-button.is-loading::before {
   display: none;
 }
+
 .el-button--primary.is-loading {
   --el-button-bg-color: var(--brand);
   --el-button-border-color: var(--brand);
   background-color: var(--brand);
   border-color: var(--brand);
-  color: #fff;
+  color: #ffffff;
   opacity: 1;
 }
 
-/* 模块、交付项与 Starter 行卡片：去掉复选框自身的 focus 阴影，只保留行外框 */
-html.dark .mod-row .el-checkbox__inner,
-html.dark .starter-card .el-checkbox__inner,
-html.dark .delivery-check .el-checkbox__inner {
-  border-color: rgba(255, 255, 255, 0.28);
-}
-.mod-row .el-checkbox__input.is-focus:not(.is-checked) .el-checkbox__inner,
-.starter-card .el-checkbox__input.is-focus:not(.is-checked) .el-checkbox__inner,
-.delivery-check .el-checkbox__input.is-focus:not(.is-checked) .el-checkbox__inner {
-  border-color: var(--border-strong);
-  box-shadow: none;
-  outline: none;
-}
-.mod-row .el-checkbox__input.is-focus .el-checkbox__inner,
-.starter-card .el-checkbox__input.is-focus .el-checkbox__inner,
-.delivery-check .el-checkbox__input.is-focus .el-checkbox__inner {
-  box-shadow: none;
-  outline: none;
-}
-.mod-row .el-checkbox__original:focus-visible,
-.starter-card .el-checkbox__original:focus-visible {
-  outline: none;
+/* 语法高亮 Token 统一映射（供 highlight.js 输出使用） */
+.hljs-tag,
+.hljs-name,
+.hljs-selector-tag {
+  color: var(--syn-tag);
 }
 
-/* 弹窗与抽屉统一克制圆角与细边 */
-.el-dialog {
-  border-radius: 10px;
+.hljs-attr,
+.hljs-attribute,
+.hljs-meta,
+.hljs-built_in {
+  color: var(--syn-attr);
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-symbol {
+  color: var(--syn-str);
+}
+
+.hljs-keyword,
+.hljs-doctag,
+.hljs-template-tag {
+  color: var(--syn-kw);
+}
+
+.hljs-number,
+.hljs-literal,
+.hljs-variable,
+.hljs-params {
+  color: var(--syn-num);
+}
+
+.hljs-title,
+.hljs-section,
+.hljs-type {
+  color: var(--syn-title);
+  font-weight: 500;
+}
+
+.hljs-comment,
+.hljs-quote {
+  color: var(--syn-cmt);
+  font-style: italic;
+}
+
+.hljs-punctuation,
+.hljs-operator {
+  color: var(--syn-pun);
+}
+
+/* 下拉菜单与抽屉：克制发丝边、零重投影 */
+.el-dropdown__popper.el-popper,
+.el-popper.is-light {
   border: 1px solid var(--border);
-  background: var(--surface);
+  box-shadow: none;
+  background: var(--bg);
 }
-.el-dialog__header {
-  padding-bottom: 10px;
-}
+
 .el-drawer {
-  background: var(--surface);
+  background: var(--bg);
+  box-shadow: none;
+  border-left: 1px solid var(--border);
 }
+
 .el-drawer__header {
   margin-bottom: 12px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--border);
+  color: var(--text-1);
 }

@@ -1,26 +1,33 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { form, metadata, starterCategories, starters, resetDefaultStarters, clearStarters } from '@/lib/store'
+import { Search, InfoFilled } from '@element-plus/icons-vue'
+import { form, starterCategories, starters, resetDefaultStarters, clearStarters } from '@/lib/store'
 import { loc } from '@/lib/l10n'
 import type { StarterMeta } from '@/api'
 
-const { t, locale } = useI18n()
+const { t, te, locale } = useI18n()
+const query = ref('')
+const activeCategory = ref<string>('all')
+const expandedInfoId = ref<string | null>(null)
+
 const L = (v: Parameters<typeof loc>[0]) => loc(v, locale.value)
 
-const bomVersion = computed(() => metadata.value?.platform.mugsunCoreVersion ?? '1.0.0')
+function categoryShortName(id: string, fallback: Parameters<typeof loc>[0]): string {
+  const key = `starters.catShort.${id}`
+  return te(key) ? t(key) : L(fallback)
+}
 
-const grouped = computed(() =>
-  starterCategories.value
-    .map((cat) => ({
-      id: cat.id,
-      name: L(cat.name),
-      items: starters.value.filter((s) => s.category === cat.id)
-    }))
-    .filter((g) => g.items.length > 0)
-)
+function starterTitle(s: StarterMeta): string {
+  const key = `starters.titleShort.${s.id}`
+  return te(key) ? t(key) : L(s.name)
+}
 
-/** 每张卡最多展示 1 个轻量文字依赖标，避免彩色药丸堆叠 */
+function starterShortDesc(s: StarterMeta): string {
+  const key = `starters.short.${s.id}`
+  return te(key) ? t(key) : L(s.description)
+}
+
 function primaryTag(s: StarterMeta): { label: string; tip: string; warn: boolean } | null {
   if (s.requiresDatabase) return { label: t('starters.tagDbShort'), tip: t('starters.tagDbTip'), warn: true }
   if (s.requiresRedis) return { label: t('starters.tagRedisShort'), tip: t('starters.tagRedisTip'), warn: true }
@@ -28,139 +35,398 @@ function primaryTag(s: StarterMeta): { label: string; tip: string; warn: boolean
   if (s.scope === 'test') return { label: t('starters.tagTestShort'), tip: t('starters.tagTestTip'), warn: false }
   return null
 }
+
+const filteredStarters = computed(() => {
+  const q = query.value.trim().toLowerCase()
+  return starters.value.filter((s) => {
+    if (activeCategory.value !== 'all' && s.category !== activeCategory.value) return false
+    if (!q) return true
+    const hay = `${s.id} ${s.artifactId} ${starterTitle(s)} ${L(s.name)} ${starterShortDesc(s)} ${L(s.description)}`.toLowerCase()
+    return hay.includes(q)
+  })
+})
+
+function toggleStarter(id: string) {
+  if (form.starters.includes(id)) {
+    form.starters = form.starters.filter((x) => x !== id)
+  } else {
+    form.starters = [...form.starters, id]
+  }
+}
+
+function toggleInfo(id: string) {
+  expandedInfoId.value = expandedInfoId.value === id ? null : id
+}
 </script>
 
 <template>
-  <section class="step-block" aria-labelledby="h-starters">
-    <div class="step-head">
-      <div class="head-left">
-        <span class="step-num" aria-hidden="true">3</span>
-        <h2 id="h-starters">{{ t('step.s3Starters') }}</h2>
-        <span class="bom-note">{{ t('starters.subtitle', { version: bomVersion }) }}</span>
-      </div>
+  <section class="rail-group" aria-labelledby="h-starters">
+    <div class="group-head">
+      <h2 id="h-starters" class="group-title">{{ t('starters.sectionTitle') }}</h2>
       <div class="top-actions">
-        <span class="sel-count">{{ t('starters.selectedCount', { n: form.starters.length }) }}</span>
-        <span class="dot" aria-hidden="true">·</span>
+        <span class="group-meta">{{ t('starters.selectedRatio', { n: form.starters.length, total: starters.length }) }}</span>
+        <span class="sep" aria-hidden="true">·</span>
         <button type="button" class="text-action" @click="resetDefaultStarters">{{ t('starters.resetDefault') }}</button>
-        <span class="dot" aria-hidden="true">·</span>
+        <span class="sep" aria-hidden="true">·</span>
         <button type="button" class="text-action muted" @click="clearStarters">{{ t('starters.clearAll') }}</button>
       </div>
     </div>
 
+    <div class="search-row">
+      <el-input
+        v-model="query"
+        size="small"
+        clearable
+        :prefix-icon="Search"
+        :placeholder="t('starters.searchPlaceholder')"
+        data-testid="starter-search-input"
+      />
+    </div>
+
+    <div class="cat-pills" role="tablist" :aria-label="t('starters.sectionTitle')">
+      <button
+        type="button"
+        role="tab"
+        class="cat-pill"
+        :class="{ active: activeCategory === 'all' }"
+        :aria-selected="activeCategory === 'all'"
+        data-testid="starter-cat-all"
+        @click="activeCategory = 'all'"
+      >
+        {{ t('starters.allCategories') }}
+      </button>
+      <button
+        v-for="cat in starterCategories"
+        :key="cat.id"
+        type="button"
+        role="tab"
+        class="cat-pill"
+        :class="{ active: activeCategory === cat.id }"
+        :aria-selected="activeCategory === cat.id"
+        :data-testid="`starter-cat-${cat.id}`"
+        @click="activeCategory = cat.id"
+      >
+        {{ categoryShortName(cat.id, cat.name) }}
+      </button>
+    </div>
+
     <p v-if="form.starters.length === 0" class="empty-note">{{ t('starters.emptyHint') }}</p>
 
-    <el-checkbox-group v-model="form.starters" class="groups">
-      <section v-for="group in grouped" :key="group.id" class="cat-group" :aria-labelledby="`st-cat-${group.id}`">
-        <h3 :id="`st-cat-${group.id}`" class="cat-title">{{ group.name }}</h3>
-        <div class="starter-grid">
-          <el-checkbox
-            v-for="s in group.items"
-            :key="s.id"
-            :value="s.id"
-            :data-starter-id="s.id"
-            class="starter-card"
-            :class="{ on: form.starters.includes(s.id) }"
-          >
-            <div class="sc">
-              <div class="sn-row">
-                <span class="sn">{{ L(s.name) }}</span>
-                <span
-                  v-if="primaryTag(s)"
-                  class="stag"
-                  :class="{ warn: primaryTag(s)!.warn }"
-                  :title="primaryTag(s)!.tip"
-                >
-                  {{ primaryTag(s)!.label }}
-                </span>
-              </div>
-              <code class="sa">{{ s.artifactId }}</code>
-              <span class="sd">{{ L(s.description) }}</span>
-            </div>
-          </el-checkbox>
+    <div v-if="filteredStarters.length === 0" class="no-match">{{ t('starters.noMatch') }}</div>
+
+    <!-- 单列无框发丝线开关列表：零孤儿网格空位 -->
+    <div v-else class="starter-list">
+      <div v-for="s in filteredStarters" :key="s.id" class="starter-item">
+        <label
+          class="toggle-row"
+          :class="{ on: form.starters.includes(s.id) }"
+          :title="`${s.artifactId} — ${L(s.description)}`"
+          :data-starter-id="s.id"
+        >
+          <input
+            type="checkbox"
+            role="switch"
+            class="sr-only"
+            :checked="form.starters.includes(s.id)"
+            @change="toggleStarter(s.id)"
+          />
+          <span class="toggle-info">
+            <span class="toggle-top">
+              <span class="toggle-name">{{ starterTitle(s) }}</span>
+              <span
+                v-if="primaryTag(s)"
+                class="stag"
+                :class="{ warn: primaryTag(s)!.warn }"
+                :title="primaryTag(s)!.tip"
+              >
+                {{ primaryTag(s)!.label }}
+              </span>
+              <button
+                type="button"
+                class="info-btn"
+                :aria-expanded="expandedInfoId === s.id"
+                :aria-label="L(s.name)"
+                @click.prevent.stop="toggleInfo(s.id)"
+              >
+                <el-icon :size="12" aria-hidden="true"><InfoFilled /></el-icon>
+              </button>
+            </span>
+            <span class="toggle-desc">{{ starterShortDesc(s) }}</span>
+          </span>
+          <span class="switch" :class="{ on: form.starters.includes(s.id) }" aria-hidden="true" />
+        </label>
+
+        <div v-if="expandedInfoId === s.id" class="starter-detail">
+          <code class="detail-art">{{ s.groupId }}:{{ s.artifactId }}</code>
+          <p class="detail-desc">{{ L(s.description) }}</p>
+          <p v-if="s.notes" class="detail-note">{{ L(s.notes) }}</p>
         </div>
-      </section>
-    </el-checkbox-group>
+      </div>
+    </div>
   </section>
 </template>
 
 <style scoped>
-.step-block { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
-.step-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.head-left { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
-.step-num {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  background: var(--brand-tint);
-  border: 1px solid var(--brand-border);
-  color: var(--link);
+.rail-group {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.group-title {
+  margin: 0;
   font-size: 12px;
   font-weight: 600;
+  color: var(--text-2);
+  letter-spacing: 0.02em;
+}
+
+.top-actions {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  flex: none;
+  gap: 6px;
+  font-size: 12px;
 }
-.step-head h2 { font-size: 15px; font-weight: 600; margin: 0; color: var(--text-primary); }
-.bom-note { font-family: var(--mono); font-size: 11.5px; color: var(--text-muted); }
-.top-actions { display: flex; align-items: center; gap: 6px; font-size: 12px; }
-.sel-count { color: var(--text-secondary); font-variant-numeric: tabular-nums; font-weight: 500; }
-.dot { color: var(--border-strong); }
+
+.group-meta {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.sep {
+  color: var(--border-hover);
+}
+
 .text-action {
   appearance: none;
   border: 0;
   background: transparent;
   padding: 0;
-  font-family: inherit;
+  font-family: var(--sans);
   font-size: 12px;
   font-weight: 500;
-  color: var(--link);
+  color: var(--brand-accent);
   cursor: pointer;
 }
-.text-action.muted { color: var(--text-secondary); font-weight: 400; }
-.text-action:hover { text-decoration: underline; }
+
+.text-action.muted {
+  color: var(--text-3);
+  font-weight: 400;
+}
+
+.text-action:hover {
+  text-decoration: underline;
+}
+
+.search-row :deep(.el-input__wrapper) {
+  min-height: 32px;
+}
+
+.cat-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.cat-pill {
+  appearance: none;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-2);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.14s, color 0.14s, background-color 0.14s;
+}
+
+.cat-pill:hover:not(.active) {
+  border-color: var(--border-hover);
+  color: var(--text-1);
+}
+
+.cat-pill.active {
+  background: var(--bg-muted);
+  border-color: var(--border-input);
+  color: var(--text-1);
+  font-weight: 600;
+}
+
 .empty-note {
   margin: 0;
-  padding: 9px 12px;
-  border-radius: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
   background: var(--info-bg);
   border: 1px solid var(--info-border);
   color: var(--info-text);
   font-size: 12px;
+  line-height: 1.45;
 }
-.groups { display: flex; flex-direction: column; gap: 16px; width: 100%; }
-.cat-title { font-size: 12.5px; font-weight: 600; margin: 0 0 8px; color: var(--text-secondary); }
-.starter-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-@media (max-width: 639px) { .starter-grid { grid-template-columns: minmax(0, 1fr); } }
-.starter-card.el-checkbox {
-  width: 100%;
-  box-sizing: border-box;
-  height: auto;
-  margin: 0;
-  padding: 10px 12px;
+
+.no-match {
+  padding: 14px 0;
+  font-size: 12px;
+  color: var(--text-3);
+  text-align: center;
+}
+
+.starter-list {
+  border-top: 1px solid var(--border);
+}
+
+.starter-item {
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.starter-item:last-child {
+  border-bottom: 0;
+}
+
+.toggle-row {
+  position: relative;
+  padding: 8px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.toggle-row:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.toggle-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.toggle-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.toggle-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-1);
+  line-height: 1.35;
+}
+
+.stag {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-3);
+  line-height: 1.2;
+}
+
+.stag.warn {
+  color: var(--warn-text);
+}
+
+.info-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 2px;
+  color: var(--text-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.info-btn:hover {
+  color: var(--text-1);
+}
+
+.toggle-desc {
+  font-size: 12px;
+  color: var(--text-3);
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.switch {
+  width: 32px;
+  height: 18px;
+  border-radius: 99px;
+  background: var(--border-input);
+  position: relative;
+  flex: none;
+  transition: background-color 0.15s;
+}
+
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 0.15s;
+}
+
+.switch.on {
+  background: var(--brand);
+}
+
+.switch.on::after {
+  transform: translateX(14px);
+}
+
+.starter-detail {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  align-items: flex-start;
-  white-space: normal;
-  transition: border-color 0.15s, background-color 0.15s;
+  background: var(--bg);
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
-.starter-card.el-checkbox:hover { border-color: var(--border-hover); }
-.starter-card.on {
-  border: 1.5px solid var(--sel-border);
-  background: var(--brand-tint);
-  padding: 9.5px 11.5px;
+
+.detail-art {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-2);
 }
-.starter-card.on:hover { border-color: var(--sel-border); }
-.starter-card :deep(.el-checkbox__input) { margin-top: 2px; }
-.starter-card :deep(.el-checkbox__inner) { width: 15px; height: 15px; }
-.starter-card :deep(.el-checkbox__label) { padding-left: 9px; flex: 1; min-width: 0; white-space: normal; }
-.starter-card:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
-.sc { display: flex; flex-direction: column; gap: 3px; width: 100%; }
-.sn-row { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
-.sn { font-size: 13px; font-weight: 600; color: var(--text-primary); line-height: 1.35; }
-.stag { font-size: 11px; color: var(--text-muted); font-weight: 500; flex: none; }
-.stag.warn { color: var(--warn-text); }
-.sa { font-family: var(--mono); font-size: 11px; color: var(--text-muted); }
-.sd { font-size: 12px; line-height: 1.45; color: var(--text-secondary); font-weight: 400; }
+
+.detail-desc {
+  margin: 0;
+  color: var(--text-2);
+  line-height: 1.45;
+}
+
+.detail-note {
+  margin: 0;
+  color: var(--text-3);
+  line-height: 1.45;
+}
 </style>
