@@ -10,6 +10,7 @@ type T = (key: string, values?: Record<string, unknown>) => string
 const FALLBACK_KEY: Record<string, string> = {
   UNKNOWN_MODULE: 'bar.unknownModule',
   UNKNOWN_STARTER: 'bar.unknownStarter',
+  UNKNOWN_INFRA_SERVICE: 'bar.unknownInfraService',
   UNSUPPORTED_OPTION: 'bar.unsupported',
   INVALID_PARAMETER: 'bar.invalidOther',
   OPTION_NOT_APPLICABLE: 'bar.optionNotApplicable',

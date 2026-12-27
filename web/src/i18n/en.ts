@@ -167,6 +167,30 @@ const en: typeof zh = {
       'core-lowcode': 'Low-Code',
       'core-open': 'Open API',
       'core-ops': 'Storage'
+    },
+    builtInTags: {
+      ready: 'Out of the box',
+      external: 'Built-in · External creds',
+      optional: 'Built-in · Optional containers'
+    },
+    enabledContainers: 'Enabled local containers: {names}'
+  },
+  infra: {
+    sectionTitle: 'Local Containers',
+    metaPgRedis: 'PG + Redis included',
+    metaMysqlRedis: 'MySQL + Redis included',
+    metaExternalRedis: 'External DB + Redis',
+    metaSelected: '+{n} selected',
+    metaStarterAuto: 'Auto-wired {deps}',
+    metaOptional: 'Optional',
+    composeDisabled: 'Docker Compose off · Enable for local containers',
+    enableCompose: 'Enable',
+    pillShort: {
+      minio: 'Storage',
+      powerjob: 'Jobs',
+      observability: 'Tracing',
+      mailpit: 'Mail',
+      nacos: 'Registry'
     }
   },
   starters: {
@@ -293,7 +317,19 @@ const en: typeof zh = {
     binaryTag: 'Binary',
     mobileTabConfig: 'Configure',
     mobileTabPreview: 'Preview & Run',
-    closeTree: 'Hide file tree'
+    closeTree: 'Hide file tree',
+    endpoints: {
+      title: 'Local Service Consoles',
+      colService: 'Service',
+      colUrl: 'Local URL',
+      colNote: 'Notes',
+      adminUi: 'Admin Console',
+      adminUiNote: 'Frontend dev server (pnpm dev)',
+      backendApi: 'Backend API',
+      backendApiNote: 'Spring Boot API & OpenAPI docs',
+      starterApi: 'Service API',
+      starterApiNote: 'Local service port'
+    }
   },
   warn: {
     regionLabel: 'Configuration notices',
@@ -304,7 +340,10 @@ const en: typeof zh = {
     fallbackInfo: '{db} lacks PostGIS/pgvector; {mods} will run in app-level fallback mode automatically.',
     starterH2: 'Test-scoped H2 is added automatically so offline ./mvnw test passes.',
     starterRedis: 'Redis is required in production; tests automatically use an in-memory mock.',
-    starterCloud: 'Connects to Nacos at runtime; test profile disables discovery for offline tests.'
+    starterCloud: 'Connects to Nacos at runtime; test profile disables discovery for offline tests.',
+    minioAdmin: 'RustFS (S3 / MinIO-compatible) auto-creates bucket mugsun with dev allowlist; local disk stays default until enabled in Admin Storage Settings.',
+    powerjobInit: 'PowerJob lazy connect is enabled for local dev; register the matching app name at :7700 or Admin Job Servers.',
+    obsMemory: 'Observability 5-container stack (~1.5 GB RAM): traces/logs work immediately; Prometheus metrics need bearer token per prometheus.yml.'
   },
   cooldown: {
     downloadIn: 'Download ZIP ({s}s)',
@@ -344,6 +383,7 @@ const en: typeof zh = {
     idPart: '(Error ID: {id})',
     unknownModule: 'Unknown module selected. Refresh and try again. (Error ID: {id})',
     unknownStarter: 'Unknown starter selected. Refresh and try again. (Error ID: {id})',
+    unknownInfraService: 'Unknown local container service selected. Refresh and try again. (Error ID: {id})',
     optionNotApplicable: 'Some options do not apply to this project type. (Error ID: {id})',
     invalidOther: 'Invalid request parameters. Check your inputs and try again (Error ID: {id})',
     unsupported: 'An unsupported option was requested. Refresh and try again. (Error ID: {id})',

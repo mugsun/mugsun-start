@@ -11,6 +11,7 @@ import {
   currentTypeMeta,
   isMobileOnly,
   deliveryOptionsMeta,
+  effectiveInfraServices,
   nameSlugFallback,
   hasCustomAdvancedConfig,
   uiState,
@@ -52,7 +53,10 @@ const foldMeta = computed(() => {
   const parts: string[] = []
   if (supportsDelivery.value) {
     const d = form.deliveryOptions
-    if (d.dockerCompose || d.dockerfile) parts.push('Docker')
+    if (d.dockerCompose || d.dockerfile) {
+      const n = d.dockerCompose ? effectiveInfraServices.value.length : 0
+      parts.push(n > 0 ? `Docker (+${n})` : 'Docker')
+    }
     if (d.githubCi) parts.push('CI')
   }
   const ver = (form.version || '1.0.0').replace(/-SNAPSHOT$/i, '')

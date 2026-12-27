@@ -48,6 +48,11 @@ export function buildCliCommand(req: GenerateRequest, meta?: Metadata | null): s
     args.push('--modules', shQuote(req.modules.join(',')))
   }
 
+  const supportsInfra = typeMeta ? Boolean(typeMeta.supportsInfraServices) : !isMobileOnly
+  if (supportsInfra && req.deliveryOptions?.dockerCompose !== false && req.infraServices?.length) {
+    args.push('--infra', shQuote(req.infraServices.join(',')))
+  }
+
   const hasApp = isMobileOnly || Boolean(req.includeApp)
   if (!isMobileOnly && req.includeApp) args.push('--include-app')
   if (hasApp && req.appOptions) {
@@ -105,6 +110,11 @@ export function requestToQueryParams(req: GenerateRequest, meta?: Metadata | nul
     q.set('modules', req.modules.join(','))
   }
 
+  const supportsInfra = typeMeta ? Boolean(typeMeta.supportsInfraServices) : !isMobileOnly
+  if (supportsInfra && req.deliveryOptions?.dockerCompose !== false && req.infraServices?.length) {
+    q.set('infraServices', req.infraServices.join(','))
+  }
+
   const hasApp = isMobileOnly || Boolean(req.includeApp)
   if (!isMobileOnly && req.includeApp) q.set('includeApp', 'true')
   if (hasApp && req.appOptions) {
@@ -142,7 +152,7 @@ export function buildCurlCommand(req: GenerateRequest, origin = 'https://start.m
   return `curl -fSL -o ${shQuote(`${root}.zip`)} '${base}/starter.zip?${qs}'`
 }
 
-/** 生成本地兜底的 3 步启动指引（服务端 preview.nextSteps 优先） */
+/** 生成本地兜底的启动指引（服务端 preview.nextSteps 优先） */
 export function buildNextSteps(req: GenerateRequest, meta?: Metadata | null): PreviewNextSteps {
   const root =
     req.baseDir?.trim() ||
@@ -167,63 +177,72 @@ export function buildNextSteps(req: GenerateRequest, meta?: Metadata | null): Pr
 
   if (req.projectType === 'starter-service') {
     const compose = req.deliveryOptions?.dockerCompose !== false
+    const st = new Set(req.starters ?? [])
+    const needsComposeStack =
+      compose &&
+      (st.has('mybatis') || st.has('test') || st.has('cache') || st.has('lock') || st.has('mq') || Boolean(req.infraServices?.length))
     return {
       zh: [
         `unzip ${root}.zip && cd ${root}`,
-        compose ? 'docker compose up -d && ./mvnw test' : './mvnw test',
-        './mvnw spring-boot:run'
+        needsComposeStack ? './scripts/init-env.sh && docker compose up -d && ./mvnw test' : './mvnw test',
+        needsComposeStack ? 'set -a && source .env && set +a && ./mvnw spring-boot:run' : './mvnw spring-boot:run'
       ],
       en: [
         `unzip ${root}.zip && cd ${root}`,
-        compose ? 'docker compose up -d && ./mvnw test' : './mvnw test',
-        './mvnw spring-boot:run'
+        needsComposeStack ? './scripts/init-env.sh && docker compose up -d && ./mvnw test' : './mvnw test',
+        needsComposeStack ? 'set -a && source .env && set +a && ./mvnw spring-boot:run' : './mvnw spring-boot:run'
       ]
     }
   }
 
+  const useCompose = req.deliveryOptions?.dockerCompose !== false
   if (req.projectType === 'backend') {
     const step2Zh = db?.initScriptRequired
       ? `按 README 使用 ${db.id === 'opengauss' ? 'gsql' : 'ksql'} 手工导入基线 SQL，并配置数据库连接`
-      : req.deliveryOptions?.dockerCompose !== false
-        ? 'docker compose up -d'
+      : useCompose
+        ? './scripts/init-env.sh && docker compose up -d'
         : '配置 config/application-local.yml 数据库与 Redis 连接'
     const step2En = db?.initScriptRequired
       ? `Import the baseline SQL via ${db.id === 'opengauss' ? 'gsql' : 'ksql'} as documented in README and configure JDBC`
-      : req.deliveryOptions?.dockerCompose !== false
-        ? 'docker compose up -d'
+      : useCompose
+        ? './scripts/init-env.sh && docker compose up -d'
         : 'Configure database and Redis connection in config/application-local.yml'
+    const runCmd = useCompose
+      ? 'set -a && source .env && set +a && ./mvnw -pl mugsun-boot-server -am spring-boot:run'
+      : './mvnw -pl mugsun-boot-server -am spring-boot:run'
     return {
-      zh: [`unzip ${root}.zip && cd ${root}`, step2Zh, './mvnw -pl mugsun-boot-server -am spring-boot:run'],
-      en: [`unzip ${root}.zip && cd ${root}`, step2En, './mvnw -pl mugsun-boot-server -am spring-boot:run']
+      zh: [`unzip ${root}.zip && cd ${root}`, step2Zh, runCmd],
+      en: [`unzip ${root}.zip && cd ${root}`, step2En, runCmd]
     }
   }
 
   // fullstack
   const step2Zh = db?.initScriptRequired
     ? `按 README 使用 ${db.id === 'opengauss' ? 'gsql' : 'ksql'} 导入基线 SQL 后启动后端`
-    : req.deliveryOptions?.dockerCompose !== false
-      ? 'docker compose up -d'
+    : useCompose
+      ? './scripts/init-env.sh && docker compose up -d'
       : '配置 backend/config/application-local.yml 数据库与 Redis 连接'
   const step2En = db?.initScriptRequired
     ? `Import baseline SQL via ${db.id === 'opengauss' ? 'gsql' : 'ksql'} per README, then launch backend`
-    : req.deliveryOptions?.dockerCompose !== false
-      ? 'docker compose up -d'
+    : useCompose
+      ? './scripts/init-env.sh && docker compose up -d'
       : 'Configure backend/config/application-local.yml for database and Redis'
+  const runPrefix = useCompose ? 'set -a && source .env && set +a && ' : ''
 
   return {
     zh: [
       `unzip ${root}.zip && cd ${root}`,
       step2Zh,
       req.includeApp
-        ? 'cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run（另开终端 cd frontend && pnpm install && pnpm dev，移动端在 mobile/）'
-        : 'cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run（另开终端 cd frontend && pnpm install && pnpm dev）'
+        ? `${runPrefix}cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run（另开终端 cd frontend && pnpm install && pnpm dev，移动端在 mobile/）`
+        : `${runPrefix}cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run（另开终端 cd frontend && pnpm install && pnpm dev）`
     ],
     en: [
       `unzip ${root}.zip && cd ${root}`,
       step2En,
       req.includeApp
-        ? 'cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run (and in frontend/: pnpm install && pnpm dev; mobile client in mobile/)'
-        : 'cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run (and in frontend/: pnpm install && pnpm dev)'
+        ? `${runPrefix}cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run (and in frontend/: pnpm install && pnpm dev; mobile client in mobile/)`
+        : `${runPrefix}cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run (and in frontend/: pnpm install && pnpm dev)`
     ]
   }
 }

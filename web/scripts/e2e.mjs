@@ -103,9 +103,56 @@ await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name
   check(layout.promptText === '$ ' && layout.promptSelect === 'none', `1440 zh: non-selectable $ CLI prompt (${layout.promptText}/${layout.promptSelect})`)
   check(layout.hljsTokens > 5, `1440 zh: live syntax-highlighted code rendered (${layout.hljsTokens} hljs tokens)`)
 
+  // 1440×900 默认全栈左侧检查器栏零纵向滚动条（含 2×2 本地容器服务药丸组）
+  const railFit = await page.evaluate(() => {
+    const sc = document.querySelector('.rail-scroll')
+    return sc ? { scrollH: sc.scrollHeight, clientH: sc.clientHeight } : { scrollH: 9999, clientH: 0 }
+  })
+  check(railFit.scrollH <= railFit.clientH + 1, `1440 zh: left rail fits without scrollbar (${railFit.scrollH}px <= ${railFit.clientH}px)`)
+
   // 默认 3 个主推数据库（PG / MySQL / 达梦 DM8），右侧精选 4 文件标签 + 启动步骤 Tab
   check((await page.locator('[data-db-id]').count()) === 3, '1440 zh: 3 inline primary databases (PG, MySQL, Dameng)')
   check((await page.locator('[data-key-file]').count()) === 4, '1440 zh: 4 curated file tabs in Studio')
+  check((await page.locator('[data-infra-id]').count()) === 4, '1440 zh: 4 local container pills in 2x2 grid')
+
+  // 本地容器服务闭环：勾选 RustFS (minio) + PowerJob -> 自动聚焦 docker-compose.yml + 蓝条 Diff + .env.example 标签 + 诚实控制台入口 + BuiltInFooter 状态
+  await page.locator('[data-infra-id="minio"]').click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="studio-code-view"]')?.textContent?.includes('rustfs/rustfs:1.1.0'))
+  await page.waitForSelector('[data-key-file=".env.example"]', { timeout: 5000 })
+  await page.locator('[data-infra-id="powerjob"]').click()
+  await page.waitForSelector('[data-testid="studio-code-view"] [data-changed="true"]', { timeout: 5000 })
+  const composeCode = await page.locator('[data-testid="studio-code-view"]').innerText()
+  check(composeCode.includes('powerjob-server'), '1440 zh: toggling PowerJob updates live docker-compose.yml with diff highlight')
+  check((await page.locator('[data-testid="studio-cli-code"]').innerText()).includes('--infra minio,powerjob'), '1440 zh: CLI bar reflects --infra minio,powerjob')
+  check((await page.locator('[data-testid="toggle-advanced-config"]').innerText()).includes('Docker (+2)'), '1440 zh: foldMeta reflects Docker (+2)')
+
+  await page.locator('[data-testid="tab-run-steps"]').click()
+  await page.waitForSelector('[data-testid="local-endpoints-table"]')
+  check(
+    (await page.locator('[data-endpoint-id="minio"]').innerText()).includes('/rustfs/console/index.html'),
+    '1440 zh: Run Steps shows RustFS :9001/rustfs/console/index.html local console'
+  )
+  check(await page.locator('[data-endpoint-id="powerjob"]').isVisible(), '1440 zh: Run Steps shows PowerJob :7700 local console')
+  check((await page.locator('[data-endpoint-id="mailpit"]').count()) === 0, '1440 zh: Run Steps omits unchecked Mailpit console')
+
+  // BuiltInFooter 展开含诚实标签 + 动态已勾选容器提示
+  await page.locator('[data-testid="toggle-always-on"]').click()
+  check((await page.locator('[data-testid="builtin-enabled-infra"]').innerText()).includes('RustFS'), '1440 zh: BuiltInFooter lists enabled RustFS/PowerJob containers')
+  await page.locator('[data-testid="toggle-always-on"]').click()
+
+  // 关闭 Docker Compose 收拢本地容器栏并一键重新开启
+  await page.locator('[data-testid="toggle-advanced-config"]').click()
+  await page.locator('[data-delivery-id="dockerCompose"]').click()
+  await page.waitForSelector('[data-testid="infra-compose-off"]')
+  check(!(await page.locator('[data-testid="studio-cli-code"]').innerText()).includes('--infra'), '1440 zh: dockerCompose=false sanitizes --infra cleanly')
+  await page.locator('[data-testid="enable-compose-for-infra"]').click()
+  await page.locator('[data-testid="toggle-advanced-config"]').click()
+
+  // 取消 MinIO / PowerJob 恢复干净默认态并切回 backend/pom.xml
+  await page.locator('[data-infra-id="minio"]').click()
+  await page.locator('[data-infra-id="powerjob"]').click()
+  await page.locator('[data-key-file="backend/pom.xml"]').click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="studio-code-view"]')?.textContent?.includes('<modules>'))
 
   // 实时增量 Diff 高亮验证：勾选 GIS 模块后 backend/pom.xml 自动高亮新增行
   await page.locator('[data-module-id="gis"]').click()
@@ -114,9 +161,9 @@ await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name
   check(diffCode.includes('mugsun-boot-gis'), '1440 zh: toggling GIS updates live pom.xml with diff highlight')
   await page.locator('[data-module-id="gis"]').click()
 
-  // 切换标签栏（application.yml / 启动步骤）与内联目录树排序（主目录排在 .github 点目录之前）
-  await page.locator('[data-key-file="backend/mugsun-boot-server/src/main/resources/application.yml"]').click()
-  await page.waitForFunction(() => document.querySelector('[data-testid="studio-code-view"]')?.textContent?.includes('datasource'))
+  // 切换标签栏（mugsun-dialect.yml / 启动步骤）与内联目录树排序（主目录排在 .github 点目录之前）
+  await page.locator('[data-key-file="backend/mugsun-boot-server/src/main/resources/mugsun-dialect.yml"]').click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="studio-code-view"]')?.textContent?.includes('mybatis-flex'))
   await page.locator('[data-testid="open-explore-btn"]').click()
   await page.waitForSelector('[data-testid="studio-file-tree"]')
   const treeOrder = await page.evaluate(() =>
@@ -215,6 +262,14 @@ await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name
   await page.locator('[data-starter-id="mybatis"]').click()
   await page.waitForSelector('[data-warning-code="STARTER_DATABASE_TEST_H2"]')
   check(!(await page.locator('[data-testid="db-dim-note"]').isVisible()), '1440 zh: enabling MyBatis restores DB section prominence')
+
+  // starter-service 勾选 cloud Starter 后动态浮现 Nacos 3 本地容器药丸
+  await page.locator('[data-testid="starter-search-input"]').fill('cloud')
+  await page.locator('[data-starter-id="cloud"]').click()
+  await page.waitForSelector('[data-infra-id="nacos"]')
+  await page.locator('[data-infra-id="nacos"]').click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="studio-code-view"]')?.textContent?.includes('nacos-server:v3.0.3'))
+  check(true, '1440 zh: starter-service + cloud surfaces Nacos 3 and updates live docker-compose.yml')
 
   // 切换 mobile-app：隐藏 Maven 坐标 + 启动步骤非 shell 中文说明不套 $
   await page.locator('[data-project-type="mobile-app"]').click()

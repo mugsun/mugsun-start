@@ -227,4 +227,40 @@ describe('mock API & catalog SSOT alignment', () => {
       code: 'NOT_FOUND'
     })
   })
+
+  it('synthesizes infraServices compose, .env.example, two-doc mugsun-dialect.yml, and enforces validation errors', async () => {
+    const client = createHttpApi(MOCK_BASE, mockFetch)
+    const req = {
+      projectType: 'fullstack',
+      groupId: 'com.acme',
+      artifactId: 'acme-erp',
+      database: 'postgresql',
+      infraServices: ['minio', 'powerjob', 'mailpit', 'observability']
+    }
+    const pv = await client.preview(req, { locale: 'zh-CN' })
+    expect(pv.summary.infraServices).toEqual(['minio', 'powerjob', 'mailpit', 'observability'])
+    expect(pv.keyFiles).toContain('.env.example')
+    expect(pv.warnings.map((w) => w.code)).toEqual(
+      expect.arrayContaining(['MINIO_ADMIN_ENABLE_REQUIRED', 'POWERJOB_APP_INIT_REQUIRED', 'OBSERVABILITY_MEMORY_NOTICE'])
+    )
+
+    const compose = await client.previewFile(req, 'docker-compose.yml', { locale: 'zh-CN' })
+    expect(compose.content).toContain('rustfs/rustfs:1.1.0')
+    expect(compose.content).toContain('powerjob/powerjob-server:5.1.0')
+    expect(compose.content).toContain('axllent/mailpit:v1.24')
+    expect(compose.content).toContain('docker-compose.observability.yml')
+
+    const dialect = await client.previewFile(req, 'backend/mugsun-boot-server/src/main/resources/mugsun-dialect.yml', { locale: 'zh-CN' })
+    expect(dialect.content).toContain('on-profile: "!test & !prod"')
+    expect(dialect.content).toContain('allow-lazy-connect-server: true')
+    expect(dialect.content).toContain('allow-hosts: [localhost, 127.0.0.1, minio, rustfs]')
+
+    // Unknown infra ID -> UNKNOWN_INFRA_SERVICE; nacos without cloud -> OPTION_NOT_APPLICABLE
+    await expect(
+      client.preview({ projectType: 'fullstack', infraServices: ['unknown-svc'] }, { locale: 'en' })
+    ).rejects.toMatchObject({ status: 400, code: 'UNKNOWN_INFRA_SERVICE' })
+    await expect(
+      client.preview({ projectType: 'starter-service', starters: ['web'], infraServices: ['nacos'] }, { locale: 'en' })
+    ).rejects.toMatchObject({ status: 400, code: 'OPTION_NOT_APPLICABLE' })
+  })
 })

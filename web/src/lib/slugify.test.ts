@@ -52,16 +52,28 @@ describe('slugify and Studio formatting helpers', () => {
     ]
     const colLabels = formatStudioTabLabels(colliding)
     expect(new Set(colLabels.values()).size).toBe(colliding.length)
+
+    // When infraServices enabled, prioritize docker-compose.yml, mugsun-dialect.yml, .env.example, backend/pom.xml
+    const infraTabs = selectStudioKeyFiles([...realFullstackKeys, '.env.example'], 4, { hasInfra: true })
+    expect(infraTabs).toEqual([
+      'docker-compose.yml',
+      'backend/mugsun-boot-server/src/main/resources/mugsun-dialect.yml',
+      '.env.example',
+      'backend/pom.xml'
+    ])
   })
 
-  it('recognizes live backend shell commands (including cp and ./scripts) and separates annotations from prose', () => {
+  it('recognizes live backend shell commands (including cp, ./scripts, and set -a && source .env) and separates annotations from prose', () => {
     const cpStep = parseRunStep('cp .env.example .env && docker compose up -d')
     expect(cpStep.copyable).toBe(true)
     expect(cpStep.command).toBe('cp .env.example .env && docker compose up -d')
     expect(cpStep.note).toBe('')
 
-    const scriptStep = parseRunStep('./scripts/init-db.sh')
+    const scriptStep = parseRunStep('./scripts/init-env.sh && docker compose up -d')
     expect(scriptStep.copyable).toBe(true)
+
+    const envRunStep = parseRunStep('set -a && source .env && set +a && cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run')
+    expect(envRunStep.copyable).toBe(true)
 
     const zh = parseRunStep('cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run（另开终端 cd frontend && pnpm dev）')
     expect(zh.command).toBe('cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run')

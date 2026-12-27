@@ -45,6 +45,7 @@ export interface WizardFormState {
   database: string
   modules: string[]
   starters: string[]
+  infraServices: string[]
   includeApp: boolean
   appOptions: AppOptionsRequest
   deliveryOptions: DeliveryOptionsRequest
@@ -87,6 +88,7 @@ export const form = reactive<WizardFormState>({
   database: '',
   modules: [],
   starters: [],
+  infraServices: [],
   includeApp: false,
   appOptions: emptyAppOptions(),
   deliveryOptions: emptyDeliveryOptions()
@@ -145,6 +147,23 @@ export const starterCategories = computed(() => metadata.value?.starterCategorie
 export const starters = computed(() => metadata.value?.starters ?? [])
 export const appOptionFields = computed(() => metadata.value?.appOptions.fields ?? [])
 export const deliveryOptionsMeta = computed(() => metadata.value?.deliveryOptions ?? [])
+export const infraServicesMeta = computed(() => metadata.value?.infraServices ?? [])
+export const applicableInfraServices = computed(() => {
+  const t = currentTypeMeta.value
+  if (!t || !t.supportsInfraServices) return []
+  return infraServicesMeta.value.filter(
+    (s) =>
+      s.projectTypes.includes(t.id) &&
+      s.requiresStarters.every((req) => form.starters.includes(req))
+  )
+})
+/** 经过当前形态、已选 Starter 与 dockerCompose 开关严格过滤后的有效本地容器服务列表 */
+export const effectiveInfraServices = computed<string[]>(() => {
+  if (!currentTypeMeta.value?.supportsInfraServices || !form.deliveryOptions.dockerCompose) return []
+  const allowed = new Set(applicableInfraServices.value.map((s) => s.id))
+  const picked = new Set(form.infraServices.filter((id) => allowed.has(id)))
+  return applicableInfraServices.value.map((s) => s.id).filter((id) => picked.has(id))
+})
 export const docsLinks = computed(
   () =>
     metadata.value?.docs ?? {
@@ -374,6 +393,7 @@ function applyParsedShare(m: Metadata, search: string) {
   if (q.database !== undefined) form.database = q.database
   if (q.modules !== undefined) form.modules = [...q.modules]
   if (q.starters !== undefined) form.starters = [...q.starters]
+  if (q.infraServices !== undefined) form.infraServices = [...q.infraServices]
   if (q.includeApp !== undefined) form.includeApp = q.includeApp
   if (q.appOptions) {
     Object.assign(form.appOptions, q.appOptions)
@@ -434,6 +454,7 @@ function hydrateDefaultsFromMetadata(m: Metadata) {
   form.database = d.database
   form.modules = [...d.modules]
   form.starters = [...d.starters]
+  form.infraServices = [...(d.infraServices ?? [])]
   form.includeApp = d.includeApp
   Object.assign(form.appOptions, d.appOptions)
   Object.assign(form.deliveryOptions, d.deliveryOptions)
@@ -499,6 +520,9 @@ export function toRequest(): GenerateRequest {
   }
   if (t?.supportsModules) {
     req.modules = [...form.modules]
+  }
+  if (t?.supportsInfraServices) {
+    req.infraServices = [...effectiveInfraServices.value]
   }
   if (t?.supportsAppAddon) {
     req.includeApp = form.includeApp
@@ -789,6 +813,7 @@ export function __resetForTest() {
     database: '',
     modules: [],
     starters: [],
+    infraServices: [],
     includeApp: false
   })
   Object.assign(form.appOptions, emptyAppOptions())

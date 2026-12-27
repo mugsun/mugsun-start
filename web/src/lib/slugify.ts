@@ -37,12 +37,34 @@ const STUDIO_TAB_PRIORITY: readonly string[] = [
   'mugsun-boot-server/pom.xml',
   'harmony-configs/AppScope/app.json5',
   'package.json',
+  '.env.example',
   'README.md'
 ]
 
-export function selectStudioKeyFiles(keyFiles: readonly string[], max = 4): string[] {
+/** 启用本地第三方容器服务时的标签优先级：优先展示 docker-compose.yml、方言/本地开发 YAML、.env.example 与构建文件 */
+const INFRA_STUDIO_TAB_PRIORITY: readonly string[] = [
+  'docker-compose.yml',
+  'backend/mugsun-boot-server/src/main/resources/mugsun-dialect.yml',
+  'mugsun-boot-server/src/main/resources/mugsun-dialect.yml',
+  'src/main/resources/application.yml',
+  '.env.example',
+  'backend/pom.xml',
+  'pom.xml',
+  'backend/mugsun-boot-server/src/main/resources/application.yml',
+  'mugsun-boot-server/src/main/resources/application.yml',
+  'frontend/package.json',
+  'mobile/config/env.ts',
+  'README.md'
+]
+
+export function selectStudioKeyFiles(
+  keyFiles: readonly string[],
+  max = 4,
+  options?: { hasInfra?: boolean }
+): string[] {
+  const priority = options?.hasInfra ? INFRA_STUDIO_TAB_PRIORITY : STUDIO_TAB_PRIORITY
   if (keyFiles.length <= max) {
-    const order = new Map(STUDIO_TAB_PRIORITY.map((p, i) => [p, i]))
+    const order = new Map(priority.map((p, i) => [p, i]))
     return [...keyFiles].sort((a, b) => (order.get(a) ?? 999) - (order.get(b) ?? 999))
   }
   const set = new Set(keyFiles)
@@ -51,12 +73,12 @@ export function selectStudioKeyFiles(keyFiles: readonly string[], max = 4): stri
     if (set.has(p) && !picked.includes(p)) picked.push(p)
   }
 
-  for (const cand of STUDIO_TAB_PRIORITY) {
+  for (const cand of priority) {
     if (picked.length >= max) break
     add(cand)
   }
-  // 确保移动端附带时 mobile/config/env.ts 优先进入标签栏
-  if (set.has('mobile/config/env.ts') && !picked.includes('mobile/config/env.ts')) {
+  // 未启用本地容器时，若附带移动端则确保 mobile/config/env.ts 优先进入标签栏
+  if (!options?.hasInfra && set.has('mobile/config/env.ts') && !picked.includes('mobile/config/env.ts')) {
     picked[picked.length - 1] = 'mobile/config/env.ts'
   }
   for (const kf of keyFiles) {
@@ -115,7 +137,7 @@ export interface ParsedRunStep {
 }
 
 const SHELL_CMD_PREFIX =
-  /^(?:(?:unzip|cd|docker|cp|mkdir|mv|rm|cat|echo|export|env|git|java|mvnw|mvn|node|npm|pnpm|npx|curl|gsql|ksql|bash|sh)\b|\.[\\/][a-z0-9._/-]+(?:\s|$))/i
+  /^(?:(?:unzip|cd|docker|cp|mkdir|mv|rm|cat|echo|export|env|set|source|git|java|mvnw|mvn|node|npm|pnpm|npx|curl|gsql|ksql|bash|sh)\b|\.[\\/][a-z0-9._/-]+(?:\s|$))/i
 
 /**
  * 将 nextSteps 的单行拆分为「可直接粘贴执行的纯命令」与「淡色补充注解」，

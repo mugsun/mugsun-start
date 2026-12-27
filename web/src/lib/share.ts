@@ -15,6 +15,7 @@ export interface ParsedShareQuery {
   database?: string
   modules?: string[]
   starters?: string[]
+  infraServices?: string[]
   includeApp?: boolean
   appOptions?: Partial<AppOptionsRequest>
   deliveryOptions?: Partial<DeliveryOptionsRequest>
@@ -37,7 +38,7 @@ export function toQuery(req: GenerateRequest, meta?: Metadata | null): string {
 }
 
 /**
- * 基于 metadata 动态解析并校验分享链接，零硬编码类型/方言/模块白名单。
+ * 基于 metadata 动态解析并校验分享链接，零硬编码类型/方言/模块/容器服务白名单。
  * 不合法或已下线的参数静默丢弃并回落默认值。
  */
 export function fromQuery(search: string, meta: Metadata): ParsedShareQuery {
@@ -78,6 +79,11 @@ export function fromQuery(search: string, meta: Metadata): ParsedShareQuery {
   const knownStarters = new Set(meta.starters.map((s) => s.id))
   if (q.has('starters')) {
     out.starters = splitCsv(q.getAll('starters')).filter((id) => knownStarters.has(id))
+  }
+
+  const knownInfra = new Set((meta.infraServices ?? []).map((s) => s.id))
+  if (q.has('infraServices') || q.has('infra')) {
+    out.infraServices = splitCsv([...q.getAll('infraServices'), ...q.getAll('infra')]).filter((id) => knownInfra.has(id))
   }
 
   const incApp = parseBool(q.get('includeApp'))

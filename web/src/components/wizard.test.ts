@@ -33,6 +33,7 @@ import DatabaseSelector from './DatabaseSelector.vue'
 import ProjectForm from './ProjectForm.vue'
 import ModuleList from './ModuleList.vue'
 import StarterSelector from './StarterSelector.vue'
+import InfraServiceSelector from './InfraServiceSelector.vue'
 import StudioCanvas from './StudioCanvas.vue'
 import StartDrawer from './StartDrawer.vue'
 
@@ -164,6 +165,46 @@ describe('Studio Vue components', () => {
     await footWrapper.find('[data-testid="toggle-always-on"]').trigger('click')
     expect(footWrapper.find('[data-testid="always-on-detail"]').exists()).toBe(true)
     expect(footWrapper.findAll('#always-on-detail li')).toHaveLength(6)
+    expect(footWrapper.find('[data-builtin-tag="core-rbac"]').text()).toBeTruthy()
+    expect(footWrapper.find('[data-builtin-tag="core-open"]').text()).toBeTruthy()
+    expect(footWrapper.find('[data-builtin-tag="core-ops"]').text()).toBeTruthy()
+
+    // Enabling local containers surfaces honest status inside core-ops built-in detail
+    form.infraServices = ['minio', 'powerjob']
+    await nextTick()
+    expect(footWrapper.find('[data-testid="builtin-enabled-infra"]').text()).toContain('RustFS')
+    expect(footWrapper.find('[data-testid="builtin-enabled-infra"]').text()).toContain('PowerJob')
+  })
+
+  it('InfraServiceSelector renders 2x2 pills, surfaces Nacos on starter+cloud, collapses cleanly on dockerCompose=false, and hides on mobile-app', async () => {
+    await loadMetadata()
+    const wrapper = mount(InfraServiceSelector, { global: { plugins: [ElementPlus, i18n] } })
+    expect(wrapper.findAll('[data-infra-id]')).toHaveLength(4)
+
+    await wrapper.find('[data-infra-id="minio"]').trigger('click')
+    expect(form.infraServices).toEqual(['minio'])
+    expect(wrapper.find('[data-infra-id="minio"]').attributes('aria-checked')).toBe('true')
+
+    // Turning off dockerCompose collapses into quiet 1-line enable bar
+    form.deliveryOptions.dockerCompose = false
+    await nextTick()
+    expect(wrapper.find('[data-testid="infra-compose-off"]').exists()).toBe(true)
+    await wrapper.find('[data-testid="enable-compose-for-infra"]').trigger('click')
+    expect(form.deliveryOptions.dockerCompose).toBe(true)
+
+    // starter-service surfaces Nacos ONLY when cloud starter is checked
+    form.projectType = 'starter-service'
+    await nextTick()
+    expect(wrapper.findAll('[data-infra-id]')).toHaveLength(0)
+    form.starters = [...form.starters, 'cloud']
+    await nextTick()
+    expect(wrapper.findAll('[data-infra-id]')).toHaveLength(1)
+    expect(wrapper.find('[data-infra-id="nacos"]').exists()).toBe(true)
+
+    // mobile-app hides InfraServiceSelector completely
+    form.projectType = 'mobile-app'
+    await nextTick()
+    expect(wrapper.find('[data-testid="infra-selector"]').exists()).toBe(false)
   })
 
   it('StarterSelector renders 16 concise starters with <=16 CJK short copy, search, and category filters', async () => {
@@ -254,11 +295,22 @@ describe('Studio Vue components', () => {
     expect(form.modules).toEqual(['gis'])
     expect(wrapper.find('[data-warning-code="TRACK_UNSUPPORTED_DATABASE"]').exists()).toBe(false)
 
+    // Local endpoints table on fullstack shows app URLs + ONLY enabled infra consoles
+    form.infraServices = ['minio', 'powerjob']
+    await nextTick()
+    await wrapper.find('[data-testid="tab-run-steps"]').trigger('click')
+    const epTable = wrapper.find('[data-testid="local-endpoints-table"]')
+    expect(epTable.exists()).toBe(true)
+    expect(epTable.find('[data-endpoint-id="app-frontend"]').exists()).toBe(true)
+    expect(epTable.find('[data-endpoint-id="minio"]').text()).toContain('http://127.0.0.1:9001/rustfs/console/index.html')
+    expect(epTable.find('[data-endpoint-id="powerjob"]').text()).toContain('http://127.0.0.1:7700')
+    expect(epTable.find('[data-endpoint-id="mailpit"]').exists()).toBe(false)
+
     // Switch to Run Steps tab on mobile-app: shell steps get $ prompt & copy btn, HBuilderX prose renders cleanly outside $ box
     form.projectType = 'mobile-app'
     await nextTick()
-    await wrapper.find('[data-testid="tab-run-steps"]').trigger('click')
     const stepsBlock = wrapper.find('[data-testid="run-steps-block"]')
+    expect(stepsBlock.find('[data-testid="local-endpoints-table"]').exists()).toBe(false)
     expect(stepsBlock.find('[data-copy-step="2"]').exists()).toBe(true)
     expect(stepsBlock.findAll('[data-testid="prose-step"]')).toHaveLength(1)
     expect(stepsBlock.find('[data-testid="prose-step"]').text()).not.toContain('$ ')

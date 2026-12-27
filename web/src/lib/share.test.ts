@@ -50,14 +50,30 @@ describe('share URL serialization', () => {
 
   it('drops planned projectType (cloud), unknown databases/modules, invalid harmonyBundleName, and path traversal baseDir', () => {
     const parsed = fromQuery(
-      '?type=cloud&database=sqlite&modules=gis,ghost&baseDir=../hack&harmonyBundleName=com.example.bad&packageName=com.acme.class',
+      '?type=cloud&database=sqlite&modules=gis,ghost&infra=minio,ghost&baseDir=../hack&harmonyBundleName=com.example.bad&packageName=com.acme.class',
       meta
     )
     expect(parsed.projectType).toBeUndefined()
     expect(parsed.database).toBeUndefined()
     expect(parsed.modules).toEqual(['gis'])
+    expect(parsed.infraServices).toEqual(['minio'])
     expect(parsed.baseDir).toBeUndefined()
     expect(parsed.packageName).toBeUndefined()
     expect(parsed.appOptions).toBeUndefined()
+  })
+
+  it('round-trips infraServices and accepts ?infra= alias', () => {
+    const qs = toQuery(
+      {
+        projectType: 'fullstack',
+        database: 'postgresql',
+        infraServices: ['minio', 'powerjob'],
+        deliveryOptions: { dockerCompose: true, dockerfile: true, githubCi: true }
+      },
+      meta
+    )
+    expect(qs).toContain('infraServices=minio%2Cpowerjob')
+    expect(fromQuery(`?${qs}`, meta).infraServices).toEqual(['minio', 'powerjob'])
+    expect(fromQuery('?infra=mailpit,observability', meta).infraServices).toEqual(['mailpit', 'observability'])
   })
 })

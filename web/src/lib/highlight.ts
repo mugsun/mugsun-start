@@ -57,7 +57,7 @@ export function resolveHighlightLanguage(language?: string | null, path?: string
     if (lower.endsWith('.json') || lower.endsWith('.json5')) return 'json'
     if (lower.endsWith('.ts') || lower.endsWith('.mts') || lower.endsWith('.js') || lower.endsWith('.mjs')) return 'typescript'
     if (lower.endsWith('.md')) return 'markdown'
-    if (lower.endsWith('.sh') || lower.endsWith('mvnw') || lower.endsWith('dockerfile')) return 'bash'
+    if (lower.endsWith('.sh') || lower.endsWith('mvnw') || lower.endsWith('dockerfile') || lower.includes('.env')) return 'bash'
   }
   return null
 }

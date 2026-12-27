@@ -146,7 +146,7 @@ defineExpose({ validateAddon, focusFirstAddonServerError })
 
 .toggle-row {
   position: relative;
-  padding: 9px 0;
+  padding: 7px 0;
   border-bottom: 1px solid var(--border-soft);
   display: flex;
   align-items: center;

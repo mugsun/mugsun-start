@@ -165,6 +165,30 @@ export default {
       'core-lowcode': '低代码',
       'core-open': '开放平台',
       'core-ops': '文件调度'
+    },
+    builtInTags: {
+      ready: '开箱即用',
+      external: '内置适配 · 需外部凭据',
+      optional: '内置适配 · 可选本地容器'
+    },
+    enabledContainers: '已勾选本地容器：{names}'
+  },
+  infra: {
+    sectionTitle: '本地容器服务',
+    metaPgRedis: '默认含 PG + Redis',
+    metaMysqlRedis: '默认含 MySQL + Redis',
+    metaExternalRedis: '外部库 + Redis',
+    metaSelected: '已选 +{n} 容器',
+    metaStarterAuto: '自动装配 {deps}',
+    metaOptional: '按需勾选',
+    composeDisabled: '已关闭 Docker Compose · 开启以编排本地容器',
+    enableCompose: '开启',
+    pillShort: {
+      minio: '对象存储',
+      powerjob: '定时任务',
+      observability: '可观测套件',
+      mailpit: '邮件调试',
+      nacos: '注册配置中心'
     }
   },
   starters: {
@@ -291,7 +315,19 @@ export default {
     binaryTag: '二进制',
     mobileTabConfig: '配置',
     mobileTabPreview: '预览与启动',
-    closeTree: '收起目录树'
+    closeTree: '收起目录树',
+    endpoints: {
+      title: '本地服务入口',
+      colService: '服务',
+      colUrl: '本地地址',
+      colNote: '说明',
+      adminUi: '管理后台',
+      adminUiNote: '前端开发服务（pnpm dev）',
+      backendApi: '后端 API',
+      backendApiNote: 'Spring Boot 接口与在线文档',
+      starterApi: '业务服务',
+      starterApiNote: '本地运行端口（按已选 Starter 装配）'
+    }
   },
   warn: {
     regionLabel: '配置提醒',
@@ -302,7 +338,10 @@ export default {
     fallbackInfo: '{db} 不含 PostGIS/pgvector，已选的 {mods} 将自动使用应用层兼容模式。',
     starterH2: '测试期自动加入 H2 内存库，离线 ./mvnw test 可直接通过。',
     starterRedis: '生产需 Redis，测试期已自动切换为内存 Mock。',
-    starterCloud: '运行期对接 Nacos，测试期自动关闭发现与限流确保离线通过。'
+    starterCloud: '运行期对接 Nacos，测试期自动关闭发现与限流确保离线通过。',
+    minioAdmin: '已编排 RustFS 对象存储（S3 / MinIO 兼容，自动建桶 mugsun）；默认保持本地磁盘，需在管理台「存储配置」启用。',
+    powerjobInit: 'PowerJob 本地开发已开启延迟建连；首次请访问 :7700 或在管理台「任务服务」登记同名应用。',
+    obsMemory: '可观测 5 件套约占 ~1.5 GB 内存，链路与日志即开即看；Prometheus 抓应用指标需按 prometheus.yml 配令牌。'
   },
   cooldown: {
     downloadIn: '下载 ZIP（{s} 秒）',
@@ -342,6 +381,7 @@ export default {
     idPart: '（错误编号：{id}）',
     unknownModule: '包含不存在的模块，请刷新页面后重试（错误编号：{id}）',
     unknownStarter: '包含不存在的 Starter，请刷新页面后重试（错误编号：{id}）',
+    unknownInfraService: '包含不存在的本地容器服务，请刷新页面后重试（错误编号：{id}）',
     optionNotApplicable: '部分选项不适用于当前工程形态，请检查后重试（错误编号：{id}）',
     invalidOther: '请求参数有误，请检查项目配置后重试（错误编号：{id}）',
     unsupported: '包含暂不支持的选项，请刷新页面后重试（错误编号：{id}）',

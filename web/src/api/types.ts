@@ -32,6 +32,7 @@ export interface ProjectTypeMeta {
   supportsAppOptions: boolean
   supportsBizPackage: boolean
   supportsDeliveryOptions: boolean
+  supportsInfraServices?: boolean
   sourcesRequired: string[]
   optionalSources: string[]
   requirements: string[]
@@ -175,6 +176,22 @@ export interface DeliveryOptionMeta {
   description: L10n
 }
 
+export interface InfraServiceMeta {
+  id: string
+  default: boolean
+  projectTypes: string[]
+  requiresStarters: string[]
+  name: L10n
+  shortLabel: L10n
+  badge: string
+  description: L10n
+  consoleUrl: string
+  consoleNote: L10n
+  ports: number[]
+  dockerImages: string[]
+  ramHint: string
+}
+
 export interface FieldSpec {
   pattern?: string
   maxLength?: number
@@ -209,6 +226,7 @@ export interface DefaultsMeta {
   database: string
   modules: string[]
   starters: string[]
+  infraServices?: string[]
   includeApp: boolean
   appOptions: AppOptionsRequest
   deliveryOptions: DeliveryOptionsRequest
@@ -239,6 +257,7 @@ export interface Metadata {
   starters: StarterMeta[]
   appOptions: AppOptionsMeta
   deliveryOptions: DeliveryOptionMeta[]
+  infraServices?: InfraServiceMeta[]
   fields: FieldsMeta
   defaults: DefaultsMeta
   docs: DocsLinksMeta
@@ -257,6 +276,7 @@ export interface GenerateRequest {
   database?: string
   modules?: string[]
   starters?: string[]
+  infraServices?: string[]
   includeApp?: boolean
   appOptions?: Partial<AppOptionsRequest>
   deliveryOptions?: Partial<DeliveryOptionsRequest>
@@ -283,6 +303,7 @@ export interface PreviewSummary {
   database?: string | null
   modules: string[]
   starters: string[]
+  infraServices?: string[]
   includeApp: boolean
 }
 

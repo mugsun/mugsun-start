@@ -185,4 +185,30 @@ describe('store', () => {
     expect(uiState.advancedConfig).toBe(true)
     expect(uiState.addonAdvanced).toBe(true)
   })
+
+  it('sanitizes infraServices in toRequest() across projectTypes, starters, and dockerCompose toggles without losing visual state', async () => {
+    await loadMetadata()
+    form.infraServices = ['minio', 'powerjob']
+    expect(toRequest().infraServices).toEqual(['minio', 'powerjob'])
+
+    // Disabling dockerCompose sanitizes request to [] while retaining form.infraServices
+    form.deliveryOptions.dockerCompose = false
+    expect(toRequest().infraServices).toEqual([])
+    form.deliveryOptions.dockerCompose = true
+    expect(toRequest().infraServices).toEqual(['minio', 'powerjob'])
+
+    // Switching to starter-service drops fullstack-only minio/powerjob from request
+    form.projectType = 'starter-service'
+    expect(toRequest().infraServices).toEqual([])
+
+    // Adding nacos without cloud starter stays sanitized until cloud is selected
+    form.infraServices = ['nacos']
+    expect(toRequest().infraServices).toEqual([])
+    form.starters = [...form.starters, 'cloud']
+    expect(toRequest().infraServices).toEqual(['nacos'])
+
+    // Switching to mobile-app omits infraServices completely
+    form.projectType = 'mobile-app'
+    expect(toRequest().infraServices).toBeUndefined()
+  })
 })

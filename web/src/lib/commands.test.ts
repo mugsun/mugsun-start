@@ -59,4 +59,25 @@ describe('commands', () => {
     expect(mobSteps.en[1]).toBe('node scripts/doctor.mjs && npm run check:release')
     expect(mobSteps.zh.join('\n')).not.toContain('check:compliance')
   })
+
+  it('emits --infra and infraServices query when enabled, and omits when dockerCompose is disabled', () => {
+    const req = {
+      projectType: 'fullstack',
+      groupId: 'com.acme',
+      artifactId: 'acme-erp',
+      database: 'postgresql',
+      infraServices: ['minio', 'powerjob'],
+      deliveryOptions: { dockerCompose: true, dockerfile: true, githubCi: true }
+    }
+    expect(buildCliCommand(req, meta)).toContain('--infra minio,powerjob')
+    expect(buildCurlCommand(req, 'https://start.mugsun.com', meta)).toContain('infraServices=minio%2Cpowerjob')
+
+    const steps = buildNextSteps(req, meta)
+    expect(steps.zh[1]).toBe('./scripts/init-env.sh && docker compose up -d')
+    expect(steps.zh[2]).toContain('set -a && source .env && set +a')
+
+    const noCompose = { ...req, deliveryOptions: { dockerCompose: false, dockerfile: true, githubCi: true } }
+    expect(buildCliCommand(noCompose, meta)).not.toContain('--infra')
+    expect(buildCurlCommand(noCompose, 'https://start.mugsun.com', meta)).not.toContain('infraServices=')
+  })
 })

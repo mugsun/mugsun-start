@@ -38,6 +38,7 @@ declare module 'vue' {
     ElSkeleton: typeof import('element-plus/es')['ElSkeleton']
     ElTree: typeof import('element-plus/es')['ElTree']
     FileTreePanel: typeof import('./components/FileTreePanel.vue')['default']
+    InfraServiceSelector: typeof import('./components/InfraServiceSelector.vue')['default']
     ModuleList: typeof import('./components/ModuleList.vue')['default']
     ProjectForm: typeof import('./components/ProjectForm.vue')['default']
     ProjectTypeCards: typeof import('./components/ProjectTypeCards.vue')['default']

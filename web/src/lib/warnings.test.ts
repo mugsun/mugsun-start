@@ -44,4 +44,32 @@ describe('warnings', () => {
     expect(merged).toHaveLength(2)
     expect(merged.find((w) => w.code === 'FLYWAY_MANUAL_INIT_REQUIRED')?.message.zh).toBe('服务端文案')
   })
+
+  it('emits infra service info notices when dockerCompose is active and suppresses them when disabled', () => {
+    const active = computeInstantWarnings(
+      {
+        projectType: 'fullstack',
+        database: 'postgresql',
+        infraServices: ['minio', 'powerjob', 'observability'],
+        deliveryOptions: { dockerCompose: true, dockerfile: true, githubCi: true }
+      },
+      meta
+    )
+    expect(active.map((w) => w.code)).toEqual([
+      'MINIO_ADMIN_ENABLE_REQUIRED',
+      'POWERJOB_APP_INIT_REQUIRED',
+      'OBSERVABILITY_MEMORY_NOTICE'
+    ])
+
+    const disabled = computeInstantWarnings(
+      {
+        projectType: 'fullstack',
+        database: 'postgresql',
+        infraServices: ['minio', 'powerjob', 'observability'],
+        deliveryOptions: { dockerCompose: false, dockerfile: true, githubCi: true }
+      },
+      meta
+    )
+    expect(disabled).toEqual([])
+  })
 })

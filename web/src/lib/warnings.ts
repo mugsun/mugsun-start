@@ -1,7 +1,7 @@
 import type { GenerateRequest, Metadata, PreviewWarning } from '@/api'
 
 /**
- * 基于 metadata 实时计算冲突与方言防呆提醒（对齐 docs/api-contract.md §3.4 全部 6 条规则）。
+ * 基于 metadata 实时计算冲突与方言/本地容器防呆提醒（对齐 docs/api-contract.md §3.4 全部 9 条规则）。
  * 表单切换瞬间生效，不等预览网络往返；服务端 preview.warnings[] 返回后按 code 合并去重。
  */
 export function computeInstantWarnings(req: GenerateRequest, meta: Metadata | null): PreviewWarning[] {
@@ -13,6 +13,10 @@ export function computeInstantWarnings(req: GenerateRequest, meta: Metadata | nu
   const db = typeMeta.supportsDatabase ? meta.databases.find((d) => d.id === req.database) : undefined
   const mods = typeMeta.supportsModules ? new Set(req.modules ?? []) : new Set<string>()
   const starters = typeMeta.supportsStarters ? new Set(req.starters ?? []) : new Set<string>()
+  const infra =
+    typeMeta.supportsInfraServices && req.deliveryOptions?.dockerCompose !== false
+      ? new Set(req.infraServices ?? [])
+      : new Set<string>()
 
   // 1. TRACK_UNSUPPORTED_DATABASE
   if (mods.has('track') && db && !db.trackSupported) {
@@ -91,6 +95,45 @@ export function computeInstantWarnings(req: GenerateRequest, meta: Metadata | nu
       message: {
         zh: '已选云原生微服务 Starter：运行期对接 Nacos 注册中心；测试配置自动关闭 Nacos 发现与 Sentinel，确保离线 mvn test 稳定通过。',
         en: 'Cloud starter selected: connects to Nacos at runtime; test profile disables Nacos discovery and Sentinel for reliable offline mvn test.'
+      }
+    })
+  }
+
+  // 7. MINIO_ADMIN_ENABLE_REQUIRED
+  if (infra.has('minio')) {
+    out.push({
+      code: 'MINIO_ADMIN_ENABLE_REQUIRED',
+      severity: 'info',
+      field: 'infraServices',
+      message: {
+        zh: '已编排 RustFS 对象存储（S3 / MinIO 兼容，API :9000 / 控制台 :9001/rustfs/console/index.html）：自动建桶 mugsun 并预配本地开发 SSRF 白名单，默认仍保持本地磁盘，可在管理台「存储配置」新增并启用。',
+        en: 'RustFS (S3 / MinIO-compatible on :9000, console :9001/rustfs/console/index.html) auto-creates bucket mugsun and whitelists local dev probe hosts; local disk stays default until enabled in Admin Storage Settings.'
+      }
+    })
+  }
+
+  // 8. POWERJOB_APP_INIT_REQUIRED
+  if (infra.has('powerjob')) {
+    out.push({
+      code: 'POWERJOB_APP_INIT_REQUIRED',
+      severity: 'info',
+      field: 'infraServices',
+      message: {
+        zh: '已勾选 PowerJob：本地开发已自动开启延迟建连（防止启动阻塞），首次运行请访问 http://127.0.0.1:7700 或在管理台「任务服务」登记同名应用。',
+        en: 'PowerJob enabled: lazy connect is configured for local dev so startup never blocks; register the matching app name at http://127.0.0.1:7700 or Admin Job Servers.'
+      }
+    })
+  }
+
+  // 9. OBSERVABILITY_MEMORY_NOTICE
+  if (infra.has('observability')) {
+    out.push({
+      code: 'OBSERVABILITY_MEMORY_NOTICE',
+      severity: 'info',
+      field: 'infraServices',
+      message: {
+        zh: '已勾选全栈可观测套件（约占 ~1.5 GB 内存）：链路与日志即开即看；Prometheus 抓取 /actuator/prometheus 指标需按 prometheus.yml 配置令牌。',
+        en: 'Observability stack (~1.5 GB RAM): traces and logs work immediately; Prometheus scraping /actuator/prometheus requires a bearer token per prometheus.yml.'
       }
     })
   }

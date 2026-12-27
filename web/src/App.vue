@@ -12,6 +12,7 @@ import ProjectForm from './components/ProjectForm.vue'
 import DatabaseSelector from './components/DatabaseSelector.vue'
 import ModuleList from './components/ModuleList.vue'
 import StarterSelector from './components/StarterSelector.vue'
+import InfraServiceSelector from './components/InfraServiceSelector.vue'
 import AppOptionsForm from './components/AppOptionsForm.vue'
 import BuiltInFooter from './components/BuiltInFooter.vue'
 import StudioCanvas from './components/StudioCanvas.vue'
@@ -296,6 +297,8 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 
                 <StarterSelector v-if="currentTypeMeta?.supportsStarters" />
                 <ModuleList v-else ref="moduleListRef" />
+
+                <InfraServiceSelector />
               </template>
             </div>
 
@@ -443,10 +446,10 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 16px 22px 18px;
+  padding: 14px 20px 14px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 13px;
 }
 
 .studio-pane {

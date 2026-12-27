@@ -4,7 +4,15 @@ import { useI18n } from 'vue-i18n'
 import { useClipboard } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
 import { Check, DocumentCopy } from '@element-plus/icons-vue'
-import { currentDatabaseMeta, currentTypeMeta, effectiveNextSteps, isMobileOnly } from '@/lib/store'
+import {
+  currentDatabaseMeta,
+  currentTypeMeta,
+  effectiveInfraServices,
+  effectiveNextSteps,
+  form,
+  infraServicesMeta,
+  isMobileOnly
+} from '@/lib/store'
 import { loc } from '@/lib/l10n'
 import { parseRunStep } from '@/lib/slugify'
 
@@ -29,14 +37,77 @@ const initCommand = computed(() => {
   return db?.initScriptRequired && db.initCommandHint ? loc(db.initCommandHint, locale.value) : ''
 })
 
+interface LocalEndpointRow {
+  id: string
+  service: string
+  badge?: string
+  url: string
+  note: string
+}
+
+/** 诚实本地服务入口表：仅展示当前形态与已勾选的本地容器入口，绝不展示密码 */
+const localEndpoints = computed<LocalEndpointRow[]>(() => {
+  if (isMobileOnly.value || !currentTypeMeta.value) return []
+  const rows: LocalEndpointRow[] = []
+  const pt = currentTypeMeta.value.id
+  if (pt === 'fullstack') {
+    rows.push({
+      id: 'app-frontend',
+      service: t('studio.endpoints.adminUi'),
+      url: 'http://localhost:3006',
+      note: t('studio.endpoints.adminUiNote')
+    })
+  }
+  if (pt === 'fullstack' || pt === 'backend') {
+    rows.push({
+      id: 'app-backend',
+      service: t('studio.endpoints.backendApi'),
+      url: 'http://localhost:8080/doc.html',
+      note: t('studio.endpoints.backendApiNote')
+    })
+  } else if (pt === 'starter-service') {
+    const path = form.starters.includes('web') ? '/api/ping' : '/actuator/health'
+    rows.push({
+      id: 'app-starter',
+      service: t('studio.endpoints.starterApi'),
+      url: `http://localhost:8080${path}`,
+      note: t('studio.endpoints.starterApiNote')
+    })
+  }
+
+  const enabled = new Set(effectiveInfraServices.value)
+  for (const svc of infraServicesMeta.value) {
+    if (!enabled.has(svc.id) || !svc.consoleUrl) continue
+    const label = loc(svc.shortLabel, locale.value)
+    rows.push({
+      id: svc.id,
+      service: label,
+      badge: svc.badge && svc.badge.trim().toLowerCase() !== label.trim().toLowerCase() ? svc.badge : undefined,
+      url: svc.consoleUrl,
+      note: loc(svc.consoleNote, locale.value)
+    })
+  }
+  return rows
+})
+
 const copiedIdx = ref<number | null>(null)
+const copiedEndpoint = ref<string | null>(null)
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
+let copiedEpTimer: ReturnType<typeof setTimeout> | undefined
 
 async function copySingleStep(cmd: string, idx: number) {
   await copy(cmd)
   copiedIdx.value = idx
   clearTimeout(copiedTimer)
   copiedTimer = setTimeout(() => (copiedIdx.value = null), 1500)
+  ElMessage.success(t('studio.copied'))
+}
+
+async function copyEndpointUrl(url: string, id: string) {
+  await copy(url)
+  copiedEndpoint.value = id
+  clearTimeout(copiedEpTimer)
+  copiedEpTimer = setTimeout(() => (copiedEndpoint.value = null), 1500)
   ElMessage.success(t('studio.copied'))
 }
 
@@ -122,6 +193,48 @@ async function copyText(val: string) {
       </div>
     </div>
 
+    <!-- 3 列细线「本地服务入口」表：仅列当前形态与已启用本地容器控制台（零硬编码密码） -->
+    <div v-if="localEndpoints.length" class="endpoints-block" data-testid="local-endpoints-table">
+      <h4 class="ep-title">{{ t('studio.endpoints.title') }}</h4>
+      <div class="ep-table-wrap">
+        <table class="ep-table">
+          <thead>
+            <tr>
+              <th>{{ t('studio.endpoints.colService') }}</th>
+              <th>{{ t('studio.endpoints.colUrl') }}</th>
+              <th>{{ t('studio.endpoints.colNote') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="ep in localEndpoints" :key="ep.id" :data-endpoint-id="ep.id">
+              <td class="ep-svc">
+                <span class="ep-name">{{ ep.service }}</span>
+                <span v-if="ep.badge" class="ep-badge">{{ ep.badge }}</span>
+              </td>
+              <td class="ep-url-cell">
+                <span class="ep-url-wrap">
+                  <code class="ep-url">{{ ep.url }}</code>
+                  <button
+                    type="button"
+                    class="ep-copy"
+                    :aria-label="`${t('studio.copyCmd')} ${ep.url}`"
+                    :title="t('studio.copyCmd')"
+                    @click="copyEndpointUrl(ep.url, ep.id)"
+                  >
+                    <el-icon :size="12" aria-hidden="true">
+                      <Check v-if="copiedEndpoint === ep.id" />
+                      <DocumentCopy v-else />
+                    </el-icon>
+                  </button>
+                </span>
+              </td>
+              <td class="ep-note">{{ ep.note }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
     <p v-if="!isMobileOnly" class="readme-hint">{{ t('studio.readmeHint') }}</p>
   </div>
 </template>
@@ -132,7 +245,7 @@ async function copyText(val: string) {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  max-width: 820px;
+  max-width: 860px;
 }
 
 .run-panel.compact {
@@ -332,6 +445,110 @@ async function copyText(val: string) {
   font-size: 12px;
   font-weight: 600;
   color: var(--warn-text);
+}
+
+/* 3 列细线「本地服务入口」表 */
+.endpoints-block {
+  padding-top: 10px;
+  border-top: 1px solid var(--border-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ep-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.ep-table-wrap {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow-x: auto;
+  background: var(--bg);
+}
+
+.ep-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  text-align: left;
+}
+
+.ep-table th {
+  padding: 7px 10px;
+  font-weight: 600;
+  color: var(--text-2);
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.ep-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border-soft);
+  vertical-align: top;
+  line-height: 1.45;
+}
+
+.ep-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.ep-svc {
+  white-space: nowrap;
+  color: var(--text-1);
+  font-weight: 500;
+}
+
+.ep-badge {
+  margin-left: 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+.ep-url-cell {
+  white-space: nowrap;
+}
+
+.ep-url-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ep-url {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--brand-accent);
+}
+
+.ep-copy {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  color: var(--text-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.ep-copy:hover {
+  background: var(--bg-muted);
+  color: var(--text-1);
+}
+
+.ep-note {
+  color: var(--text-2);
+  min-width: 180px;
 }
 
 .readme-hint {

@@ -83,6 +83,7 @@ export function matchesPreset(preset: QuickPreset, form: WizardFormState, meta: 
   if (form.deliveryOptions.dockerCompose !== preset.deliveryOptions.dockerCompose) return false
   if (form.deliveryOptions.dockerfile !== preset.deliveryOptions.dockerfile) return false
   if (form.deliveryOptions.githubCi !== preset.deliveryOptions.githubCi) return false
+  if (form.infraServices.length > 0) return false
 
   if (preset.useDefaultStarters) {
     const expected = meta?.defaults.starters ?? []
@@ -98,6 +99,7 @@ export function applyPresetToForm(preset: QuickPreset, form: WizardFormState, me
   form.deliveryOptions.dockerCompose = preset.deliveryOptions.dockerCompose
   form.deliveryOptions.dockerfile = preset.deliveryOptions.dockerfile
   form.deliveryOptions.githubCi = preset.deliveryOptions.githubCi
+  form.infraServices = []
 
   if (preset.useDefaultStarters) {
     form.starters = [...(meta?.defaults.starters ?? [])]

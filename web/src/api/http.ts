@@ -52,6 +52,7 @@ export function compactRequest(req: GenerateRequest): GenerateRequest {
 
   if (Array.isArray(req.modules) && req.modules.length > 0) out.modules = [...req.modules]
   if (Array.isArray(req.starters)) out.starters = [...req.starters]
+  if (Array.isArray(req.infraServices) && req.infraServices.length > 0) out.infraServices = [...req.infraServices]
   if (typeof req.includeApp === 'boolean') out.includeApp = req.includeApp
 
   if (req.appOptions) {

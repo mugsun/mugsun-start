@@ -12,6 +12,7 @@ import {
   downloadError,
   effectiveCliCommand,
   effectiveCurlCommand,
+  effectiveInfraServices,
   form,
   isMobileOnly,
   loadPreview,
@@ -112,6 +113,9 @@ function warningCopy(w: PreviewWarning): string {
   if (w.code === 'STARTER_DATABASE_TEST_H2') return t('warn.starterH2')
   if (w.code === 'STARTER_REDIS_DEV_FALLBACK') return t('warn.starterRedis')
   if (w.code === 'STARTER_CLOUD_OFFLINE_TEST') return t('warn.starterCloud')
+  if (w.code === 'MINIO_ADMIN_ENABLE_REQUIRED') return t('warn.minioAdmin')
+  if (w.code === 'POWERJOB_APP_INIT_REQUIRED') return t('warn.powerjobInit')
+  if (w.code === 'OBSERVABILITY_MEMORY_NOTICE') return t('warn.obsMemory')
   return loc(w.message, locale.value)
 }
 
@@ -122,7 +126,32 @@ const dlRateMsg = computed(() => dlRateText.value + t('bar.idSep'))
 const dlRateId = computed(() => t('bar.idPart', { id: downloadError.value?.requestId || '-' }))
 
 /* ---------- 精选文件标签与目录树同步 ---------- */
-const featuredFiles = computed(() => selectStudioKeyFiles(preview.value?.keyFiles ?? [], 4))
+const hasInfraSelected = computed(() => effectiveInfraServices.value.length > 0)
+const featuredFiles = computed(() =>
+  selectStudioKeyFiles(preview.value?.keyFiles ?? [], 4, { hasInfra: hasInfraSelected.value })
+)
+
+// 切换本地容器服务药丸时，若当前停留在无关代码文件（如 pom.xml / package.json），自动聚焦 docker-compose.yml 展示实时 Diff；
+// 若用户已在查看 .env.example、mugsun-dialect.yml 或启动步骤，则尊重当前视角不强行抢焦点。
+let pendingAutoFocusCompose = false
+function isInfraRelatedTab(tab: string): boolean {
+  return (
+    tab === 'steps' ||
+    tab === 'docker-compose.yml' ||
+    tab === '.env.example' ||
+    tab.endsWith('mugsun-dialect.yml')
+  )
+}
+
+watch(
+  () => effectiveInfraServices.value.join(','),
+  (next, prev) => {
+    if (prev === undefined || next === prev) return
+    if (initializedTab && !isInfraRelatedTab(activeTab.value)) {
+      pendingAutoFocusCompose = true
+    }
+  }
+)
 
 const displayFileTabs = computed<string[]>(() => {
   const base = [...featuredFiles.value]
@@ -170,8 +199,21 @@ watch(
   () => preview.value?.requestId,
   (reqId) => {
     if (!reqId || !preview.value) return
-    if (initializedTab && activeTab.value === 'steps') return
+    if (initializedTab && activeTab.value === 'steps') {
+      pendingAutoFocusCompose = false
+      return
+    }
     const tree = sortPreviewTree(preview.value.tree)
+    const hasCompose =
+      treeContainsFile(tree, 'docker-compose.yml') || preview.value.keyFiles.includes('docker-compose.yml')
+    if (pendingAutoFocusCompose && hasCompose) {
+      pendingAutoFocusCompose = false
+      const alreadyHadCompose = lastContentByPath.has('docker-compose.yml')
+      initializedTab = true
+      selectFile('docker-compose.yml', alreadyHadCompose)
+      return
+    }
+    pendingAutoFocusCompose = false
     const keepCurrent =
       initializedTab &&
       activeTab.value !== 'steps' &&

@@ -2,7 +2,14 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowDown, ArrowRight } from '@element-plus/icons-vue'
-import { alwaysOnModules, currentTypeMeta, isMobileOnly, metadata } from '@/lib/store'
+import {
+  alwaysOnModules,
+  currentTypeMeta,
+  effectiveInfraServices,
+  infraServicesMeta,
+  isMobileOnly,
+  metadata
+} from '@/lib/store'
 import { loc } from '@/lib/l10n'
 import type { AlwaysOnModuleMeta } from '@/api'
 
@@ -15,6 +22,21 @@ function shortName(d: AlwaysOnModuleMeta): string {
   const key = `modules.alwaysOnShort.${d.id}`
   return te(key) ? t(key) : loc(d.name, locale.value)
 }
+
+function builtInTag(id: string): { label: string; kind: 'ready' | 'external' | 'optional' } {
+  if (id === 'core-open') return { label: t('modules.builtInTags.external'), kind: 'external' }
+  if (id === 'core-ops') return { label: t('modules.builtInTags.optional'), kind: 'optional' }
+  return { label: t('modules.builtInTags.ready'), kind: 'ready' }
+}
+
+const enabledContainerNames = computed(() => {
+  const active = new Set(effectiveInfraServices.value)
+  if (active.size === 0) return ''
+  return infraServicesMeta.value
+    .filter((s) => active.has(s.id))
+    .map((s) => s.badge)
+    .join('、')
+})
 
 const previewNames = computed(() =>
   alwaysOnModules.value
@@ -37,8 +59,20 @@ const baselineText = computed(() => {
       <div v-if="open" id="always-on-detail" class="builtin-panel" data-testid="always-on-detail">
         <ul class="builtin-list">
           <li v-for="d in alwaysOnModules" :key="d.id" class="builtin-item">
-            <div class="bi-title">{{ loc(d.name, locale) }}</div>
+            <div class="bi-head">
+              <span class="bi-title">{{ loc(d.name, locale) }}</span>
+              <span class="bi-tag" :class="`is-${builtInTag(d.id).kind}`" :data-builtin-tag="d.id">
+                {{ builtInTag(d.id).label }}
+              </span>
+            </div>
             <div class="bi-desc">{{ loc(d.description, locale) }}</div>
+            <div
+              v-if="d.id === 'core-ops' && enabledContainerNames"
+              class="bi-enabled"
+              data-testid="builtin-enabled-infra"
+            >
+              {{ t('modules.enabledContainers', { names: enabledContainerNames }) }}
+            </div>
           </li>
         </ul>
       </div>
@@ -80,7 +114,7 @@ const baselineText = computed(() => {
   border: 0;
   background: transparent;
   width: 100%;
-  padding: 11px 22px;
+  padding: 10px 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -115,9 +149,9 @@ const baselineText = computed(() => {
 }
 
 .builtin-panel {
-  max-height: 240px;
+  max-height: 260px;
   overflow-y: auto;
-  padding: 12px 22px;
+  padding: 12px 20px;
   border-bottom: 1px solid var(--border-soft);
   background: var(--bg);
 }
@@ -131,6 +165,14 @@ const baselineText = computed(() => {
   gap: 10px;
 }
 
+.bi-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .bi-title {
   font-size: 12px;
   font-weight: 600;
@@ -138,15 +180,33 @@ const baselineText = computed(() => {
   line-height: 1.35;
 }
 
+.bi-tag {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.bi-tag.is-ready {
+  color: var(--ok-text);
+}
+
 .bi-desc {
   font-size: 12px;
   color: var(--text-3);
   line-height: 1.45;
-  margin-top: 1px;
+  margin-top: 2px;
+}
+
+.bi-enabled {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--brand-accent);
 }
 
 .foot-baseline {
-  padding: 11px 22px;
+  padding: 10px 20px;
   font-family: var(--mono);
   font-size: 12px;
   color: var(--text-3);

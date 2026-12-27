@@ -19,7 +19,7 @@ describe('http helpers', () => {
     expect(acceptLanguage('en-US')).toBe('en')
   })
 
-  it('preserves explicit empty starters array while removing empty strings', () => {
+  it('preserves explicit empty starters array and non-empty infraServices while removing empty arrays/strings', () => {
     const out = compactRequest({
       projectType: 'starter-service',
       groupId: 'com.acme',
@@ -27,12 +27,20 @@ describe('http helpers', () => {
       bizPackage: '',
       modules: [],
       starters: [],
+      infraServices: [],
       deliveryOptions: { dockerCompose: false, dockerfile: true, githubCi: true }
     })
     expect(out.starters).toEqual([])
     expect(out.modules).toBeUndefined()
+    expect(out.infraServices).toBeUndefined()
     expect(out.bizPackage).toBeUndefined()
     expect(out.deliveryOptions).toEqual({ dockerCompose: false, dockerfile: true, githubCi: true })
+
+    const withInfra = compactRequest({
+      projectType: 'fullstack',
+      infraServices: ['minio', 'powerjob']
+    })
+    expect(withInfra.infraServices).toEqual(['minio', 'powerjob'])
   })
 
   it('parses Retry-After and Content-Disposition safely', () => {

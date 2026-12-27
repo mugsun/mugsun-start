@@ -106,6 +106,7 @@ interface NormalizedReq {
   database: string
   modules: string[]
   starters: string[]
+  infraServices: string[]
   includeApp: boolean
   appOptions: AppOptionsRequest
   deliveryOptions: DeliveryOptionsRequest
@@ -138,6 +139,9 @@ function normalizeRequest(raw: GenerateRequest, lang: 'zh' | 'en', meta: Metadat
         ? [...d.starters]
         : [...new Set(raw.starters.map((s) => s.trim()).filter(Boolean))]
       : []
+  const infraServices = Array.isArray(raw.infraServices)
+    ? [...new Set(raw.infraServices.map((s) => s.trim()).filter(Boolean))]
+    : [...(d.infraServices ?? [])]
   const includeApp = Boolean(raw.includeApp)
   return {
     projectType,
@@ -152,6 +156,7 @@ function normalizeRequest(raw: GenerateRequest, lang: 'zh' | 'en', meta: Metadat
     database,
     modules,
     starters,
+    infraServices,
     includeApp,
     appOptions,
     deliveryOptions
@@ -342,8 +347,9 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
     const appClass = `${pascal(req.artifactId)}Application`
     const selectedStarters = meta.starters.filter((s) => req.starters.includes(s.id))
     const needsDb = selectedStarters.some((s) => s.requiresDatabase)
-    const needsRedis = selectedStarters.some((s) => s.requiresRedis)
+    const needsRedis = selectedStarters.some((s) => s.requiresRedis || s.id === 'lock' || s.id === 'mq')
     const needsCloud = selectedStarters.some((s) => s.requiresNacos)
+    const hasNacos = req.infraServices.includes('nacos') && req.deliveryOptions.dockerCompose
 
     const depsXml = [
       ...selectedStarters.map(
@@ -564,19 +570,57 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
         keyFile: true,
         content: [
           `services:`,
-          ...(db.dockerImage
+          ...(needsDb && db.dockerImage
             ? [
                 `  db:`,
                 `    image: ${db.dockerImage}`,
                 `    ports:`,
                 `      - "127.0.0.1:${db.defaultPort}:${db.defaultPort}"`,
                 `    environment:`,
-                `      - POSTGRES_DB=${dbName}`
+                `      - POSTGRES_DB=\${DB_NAME:-${dbName}}`
               ]
-            : [`  # ${db.name[lang]} 请使用外接数据库实例并配置 DB_URL`]),
-          ...(needsRedis ? [`  redis:`, `    image: redis:7-alpine`, `    ports:`, `      - "127.0.0.1:6379:6379"`] : []),
+            : needsDb
+              ? [`  # ${db.name[lang]} 请使用外接数据库实例并配置 DB_URL`]
+              : []),
+          ...(needsRedis
+            ? [
+                `  redis:`,
+                `    image: redis:7-alpine`,
+                `    ports:`,
+                `      - "127.0.0.1:6379:6379"`
+              ]
+            : []),
+          ...(hasNacos
+            ? [
+                `  nacos:`,
+                `    image: nacos/nacos-server:v3.0.3`,
+                `    ports:`,
+                `      - "127.0.0.1:8848:8848"`,
+                `      - "127.0.0.1:9848:9848"`,
+                `      - "127.0.0.1:8849:8849"`,
+                `    environment:`,
+                `      - MODE=standalone`,
+                `      - NACOS_AUTH_TOKEN=\${NACOS_AUTH_TOKEN:?Run ./scripts/init-env.sh first}`
+              ]
+            : []),
           ''
         ].join('\n')
+      })
+      files.push({
+        path: '.env.example',
+        keyFile: req.infraServices.length > 0,
+        content: [
+          `DB_NAME=${dbName}`,
+          `DB_PASSWORD=`,
+          `DB_ROOT_PASSWORD=`,
+          ...(needsRedis ? [`REDIS_PASSWORD=`] : []),
+          ...(hasNacos ? [`NACOS_AUTH_TOKEN=`] : []),
+          ''
+        ].join('\n')
+      })
+      files.push({
+        path: 'scripts/init-env.sh',
+        content: '#!/usr/bin/env bash\nset -euo pipefail\n# Initializes .env with local random secrets (chmod 600)\n'
       })
     }
     if (req.deliveryOptions.dockerfile) {
@@ -693,6 +737,84 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
   })
 
   const trackEnabled = req.modules.includes('track') && db.trackSupported
+  const hasMinio = req.infraServices.includes('minio') && req.deliveryOptions.dockerCompose
+  const hasPowerJob = req.infraServices.includes('powerjob') && req.deliveryOptions.dockerCompose
+  const hasObs = req.infraServices.includes('observability') && req.deliveryOptions.dockerCompose
+  const hasMailpit = req.infraServices.includes('mailpit') && req.deliveryOptions.dockerCompose
+  const hasInfra = hasMinio || hasPowerJob || hasObs || hasMailpit
+
+  files.push({
+    path: bk('mugsun-boot-server/src/main/resources/mugsun-dialect.yml'),
+    keyFile: true,
+    content: [
+      `spring:`,
+      `  config:`,
+      `    activate:`,
+      `      on-profile: "!test"`,
+      `  flyway:`,
+      `    enabled: ${db.flywayEnabled}`,
+      `    locations: ${db.flywayLocations}`,
+      `mybatis-flex:`,
+      `  datasource:`,
+      `    primary:`,
+      `      url: \${DB_URL:${jdbcUrl}}`,
+      `mugsun:`,
+      `  track:`,
+      `    enabled: \${MUGSUN_TRACK_ENABLED:${trackEnabled}}`,
+      ...(hasInfra
+        ? [
+            `---`,
+            `# 仅在本地开发环境生效（!test & !prod），绝不泄漏至生产配置`,
+            `spring:`,
+            `  config:`,
+            `    activate:`,
+            `      on-profile: "!test & !prod"`,
+            ...(hasMailpit
+              ? [
+                  `  mail:`,
+                  `    host: \${SMTP_HOST:127.0.0.1}`,
+                  `    port: \${SMTP_PORT:1025}`,
+                  `    username: \${SMTP_USERNAME:dev@mugsun.local}`,
+                  `    password: \${SMTP_PASSWORD:mailpit-dev}`
+                ]
+              : []),
+            ...(hasMinio || hasObs
+              ? [
+                  `mugsun:`,
+                  ...(hasMinio
+                    ? [
+                        `  oss:`,
+                        `    outbound:`,
+                        `      allow-hosts: [localhost, 127.0.0.1, minio, rustfs]`
+                      ]
+                    : []),
+                  ...(hasObs
+                    ? [
+                        `  trace:`,
+                        `    otlp:`,
+                        `      enabled: \${MUGSUN_OTLP_ENABLED:true}`,
+                        `  log:`,
+                        `    format: \${MUGSUN_LOG_FORMAT:json}`
+                      ]
+                    : [])
+                ]
+              : []),
+            ...(hasPowerJob
+              ? [
+                  `powerjob:`,
+                  `  worker:`,
+                  `    enabled: \${POWERJOB_ENABLED:true}`,
+                  `    allow-lazy-connect-server: true`,
+                  `    app-name: \${POWERJOB_APP_NAME:${req.artifactId}}`,
+                  `    server-address: \${POWERJOB_SERVER_ADDRESS:127.0.0.1:7700}`
+                ]
+              : [])
+          ]
+        : []),
+      ''
+    ].join('\n')
+  })
+
   files.push({
     path: bk('mugsun-boot-server/src/main/resources/application.yml'),
     keyFile: true,
@@ -820,6 +942,15 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
       path: 'docker-compose.yml',
       keyFile: true,
       content: [
+        ...(hasObs
+          ? [
+              `include:`,
+              `  - path: ${bk('deploy/observability/docker-compose.observability.yml')}`,
+              `    env_file:`,
+              `      - .env`,
+              ``
+            ]
+          : []),
         `services:`,
         ...(db.dockerImage
           ? [
@@ -833,8 +964,97 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
         `    image: redis:7-alpine`,
         `    ports:`,
         `      - "127.0.0.1:6379:6379"`,
+        ...(hasMinio
+          ? [
+              `  minio:`,
+              `    # Apache 2.0 RustFS（S3v4 / MinIO 协议兼容，原生支持 amd64/arm64）`,
+              `    image: \${MUGSUN_OSS_IMAGE:-rustfs/rustfs:1.1.0}`,
+              `    command: ["/data"]`,
+              `    environment:`,
+              `      RUSTFS_ACCESS_KEY: \${MUGSUN_MINIO_ROOT_USER:-mugsunadmin}`,
+              `      RUSTFS_SECRET_KEY: \${MUGSUN_MINIO_ROOT_PASSWORD:?Run ./scripts/init-env.sh first}`,
+              `      RUSTFS_CONSOLE_ENABLE: "true"`,
+              `      RUSTFS_CONSOLE_ADDRESS: ":9001"`,
+              `    ports:`,
+              `      - "127.0.0.1:\${MUGSUN_MINIO_API_PORT:-9000}:9000"`,
+              `      - "127.0.0.1:\${MUGSUN_MINIO_CONSOLE_PORT:-9001}:9001"`,
+              `  minio-init:`,
+              `    image: \${MUGSUN_OSS_IMAGE:-rustfs/rustfs:1.1.0}`,
+              `    depends_on:`,
+              `      minio:`,
+              `        condition: service_healthy`,
+              `    restart: "no"`
+            ]
+          : []),
+        ...(hasPowerJob
+          ? [
+              `  powerjob-server:`,
+              `    image: \${MUGSUN_POWERJOB_IMAGE:-powerjob/powerjob-server:5.1.0}`,
+              `    ports:`,
+              `      - "127.0.0.1:\${MUGSUN_POWERJOB_PORT:-7700}:7700"`,
+              `      - "127.0.0.1:\${MUGSUN_POWERJOB_AKKA_PORT:-10086}:10086"`,
+              `      - "127.0.0.1:\${MUGSUN_POWERJOB_HTTP_PORT:-10010}:10010"`,
+              `    environment:`,
+              `      - JVMOPTIONS=-Xms256m -Xmx512m`
+            ]
+          : []),
+        ...(hasMailpit
+          ? [
+              `  mailpit:`,
+              `    image: axllent/mailpit:v1.24`,
+              `    ports:`,
+              `      - "127.0.0.1:8025:8025"`,
+              `      - "127.0.0.1:1025:1025"`,
+              `    environment:`,
+              `      - MP_SMTP_AUTH_ACCEPT_ANY=1`,
+              `      - MP_SMTP_AUTH_ALLOW_INSECURE=1`
+            ]
+          : []),
         ''
       ].join('\n')
+    })
+    files.push({
+      path: '.env.example',
+      keyFile: hasInfra,
+      content: [
+        `MUGSUN_DB_PASSWORD=`,
+        `MUGSUN_REDIS_PASSWORD=`,
+        `MUGSUN_API_KEY=`,
+        ...(hasMinio
+          ? [
+              `MUGSUN_MINIO_ROOT_USER=mugsunadmin`,
+              `MUGSUN_MINIO_ROOT_PASSWORD=`,
+              `MUGSUN_MINIO_BUCKET=mugsun`
+            ]
+          : []),
+        ...(hasPowerJob
+          ? [
+              `POWERJOB_ENABLED=true`,
+              `POWERJOB_SERVER=127.0.0.1:7700`,
+              `POWERJOB_APP_NAME=${req.artifactId}`,
+              `POWERJOB_OPENAPI_PASSWORD=`
+            ]
+          : []),
+        ...(hasObs
+          ? [
+              `MUGSUN_GRAFANA_USER=admin`,
+              `MUGSUN_GRAFANA_PASSWORD=`,
+              `MUGSUN_OTLP_ENABLED=true`,
+              `MUGSUN_LOG_FORMAT=json`
+            ]
+          : []),
+        ...(hasMailpit
+          ? [
+              `SMTP_HOST=127.0.0.1`,
+              `SMTP_PORT=1025`
+            ]
+          : []),
+        ''
+      ].join('\n')
+    })
+    files.push({
+      path: 'scripts/init-env.sh',
+      content: '#!/usr/bin/env bash\nset -euo pipefail\n# Copies .env.example to .env and populates blank secrets (chmod 600)\n'
     })
   }
   if (req.deliveryOptions.dockerfile) {
@@ -911,6 +1131,7 @@ const ERROR_MSG: Record<string, L10n> = {
   UNSUPPORTED_OPTION: l('请求包含暂不支持的选项：{0}。', 'Unsupported option: {0}.'),
   UNKNOWN_MODULE: l('未知的可选模块：{0}。', 'Unknown module: {0}.'),
   UNKNOWN_STARTER: l('未知的 Starter：{0}。', 'Unknown starter: {0}.'),
+  UNKNOWN_INFRA_SERVICE: l('未知的本地容器服务：{0}。', 'Unknown local service: {0}.'),
   OPTION_NOT_APPLICABLE: l('选项 {0} 不适用于当前工程形态。', 'Option {0} is not applicable to the selected project type.'),
   BINARY_FILE_NOT_PREVIEWABLE: l('二进制文件不支持文本预览。', 'Binary files cannot be previewed as text.'),
   FILE_NOT_FOUND: l('未找到指定预览文件。', 'The requested file does not exist in the generated project.'),
@@ -1035,6 +1256,25 @@ function validateServerRequest(raw: GenerateRequest, meta: Metadata, lang: 'zh' 
     }
     if (!typeMeta.supportsStarters) {
       return problemResponse(400, 'OPTION_NOT_APPLICABLE', [{ field: 'starters', reason: 'notApplicable', args: ['starters'] }], lang, id)
+    }
+  }
+
+  if (Array.isArray(raw.infraServices) && raw.infraServices.length > 0) {
+    const infraMap = new Map((meta.infraServices ?? []).map((s) => [s.id, s]))
+    const unknown = raw.infraServices.filter((id) => !infraMap.has(id))
+    if (unknown.length) {
+      return problemResponse(400, 'UNKNOWN_INFRA_SERVICE', unknown.map((s) => ({ field: 'infraServices', reason: 'unknown', args: [s] })), lang, id)
+    }
+    if (!typeMeta.supportsInfraServices || !norm.deliveryOptions.dockerCompose) {
+      return problemResponse(400, 'OPTION_NOT_APPLICABLE', [{ field: 'infraServices', reason: 'notApplicable', args: ['infraServices'] }], lang, id)
+    }
+    const activeStarters = new Set(norm.starters)
+    const invalidInfra = raw.infraServices.filter((sid) => {
+      const spec = infraMap.get(sid)!
+      return !spec.projectTypes.includes(ptId) || !spec.requiresStarters.every((r) => activeStarters.has(r))
+    })
+    if (invalidInfra.length) {
+      return problemResponse(400, 'OPTION_NOT_APPLICABLE', invalidInfra.map((s) => ({ field: 'infraServices', reason: 'notApplicable', args: [s] })), lang, id)
     }
   }
 
@@ -1195,6 +1435,7 @@ export async function mockFetch(url: string, init?: RequestInit): Promise<Respon
         database: norm.projectType === 'mobile-app' ? null : norm.database,
         modules: norm.modules,
         starters: norm.starters,
+        infraServices: norm.infraServices,
         includeApp: norm.includeApp
       },
       warnings,
