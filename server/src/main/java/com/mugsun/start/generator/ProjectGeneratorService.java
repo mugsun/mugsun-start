@@ -194,12 +194,14 @@ public class ProjectGeneratorService {
 		if (db != null && db.initScriptRequired()) {
 			sb.append("cd backend && ./scripts/init-db.sh && cd ..\n");
 		}
-		sb.append("cd backend && ./mvnw -B -pl ").append(bizArtifactId)
-			.append(",mugsun-boot-server -am test-compile\n");
+		sb.append("cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run\n");
 		if (hasFrontend) {
-			sb.append("cd ../frontend && pnpm install && pnpm dev\n");
+			sb.append("# 另开终端启动前端管理台\n");
+			sb.append("cd frontend && pnpm install && pnpm dev\n");
 		}
 		sb.append("```\n");
+		sb.append("\n> 如仅需验证编译，可执行：`cd backend && ./mvnw -B -pl ").append(bizArtifactId)
+			.append(",mugsun-boot-server -am test-compile`\n");
 		if (!req.warnings().isEmpty()) {
 			sb.append("\n## 重要提示\n\n");
 			for (var w : req.warnings()) {
@@ -217,7 +219,6 @@ public class ProjectGeneratorService {
 		en.add("unzip " + base + ".zip && cd " + base);
 
 		DatabaseSpec db = req.database();
-		String biz = req.artifactId() + "-biz";
 
 		switch (req.projectType().id()) {
 			case "starter-service" -> {
@@ -242,10 +243,8 @@ public class ProjectGeneratorService {
 					zh.add(cdBackend + "./scripts/init-db.sh");
 					en.add(cdBackend + "./scripts/init-db.sh");
 				}
-				zh.add(cdBackend + "./mvnw -B -pl " + biz + ",mugsun-boot-server -am test-compile");
-				en.add(cdBackend + "./mvnw -B -pl " + biz + ",mugsun-boot-server -am test-compile");
-				zh.add(cdBackend + "./mvnw -B -pl mugsun-boot-server -am spring-boot:run");
-				en.add(cdBackend + "./mvnw -B -pl mugsun-boot-server -am spring-boot:run");
+				zh.add(cdBackend + "./mvnw -pl mugsun-boot-server -am spring-boot:run");
+				en.add(cdBackend + "./mvnw -pl mugsun-boot-server -am spring-boot:run");
 			}
 			case "fullstack" -> {
 				if (req.deliveryOptions().dockerCompose()) {
@@ -256,8 +255,8 @@ public class ProjectGeneratorService {
 					zh.add("cd backend && ./scripts/init-db.sh");
 					en.add("cd backend && ./scripts/init-db.sh");
 				}
-				zh.add("cd backend && ./mvnw -B -pl " + biz + ",mugsun-boot-server -am test-compile");
-				en.add("cd backend && ./mvnw -B -pl " + biz + ",mugsun-boot-server -am test-compile");
+				zh.add("cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run");
+				en.add("cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run");
 				zh.add("cd frontend && pnpm install && pnpm dev");
 				en.add("cd frontend && pnpm install && pnpm dev");
 			}

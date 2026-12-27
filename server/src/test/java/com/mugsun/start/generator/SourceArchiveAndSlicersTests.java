@@ -626,6 +626,83 @@ class SourceArchiveAndSlicersTests {
 		}
 	}
 
+	@Test
+	@DisplayName("fullstack 与 backend 的 nextSteps 及根 README 给出可直接运行的 spring-boot:run 启动命令")
+	void fullstackAndBackendNextStepsUseSpringBootRun(@TempDir Path tmp) throws Exception {
+		Path bootRoot = tmp.resolve("boot");
+		writeFile(bootRoot.resolve("pom.xml"), """
+				<project>
+					<modules>
+						<module>mugsun-boot-core</module>
+						<module>mugsun-boot-server</module>
+					</modules>
+				</project>
+				""");
+		writeFile(bootRoot.resolve("mugsun-boot-core/src/main/resources/application.yml"),
+				"spring:\n  config:\n    import: []\n");
+		writeFile(bootRoot.resolve("mugsun-boot-server/pom.xml"), "<project/>");
+
+		Path pcRoot = tmp.resolve("pc");
+		writeFile(pcRoot.resolve("package.json"), "{\"name\":\"mugsun-pc\",\"dependencies\":{\"vue\":\"^3.5.0\"}}");
+		writeFile(pcRoot.resolve("index.html"), "<title>Mugsun</title>");
+		writeFile(pcRoot.resolve(".env"), "VITE_PORT = 3006\n");
+
+		Path appRoot = tmp.resolve("app");
+		writeFile(appRoot.resolve("manifest.json"), "{\"name\":\"mugsun-app\"}");
+		writeFile(appRoot.resolve("package.json"), "{\"name\":\"mugsun-app\"}");
+
+		MugsunStartProperties props = new MugsunStartProperties();
+		props.getSources().getBoot().setLocalDir(bootRoot.toString());
+		props.getSources().getPc().setLocalDir(pcRoot.toString());
+		props.getSources().getApp().setLocalDir(appRoot.toString());
+		SourceArchiveProvider provider = new SourceArchiveProvider(props, this.catalogRepository);
+		ProjectGeneratorService localGen = new ProjectGeneratorService(this.catalogRepository, props, provider,
+				null, this.bootPlatformSlicer, this.pcFrontendSlicer, this.appClientSlicer);
+
+		// 1. fullstack (postgresql): 4 步直接启动，不再仅给 test-compile
+		GenerateRequest fullRaw = new GenerateRequest();
+		fullRaw.setProjectType("fullstack");
+		fullRaw.setArtifactId("demo-suite");
+		fullRaw.setDatabase("postgresql");
+		VirtualProject fullProj = localGen.generate(this.validator.validateAndResolve(fullRaw));
+		assertThat(fullProj.nextSteps().get("zh")).containsExactly(
+				"unzip demo-suite.zip && cd demo-suite",
+				"cp .env.example .env && docker compose up -d",
+				"cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run",
+				"cd frontend && pnpm install && pnpm dev");
+		assertThat(fullProj.nextSteps().get("en")).isEqualTo(fullProj.nextSteps().get("zh"));
+		assertThat(fullProj.readText("README.md"))
+			.contains("cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run")
+			.contains("cd frontend && pnpm install && pnpm dev")
+			.contains("demo-suite-biz,mugsun-boot-server -am test-compile");
+
+		// 2. backend (standalone mysql): 3 步直接启动，无多余 test-compile 步骤
+		GenerateRequest backRaw = new GenerateRequest();
+		backRaw.setProjectType("backend");
+		backRaw.setArtifactId("demo-api");
+		backRaw.setDatabase("mysql");
+		VirtualProject backProj = localGen.generate(this.validator.validateAndResolve(backRaw));
+		assertThat(backProj.nextSteps().get("zh")).containsExactly(
+				"unzip demo-api.zip && cd demo-api",
+				"cp .env.example .env && docker compose up -d",
+				"./mvnw -pl mugsun-boot-server -am spring-boot:run");
+
+		// 3. backend + includeApp + opengauss: 含 init-db.sh 且带 cd backend 前缀
+		GenerateRequest backAppRaw = new GenerateRequest();
+		backAppRaw.setProjectType("backend");
+		backAppRaw.setArtifactId("demo-gov");
+		backAppRaw.setDatabase("opengauss");
+		backAppRaw.setIncludeApp(true);
+		VirtualProject backAppProj = localGen.generate(this.validator.validateAndResolve(backAppRaw));
+		assertThat(backAppProj.nextSteps().get("zh")).containsExactly(
+				"unzip demo-gov.zip && cd demo-gov",
+				"cp .env.example .env && docker compose up -d",
+				"cd backend && ./scripts/init-db.sh",
+				"cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run");
+		assertThat(backAppProj.readText("README.md"))
+			.contains("cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run");
+	}
+
 	private static void writeFile(Path path, String content) throws IOException {
 		Files.createDirectories(path.getParent());
 		Files.writeString(path, content, StandardCharsets.UTF_8);
