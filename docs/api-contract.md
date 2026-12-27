@@ -1,0 +1,550 @@
+# mugsun-start API & CLI 契约（v1.0.0）
+
+本文档是 `server/`（Java 21 + Spring Boot 4.1.3 + Jackson 3）、`web/`（Vue 3 + TS）与 `cli/`（`create-mugsun`）并行开发与联调的唯一接口规范，配合 [`catalog/catalog.json`](../catalog/catalog.json) 单一真源使用。
+
+---
+
+## 1. 全局约定
+
+- **默认监听地址**：`http://localhost:8090`（`MUGSUN_START_PORT` 覆盖）；Web 开发服务默认 `http://localhost:3093`。
+- **JSON 编码**：所有 JSON 响应 `Content-Type: application/json;charset=UTF-8`，字段名严格使用 camelCase，由 Jackson 3（`tools.jackson.*`）序列化。
+- **国际化**：服务端读取请求头 `Accept-Language`（`en` / `en-*` 返回英文，其余默认简体中文 `zh`），决定错误体 `message`、`details[].message` 的语言；双语结构字段（如 `name: { zh, en }`、`warnings[].message: { zh, en }`、`nextSteps: { zh, en }`）始终返回完整中英文对象。
+- **请求追踪 `X-Request-Id`**：每个请求分配一个 26 位 ULID，并在**所有响应**（含 `200`、`304`、`4xx`、`429`、`5xx` 与 `/starter.zip`）响应头中返回 `X-Request-Id`。
+- **CORS**：由 `MUGSUN_START_CORS_ORIGINS`（逗号分隔，默认 `http://localhost:3093`）控制，暴露响应头 `Content-Disposition`、`ETag`、`X-Request-Id`、`Retry-After`。
+- **无状态**：服务端不依赖数据库、Redis 或 HTTP Session。
+
+---
+
+## 2. `GET /api/v1/metadata`
+
+向导前端与 CLI 启动时拉取的完整元数据快照。数据直接映射自 `catalog/catalog.json`，并附加运行期源码源状态。
+
+### 请求头
+
+- 可选 `If-None-Match: "<etag>"`
+
+### 响应头
+
+- `Content-Type: application/json;charset=UTF-8`
+- `ETag: "<32位十六进制SHA-256前缀>"`
+- `Cache-Control: public, max-age=300`
+- `X-Request-Id: <ULID>`
+
+命中 `If-None-Match` 时返回 `304 Not Modified`（空响应体，保留 `ETag`、`Cache-Control`、`X-Request-Id`）。
+
+### 响应体（`200 OK`）
+
+顶层字段为 `catalog/catalog.json` 全部字段的直出加上运行期状态字段：
+
+```json
+{
+  "schemaVersion": "1.0.0",
+  "catalogVersion": "1.0.0",
+  "sourceMode": "local",
+  "sourcesReady": {
+    "boot": true,
+    "pc": true,
+    "app": true
+  },
+  "platform": {
+    "mugsunCoreVersion": "1.0.0",
+    "springBootVersion": "4.1.3",
+    "javaVersion": "21",
+    "bootVersion": "1.0.0",
+    "pcVersion": "1.0.0",
+    "appVersion": "1.0.0",
+    "jacksonVersion": "3.1.8",
+    "nodeVersion": ">=22.13",
+    "pnpmVersion": "11.28.2",
+    "packaging": "jar",
+    "language": "java",
+    "configFormat": "yaml"
+  },
+  "projectTypes": [ "... 见 catalog/catalog.json ..." ],
+  "futureExtensions": { "... 见 catalog/catalog.json ..." },
+  "alwaysOnModules": [ "... 见 catalog/catalog.json ..." ],
+  "modules": [ "... 见 catalog/catalog.json ..." ],
+  "databases": [ "... 见 catalog/catalog.json ..." ],
+  "starterCategories": [ "... 见 catalog/catalog.json ..." ],
+  "starters": [ "... 见 catalog/catalog.json ..." ],
+  "appOptions": { "... 见 catalog/catalog.json ..." },
+  "deliveryOptions": [ "... 见 catalog/catalog.json ..." ],
+  "fields": { "... 见 catalog/catalog.json ..." },
+  "defaults": { "... 见 catalog/catalog.json ..." },
+  "docs": { "... 见 catalog/catalog.json ..." }
+}
+```
+
+> 说明：`starter-service` 零外部源码依赖，无论 `sourcesReady` 各值真假均可生成；当请求 `fullstack` / `backend` / `mobile-app`（或 `includeApp=true`）且所需上游源未就绪时，服务端返回 `503 TEMPLATE_UNAVAILABLE`。
+
+---
+
+## 3. 统一请求模型 `GenerateRequest`
+
+`POST /api/v1/preview`、`POST /api/v1/preview/file`（`request` 子对象）、`GET /starter.zip` 与 `POST /starter.zip` 共用完全相同的请求语义与校验器。
+
+### 3.1 JSON 结构
+
+```json
+{
+  "projectType": "fullstack",
+  "groupId": "com.acme",
+  "artifactId": "acme-erp",
+  "name": "acme-erp",
+  "description": "Acme ERP Platform",
+  "packageName": "com.acme.acme_erp",
+  "bizPackage": "com.acme.erp",
+  "version": "1.0.0-SNAPSHOT",
+  "baseDir": "acme-erp",
+  "database": "postgresql",
+  "modules": ["gis", "ai"],
+  "starters": [],
+  "includeApp": false,
+  "appOptions": {
+    "appName": "Acme App",
+    "appSlug": "acme-app",
+    "adapter": "mugsun-boot",
+    "apiBaseUrl": "https://api.acme.com",
+    "wxAppId": "",
+    "harmonyBundleName": "com.acme.app",
+    "dcloudAppId": "",
+    "companyName": "",
+    "icpNumber": "",
+    "contactEmail": "",
+    "cleanDemo": false
+  },
+  "deliveryOptions": {
+    "dockerCompose": true,
+    "dockerfile": true,
+    "githubCi": true
+  }
+}
+```
+
+### 3.2 字段说明与 Query / Form 映射表
+
+所有字段均允许省略；未传时按 `catalog/catalog.json#defaults` 与下表推导规则补齐。
+
+| JSON 路径 | 类型 | Query / Form 参数名（含别名） | 适用形态 | 默认值 / 推导规则 |
+| --- | --- | --- | --- | --- |
+| `projectType` | `string` | `projectType`（别名 `type`） | 全部 | `"fullstack"` |
+| `groupId` | `string` | `groupId` | `fullstack`, `backend`, `starter-service` | `"com.example"`（`mobile-app` 忽略） |
+| `artifactId` | `string` | `artifactId` | 全部 | `"mugsun-demo"`（`mobile-app` 未传时回落 `appOptions.appSlug`） |
+| `name` | `string` | `name` | 全部 | 跟随 `artifactId`（`mobile-app` 跟随 `appOptions.appName`） |
+| `description` | `string` | `description` | 全部 | 按 `Accept-Language` 取 `defaults.description` |
+| `packageName` | `string` | `packageName` | `starter-service`（`fullstack`/`backend` 可留空或用于元信息） | `groupId + "." + artifactId.replace('-', '_').toLowerCase()` |
+| `bizPackage` | `string` | `bizPackage` | `fullstack`, `backend` | `""`（空表示不生成额外业务骨架包；非空如 `com.acme.erp` 则在 `mugsun-boot-core` 侧生成独立业务扩展示例包与扫描配置，不改写框架核心包名） |
+| `version` | `string` | `version` | `fullstack`, `backend`, `starter-service` | `"1.0.0-SNAPSHOT"` |
+| `baseDir` | `string` | `baseDir` | 全部 | 跟随 `artifactId`（`mobile-app` 未传 `artifactId` 时跟随 `appOptions.appSlug`） |
+| `database` | `string` | `database`（别名 `db`） | `fullstack`, `backend`, `starter-service` | `"postgresql"` |
+| `modules` | `string[]` | `modules`（逗号分隔或重复键） | `fullstack`, `backend` | `[]` |
+| `starters` | `string[]` | `starters`（逗号分隔或重复键） | `starter-service` | 仅当 `projectType == "starter-service"` 且字段为 `null`/未传时默认 `["web","i18n","trace","observability","doc"]`；显式传 `[]` 允许仅带 `mugsun-core-tool` + `spring-boot-starter` |
+| `includeApp` | `boolean` | `includeApp` | `fullstack`, `backend` | `false` |
+| `appOptions.appName` | `string` | `appName` | `mobile-app` 或 `includeApp=true` | `"Mugsun App"` |
+| `appOptions.appSlug` | `string` | `appSlug` | `mobile-app` 或 `includeApp=true` | `"mugsun-app"` |
+| `appOptions.adapter` | `string` | `adapter` | `mobile-app` 或 `includeApp=true` | `"mugsun-boot"` |
+| `appOptions.apiBaseUrl` | `string` | `apiBaseUrl` | `mobile-app` 或 `includeApp=true` | `"https://api.example.com"` |
+| `appOptions.wxAppId` | `string` | `wxAppId` | `mobile-app` 或 `includeApp=true` | `""` |
+| `appOptions.harmonyBundleName` | `string` | `harmonyBundleName` | `mobile-app` 或 `includeApp=true` | `""` |
+| `appOptions.dcloudAppId` | `string` | `dcloudAppId` | `mobile-app` 或 `includeApp=true` | `""` |
+| `appOptions.companyName` | `string` | `companyName` | `mobile-app` 或 `includeApp=true` | `""` |
+| `appOptions.icpNumber` | `string` | `icpNumber` | `mobile-app` 或 `includeApp=true` | `""` |
+| `appOptions.contactEmail` | `string` | `contactEmail` | `mobile-app` 或 `includeApp=true` | `""` |
+| `appOptions.cleanDemo` | `boolean` | `cleanDemo` | `mobile-app` 或 `includeApp=true` | `false` |
+| `deliveryOptions.dockerCompose` | `boolean` | `dockerCompose` | `fullstack`, `backend`, `starter-service` | `true` |
+| `deliveryOptions.dockerfile` | `boolean` | `dockerfile` | `fullstack`, `backend`, `starter-service` | `true` |
+| `deliveryOptions.githubCi` | `boolean` | `githubCi` | `fullstack`, `backend`, `starter-service` | `true` |
+
+> **别名一致性规则**：若同一请求同时传了 `projectType` 与 `type` 且非空值不同（或同时传了 `database` 与 `db` 且非空值不同），拒绝并返回 `400 INVALID_PARAMETER`（`reason: "ambiguous"`）。
+
+### 3.3 参数校验规则（服务端强制，前端/CLI 同源预检）
+
+1. **`projectType`**：必须在 `catalog.projectTypes` 中存在；若命中 `status == "planned"`（如 `cloud`），返回 `400 UNSUPPORTED_OPTION`（`field: "projectType"`, `reason: "comingSoon"`）；若不存在，返回 `400 UNSUPPORTED_OPTION`（`reason: "unsupported"`）。
+2. **坐标与标识字段**：
+   - `groupId`（`mobile-app` 跳过）：必填，正则 `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`，长度 `<= 100`。
+   - `artifactId`：非 `mobile-app` 必填，正则 `^[a-z][a-z0-9-]*$`，长度 `<= 50`。
+   - `name`：必填，非纯空白，长度 `<= 50`，禁止控制字符（`\r`, `\n`, `\0`）。
+   - `description`：长度 `<= 200`，禁止控制字符。
+   - `version`：非空时正则 `^[A-Za-z0-9][A-Za-z0-9._-]{0,49}$`。
+   - `baseDir`：非空时正则 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`，**强制拒绝**包含 `..`、`/`、`\`、`\0` 或以 `.` 开头的值（防目录穿越与 Zip-Slip）。
+3. **Java 21 关键字检查**（适用于 `packageName` 与非空 `bizPackage`）：
+   - 先校验正则 `^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)*$` 与长度 `<= 120`；
+   - 按 `.` 拆段，逐段校验 `SourceVersion.isKeyword(seg, SourceVersion.RELEASE_21)` 及字面量集合 `{"true", "false", "null"}`；命中返回 `400 INVALID_PARAMETER`（`reason: "keyword"`）。
+   - 未传 `packageName` 时先做 `groupId + "." + artifactId.replace('-', '_').toLowerCase(ROOT)` 推导，再对推导结果执行关键字检查（例如 `in-t` 推导为 `in_t` 合法，而 `class` 仍被拒绝）。
+4. **`database`**：适用形态下必须属于 7 大方言枚举（`postgresql | mysql | dameng | opengauss | kingbase | oracle | sqlserver`），否则返回 `400 UNSUPPORTED_OPTION`。
+5. **`modules`**：
+   - 去重并 trim；若出现未在 `catalog.modules` 定义的 ID → `400 UNKNOWN_MODULE`（`field: "modules"`, `reason: "unknown"`）。
+   - 若 `projectType` 的 `supportsModules == false` 且 `modules` 非空 → `400 OPTION_NOT_APPLICABLE`（`field: "modules"`, `reason: "notApplicable"`）。
+6. **`starters`**：
+   - 去重并 trim；若出现未在 `catalog.starters` 定义的 ID → `400 UNKNOWN_STARTER`（`field: "starters"`, `reason: "unknown"`）。
+   - 若 `projectType` 的 `supportsStarters == false` 且 `starters` 非空 → `400 OPTION_NOT_APPLICABLE`（`field: "starters"`, `reason: "notApplicable"`）。
+7. **`includeApp` 与 `appOptions`**：
+   - 若 `projectType` 的 `supportsAppAddon == false` 且 `includeApp == true` → `400 OPTION_NOT_APPLICABLE`（`field: "includeApp"`, `reason: "notApplicable"`）。
+   - 当 `projectType == "mobile-app"` 或 `includeApp == true` 时校验 `appOptions`（与 `mugsun-app/scripts/init-app.mjs` 保持 100% 一致）：
+     - `appName`：必填，长度 `<= 50`；
+     - `appSlug`：必填，正则 `^[a-z][a-z0-9-]{1,49}$`；
+     - `adapter`：必填，枚举 `mugsun-boot | rest | mock`；
+     - `apiBaseUrl`：非空时必须合法 `http://` 或 `https://` URL，长度 `<= 200`，禁止空白与内嵌凭据；
+     - `wxAppId`：非空时正则 `^wx[a-zA-Z0-9]{16}$`；
+     - `harmonyBundleName`：非空时正则 `^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*){2,}$`，且**禁止以 `com.example.` 开头（不区分大小写）**，命中返回 `400 INVALID_PARAMETER`（`field: "appOptions.harmonyBundleName"`, `reason: "forbiddenPrefix"`）；
+     - `dcloudAppId`：非空时正则 `^__UNI__[A-Za-z0-9]+$`；
+     - `contactEmail`：非空时正则 `^[^\s@]+@[^\s@]+\.[^\s@]+$`。
+
+### 3.4 冲突与非阻塞警告规则
+
+下表规则**不阻断生成**，但在 `POST /api/v1/preview` 的 `warnings[]` 中结构化返回，并由生成器自动写入合理默认配置与生成的 `README.md` 提示中：
+
+| 警告码 (`warnings[].code`) | 触发条件 | 级别 (`severity`) | 生成器自动处理 |
+| --- | --- | --- | --- |
+| `TRACK_UNSUPPORTED_DATABASE` | `modules` 含 `track` 且 `database` 不在 `{postgresql, mysql}` | `warning` | 保留 `mugsun-boot-track` 代码，在生成配置中默认写入 `MUGSUN_TRACK_ENABLED=false` 并注释说明如何通过 `TRACK_JDBC_URL` 指向独立 PG/MySQL 实例 |
+| `FLYWAY_MANUAL_INIT_REQUIRED` | `projectType` 为 `fullstack`/`backend` 且 `database` 为 `opengauss` 或 `kingbase` | `warning` | 生成配置中写入 `spring.flyway.enabled=false`，并在 `nextSteps` 与 `README.md` 给出 `gsql`/`ksql` 基线导入命令 |
+| `DIALECT_EXTENSION_FALLBACK` | `database != "postgresql"` 且 `modules` 含 `gis` 或 `ai` | `info` | 提示 PostGIS / pgvector 扩展在非 PG 方言下自动回落至 Java 空间计算 / 关键词检索 |
+| `STARTER_DATABASE_TEST_H2` | `projectType == "starter-service"` 且 `starters` 含 `mybatis` 或 `test` | `info` | 自动补充测试期 `com.h2database:h2`（`scope=test`）与 `application-test.yml`，保证离线 `mvn test` 绿灯 |
+| `STARTER_REDIS_DEV_FALLBACK` | `projectType == "starter-service"` 且 `starters` 含 `cache` | `info` | 测试类自动标注 `@ActiveProfiles("test")` 且 `application-test.yml` 置 `mugsun.cache.dev-fallback-mode=mock` |
+| `STARTER_CLOUD_OFFLINE_TEST` | `projectType == "starter-service"` 且 `starters` 含 `cloud` | `info` | `application-test.yml` 自动关闭 Nacos 服务发现与 Sentinel，保证离线 `mvn test` 绿灯 |
+
+---
+
+## 4. `POST /api/v1/preview`
+
+根据 `GenerateRequest` 生成虚拟工程目录树、统计摘要、警告清单、后续步骤与一键复现命令（也支持 `GET /api/v1/preview?...` 走同一 Query 绑定以便调试）。受并发信号量保护与结果短缓存加速。
+
+### 请求
+
+- `Content-Type: application/json`
+- Body：`GenerateRequest`
+
+### 响应（`200 OK`）
+
+```json
+{
+  "requestId": "01J8X9Z2K4M6N8P0Q2R4S6T8V0",
+  "root": "acme-erp",
+  "projectType": "fullstack",
+  "truncated": false,
+  "tree": [
+    {
+      "name": "backend",
+      "path": "backend",
+      "type": "dir",
+      "children": [
+        {
+          "name": "pom.xml",
+          "path": "backend/pom.xml",
+          "type": "file",
+          "size": 14320,
+          "previewable": true,
+          "keyFile": true,
+          "language": "xml"
+        }
+      ]
+    },
+    {
+      "name": "README.md",
+      "path": "README.md",
+      "type": "file",
+      "size": 3120,
+      "previewable": true,
+      "keyFile": true,
+      "language": "markdown"
+    }
+  ],
+  "keyFiles": [
+    "README.md",
+    "docker-compose.yml",
+    "backend/pom.xml",
+    "backend/mugsun-boot-server/pom.xml",
+    "frontend/package.json",
+    "frontend/.env.development"
+  ],
+  "summary": {
+    "fileCount": 1380,
+    "dirCount": 195,
+    "totalSizeBytes": 16842100,
+    "estimatedZipBytes": 4520000,
+    "projectType": "fullstack",
+    "database": "postgresql",
+    "modules": ["gis", "ai"],
+    "starters": [],
+    "includeApp": false
+  },
+  "warnings": [
+    {
+      "code": "DIALECT_EXTENSION_FALLBACK",
+      "severity": "info",
+      "field": "database",
+      "message": {
+        "zh": "...",
+        "en": "..."
+      }
+    }
+  ],
+  "nextSteps": {
+    "zh": [
+      "unzip acme-erp.zip && cd acme-erp",
+      "docker compose up -d",
+      "cd backend && ./mvnw -pl mugsun-boot-server -am test-compile"
+    ],
+    "en": [
+      "unzip acme-erp.zip && cd acme-erp",
+      "docker compose up -d",
+      "cd backend && ./mvnw -pl mugsun-boot-server -am test-compile"
+    ]
+  },
+  "cliCommand": "npx create-mugsun acme-erp --type fullstack --group-id com.acme --artifact-id acme-erp --database postgresql --modules gis,ai",
+  "curlCommand": "curl -fSL -o acme-erp.zip 'https://start.mugsun.com/starter.zip?type=fullstack&groupId=com.acme&artifactId=acme-erp&database=postgresql&modules=gis,ai'"
+}
+```
+
+### 目录树节点约定
+
+- **路径规范**：`path` 为相对工程根的 POSIX 路径（`/` 分隔，不含前导 `/`、不含顶层 `baseDir` 前缀）。
+- **排序**：同级目录排在文件之前，同类按 `name` 的 UTF-8 字典序升序。
+- **文件节点字段**：`name`, `path`, `type: "file"`, `size`（字节数）, `previewable`（文本文件且 `size <= 262144` 为 `true`，二进制文件为 `false`；超过 256 KiB 的文本文件可设为 `true` 并在读取时截断）, `keyFile`（是否关键预览入口）, `language`（语法高亮语言标识，如 `xml` / `java` / `yaml` / `json` / `typescript` / `vue` / `sql` / `markdown` / `dockerfile` / `bash` / `properties` / `plaintext`，二进制为 `null`）。
+- **目录节点与 BFS 截断**：超过最大节点上限（默认 `5000`）时采用广度优先展开，未展开目录不返回 `children`，改为返回 `childCount: <直接子节点数>`，并置顶层 `truncated: true`。
+
+---
+
+## 5. `POST /api/v1/preview/file`
+
+按 `GenerateRequest` 读取单个生成文件的文本内容，用于前端点击文件树或关键文件标签时实时查看代码。受并发信号量保护。
+
+### 请求
+
+- `Content-Type: application/json`
+
+```json
+{
+  "request": {
+    "projectType": "starter-service",
+    "groupId": "com.acme",
+    "artifactId": "order-service",
+    "starters": ["web", "i18n", "mybatis", "doc"],
+    "database": "postgresql"
+  },
+  "path": "pom.xml"
+}
+```
+
+### 安全与上限校验
+
+1. `request` 字段必须存在并通过第 3 节全量校验。
+2. `path` 必填、非空、长度 `<= 512`；**拒绝**任何包含 `..`、`\`、`\0`、前导 `/`、控制字符或空段（`//`）的路径 → `400 INVALID_PARAMETER`（`field: "path"`, `reason: "invalidPath"`）。
+3. 路径在生成的虚拟工程中不存在或指向目录 → `404 FILE_NOT_FOUND`。
+4. **拒绝二进制文件**：按扩展名黑名单（`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.ico`, `.pdf`, `.ttf`, `.otf`, `.woff`, `.woff2`, `.jar`, `.class`, `.zip`, `.gz`, `.tar`, `.exe`, `.dll`, `.so`, `.dylib`, `.wasm`, `.xdb`, `.p12`, `.jks` 等）及前 8 KiB 是否含 `0x00` 字节综合判定；命中返回 `400 BINARY_FILE_NOT_PREVIEWABLE`。
+5. **单文件大小上限 256 KiB（`262,144` 字节）**：
+   - 文本文件 `sizeBytes <= 262144`：返回完整 UTF-8 字符串，`truncated: false`；
+   - 文本文件 `sizeBytes > 262144`：在不超过 `262,144` 字节的完整 UTF-8 字符边界处截断返回，`truncated: true`，`sizeBytes` 仍返回真实字节总大小。
+
+### 响应（`200 OK`）
+
+```json
+{
+  "requestId": "01J8X9Z2K4M6N8P0Q2R4S6T8V1",
+  "path": "pom.xml",
+  "language": "xml",
+  "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n...",
+  "truncated": false,
+  "sizeBytes": 4820
+}
+```
+
+---
+
+## 6. `GET /starter.zip` & `POST /starter.zip`
+
+流式生成并下载确定性工程 ZIP 压缩包。受并发信号量保护。
+
+### 请求方式
+
+| 方法 | `Content-Type` | 参数位置 |
+| --- | --- | --- |
+| `GET /starter.zip` | 无 | URL Query 参数（见 3.2 映射表） |
+| `POST /starter.zip` | `application/json` | JSON 请求体（`GenerateRequest`） |
+| `POST /starter.zip` | `application/x-www-form-urlencoded` | 表单字段（同 Query 映射表） |
+
+> `POST /starter.zip` 收到其它 `Content-Type`（如 `text/plain`、`multipart/form-data`）返回 `415 UNSUPPORTED_MEDIA_TYPE`。
+
+### 响应（`200 OK`）
+
+- `Content-Type: application/zip`
+- `Content-Disposition: attachment; filename="<baseDir>.zip"; filename*=UTF-8''<baseDir>.zip`
+- `X-Request-Id: <ULID>`
+- `Cache-Control: no-store`
+- `X-Content-Type-Options: nosniff`
+
+### 确定性与打包纪律
+
+1. 所有条目统一位于 `<baseDir>/` 根目录下，使用 `/` 分隔符且严禁出现 `..` 或绝对路径。
+2. 条目按 POSIX 路径升序写入 `ZipOutputStream`，使用固定时间戳 `2026-01-01T00:00:00Z`（epoch ms `1767225600000`），保证相同输入产出完全一致的字节流与 SHA-256。
+3. 保留 POSIX 可执行权限位（`0755`）：`mvnw`、`*.sh`、`scripts/*.mjs` 等脚本解压后可直接执行。
+4. 强制过滤上游脏目录/文件：`.git/`、`target/`、`node_modules/`、`dist/`、`.idea/`、`.DS_Store`、`config/application-local.yml`。
+5. 流式写出，不依赖持久临时目录；若写流前发生错误则返回标准 JSON 错误体（见第 8 节）。
+
+---
+
+## 7. `GET /healthz`
+
+轻量健康检查与运行期源状态探针（公开访问，不占用生成并发信号量）。
+
+### 响应（`200 OK`；仅当 `status == "DOWN"` 时返回 `503 Service Unavailable`）
+
+```json
+{
+  "status": "UP",
+  "catalogVersion": "1.0.0",
+  "mugsunCoreVersion": "1.0.0",
+  "sourceMode": "local",
+  "sources": {
+    "boot": {
+      "ready": true,
+      "version": "1.0.0",
+      "mode": "local"
+    },
+    "pc": {
+      "ready": true,
+      "version": "1.0.0",
+      "mode": "local"
+    },
+    "app": {
+      "ready": true,
+      "version": "1.0.0",
+      "mode": "local"
+    }
+  }
+}
+```
+
+- `status` 取值：
+  - `"UP"`：`catalog.json` 加载成功且 `boot` / `pc` / `app` 全部就绪；
+  - `"DEGRADED"`（HTTP `200`）：`catalog.json` 加载成功（`starter-service` 可正常生成），但至少一个上游源码快照未就绪；
+  - `"DOWN"`（HTTP `503`）：目录加载失败或核心服务不可用。
+- `sourceMode` 取值：`"local"` | `"release"` | `"hybrid"`。
+
+---
+
+## 8. 统一错误响应与限流保护
+
+### 8.1 错误响应体
+
+所有 `4xx` / `5xx` 错误（含 Tomcat 容器层 400/404 与未捕获异常）均返回 `application/json;charset=UTF-8` 并附带 `X-Request-Id`：
+
+```json
+{
+  "code": "INVALID_PARAMETER",
+  "message": "部分参数格式不正确，请修正后重试",
+  "requestId": "01J8X9Z2K4M6N8P0Q2R4S6T8V2",
+  "timestamp": "2026-12-27T01:40:00Z",
+  "details": [
+    {
+      "field": "packageName",
+      "reason": "keyword",
+      "message": "包名中不能包含 Java 关键字：class"
+    }
+  ]
+}
+```
+
+- `details`：无字段级明细时返回空数组 `[]`（绝不省略或返回 `null`）。
+- **防泄漏红线**：`message` 与 `details[].message` 必须来自受控中英文资源束，严禁拼接 Java 异常类名、堆栈信息、本机文件路径或上游仓库地址。
+
+### 8.2 错误码枚举（`ErrorCode`）
+
+| `code` | HTTP 状态 | 说明 |
+| --- | ---: | --- |
+| `INVALID_PARAMETER` | `400` | 参数格式、长度、Java 21 关键字、禁止前缀、路径非法或别名冲突 |
+| `UNSUPPORTED_OPTION` | `400` | 不支持的 `projectType`（含 `planned`/`comingSoon`）、`database` 或 `adapter` |
+| `UNKNOWN_MODULE` | `400` | `modules[]` 含未定义模块 ID |
+| `UNKNOWN_STARTER` | `400` | `starters[]` 含未定义 Starter ID |
+| `OPTION_NOT_APPLICABLE` | `400` | 选项不适用于当前 `projectType`（如给 `starter-service` 传 `modules` 或 `includeApp=true`） |
+| `BINARY_FILE_NOT_PREVIEWABLE` | `400` | `POST /api/v1/preview/file` 请求了二进制文件 |
+| `NOT_FOUND` | `404` | 接口路径不存在 |
+| `FILE_NOT_FOUND` | `404` | `POST /api/v1/preview/file` 指定的 `path` 不存在或为目录 |
+| `METHOD_NOT_ALLOWED` | `405` | HTTP 方法不支持 |
+| `NOT_ACCEPTABLE` | `406` | `Accept` 无法满足 |
+| `UNSUPPORTED_MEDIA_TYPE` | `415` | `Content-Type` 不支持 |
+| `RATE_LIMITED` | `429` | 并发信号量排队超时或触发频控（必带 `Retry-After` 响应头） |
+| `GENERATION_FAILED` | `500` | 生成过程内部失败（文案已脱敏） |
+| `INTERNAL_ERROR` | `500` | 未预期服务端异常（文案已脱敏） |
+| `TEMPLATE_UNAVAILABLE` | `503` | 所需上游源码快照（`boot`/`pc`/`app`）未就绪或拉取失败 |
+
+### 8.3 `details[].reason` 机器码枚举
+
+`required` | `pattern` | `maxLength` | `keyword` | `unsupported` | `comingSoon` | `unknown` | `notApplicable` | `forbiddenPrefix` | `invalidPath` | `ambiguous` | `invalid`
+
+### 8.4 429 并发与频控约定
+
+- `/api/v1/preview`、`/api/v1/preview/file` 与 `/starter.zip` 共享公平并发信号量（默认并发数 `4`，最大等待 `2s`，可配置）及可选单 IP 速率保护。
+- 触发保护时返回 `429 Too Many Requests`，必带：
+  - `Retry-After: <正整数秒>`（默认 `5`）
+  - `X-Request-Id: <ULID>`
+  - JSON 体 `code: "RATE_LIMITED"`。
+- 前端与 CLI 读取 `Retry-After` 展示冷却倒计时或按退避重试。
+
+---
+
+## 9. CLI（`create-mugsun`）命令与参数映射表
+
+CLI 为无模板副本的薄 TypeScript 客户端：启动时请求 `GET <server>/api/v1/metadata` 动态加载可用选项；交互模式下按 `projectType` 动态引导提问，确认后调用 `POST <server>/starter.zip`（`Content-Type: application/json`）下载并带 Zip-Slip 防护解压到目标目录。
+
+### 基本用法
+
+```bash
+# 交互式向导（默认）
+npx create-mugsun [target-dir]
+
+# 非交互脚本模式
+npx create-mugsun acme-erp \
+  --type fullstack \
+  --group-id com.acme \
+  --artifact-id acme-erp \
+  --database postgresql \
+  --modules gis,ai \
+  --yes
+```
+
+### 完整参数映射表
+
+| CLI 参数 | 简写 | 类型 | 映射到 `GenerateRequest` / 行为 | 说明 |
+| --- | --- | --- | --- | --- |
+| `[target-dir]` | 位置参数 | `string` | 本地解压目录；未传 `--artifact-id` / `--base-dir` 时自动推导出 `artifactId` 与 `baseDir` | 默认取最终 `baseDir` |
+| `--type <id>` | `-t` | `string` | `projectType` | `fullstack \| backend \| starter-service \| mobile-app` |
+| `--group-id <g>` | `-g` | `string` | `groupId` | Maven `groupId` |
+| `--artifact-id <a>` | `-a` | `string` | `artifactId` | Maven `artifactId` |
+| `--name <n>` | `-n` | `string` | `name` | 项目展示名 |
+| `--description <d>` | — | `string` | `description` | 项目简介 |
+| `--package-name <p>` | `-p` | `string` | `packageName` | Java 基础包名（`starter-service` 生效） |
+| `--biz-package <p>` | — | `string` | `bizPackage` | 业务扩展包名（`fullstack`/`backend` 可选） |
+| `--version-str <v>` | — | `string` | `version` | 初始版本号（避免与 CLI 自身的 `--version` / `-V` 冲突） |
+| `--base-dir <dir>` | — | `string` | `baseDir` | ZIP 顶层目录名 |
+| `--database <db>` | `-d` | `string` | `database` | 7 大数据库方言 ID |
+| `--modules <list>` | `-m` | `string` | `modules[]` | 逗号分隔（如 `gis,ai`），支持多次传入 |
+| `--starters <list>` | `-s` | `string` | `starters[]` | 逗号分隔（如 `web,i18n,mybatis`），支持多次传入 |
+| `--include-app` | — | `boolean` | `includeApp` | 仅 `fullstack` / `backend` 可用，附带 `mugsun-app` |
+| `--app-name <n>` | — | `string` | `appOptions.appName` | 移动端应用展示名 |
+| `--app-slug <slug>` | — | `string` | `appOptions.appSlug` | 移动端工程 slug |
+| `--app-adapter <a>` | — | `string` | `appOptions.adapter` | `mugsun-boot \| rest \| mock` |
+| `--app-api-url <u>` | — | `string` | `appOptions.apiBaseUrl` | 移动端生产接口地址 |
+| `--wx-appid <id>` | — | `string` | `appOptions.wxAppId` | 微信小程序 AppID |
+| `--harmony-bundle <b>` | — | `string` | `appOptions.harmonyBundleName` | 鸿蒙 `bundleName`（禁 `com.example.*`） |
+| `--dcloud-appid <id>` | — | `string` | `appOptions.dcloudAppId` | DCloud AppID |
+| `--company <name>` | — | `string` | `appOptions.companyName` | 合规运营主体名称 |
+| `--icp <no>` | — | `string` | `appOptions.icpNumber` | ICP 备案号 |
+| `--email <mail>` | — | `string` | `appOptions.contactEmail` | 合规联系邮箱 |
+| `--clean-demo` | — | `boolean` | `appOptions.cleanDemo` | 清理移动端示例白名单域名 |
+| `--no-docker-compose` | — | `boolean` | `deliveryOptions.dockerCompose = false` | 禁用 Docker Compose 文件生成 |
+| `--no-dockerfile` | — | `boolean` | `deliveryOptions.dockerfile = false` | 禁用 Dockerfile 生成 |
+| `--no-github-ci` | — | `boolean` | `deliveryOptions.githubCi = false` | 禁用 GitHub Actions CI 生成 |
+| `--server <url>` | — | `string` | CLI 运行参数（不发服务端） | 生成服务地址，默认 `MUGSUN_START_URL` 或 `https://start.mugsun.com` |
+| `--lang <zh\|en>` | — | `string` | `Accept-Language` 请求头 | CLI 界面与服务端响应语言，默认按系统 `LANG` 推断 |
+| `--dry-run` | — | `boolean` | 仅调用 `POST /api/v1/preview` 打印树、摘要与警告，不下载解压 | 预览模式 |
+| `--yes` | `-y` | `boolean` | 跳过交互提问，未传项使用元数据默认值 | 非交互模式 |
+| `--force` | `-f` | `boolean` | 允许解压到非空目标目录 | 默认目标目录非空时报错退出 |
+| `--help` | `-h` | `boolean` | 打印帮助信息 | — |
+| `--version` | `-V` | `boolean` | 打印 CLI 版本号 | — |
+
+### CLI 安全与退出码约定
+
+- **Zip-Slip 防护**：解压每个 ZIP 条目时必须将目标路径 `path.resolve(outDir, entryPath)` 后校验其严格位于 `outDir + path.sep` 之内，拒绝绝对路径、符号链接与 `..` 逃逸。
+- **权限恢复**：从 ZIP external attributes 恢复 POSIX `0755` 可执行位（使 `./mvnw` 开箱可执行）。
+- **退出码**：`0` 成功；`1` 运行时/网络/服务端错误；`2` 参数校验失败或目标目录冲突；`130` 用户 Ctrl+C 中断。

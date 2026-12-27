@@ -1,0 +1,96 @@
+# mugsun-start
+
+[English](./README_EN.md) | [文档](https://docs.mugsun.com/start/) | [接口契约](./docs/api-contract.md)
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
+[![JDK 21](https://img.shields.io/badge/JDK-21%2B-ED8B00.svg)](#本地运行)
+[![Spring Boot 4.1.3](https://img.shields.io/badge/Spring%20Boot-4.1.3-6DB33F.svg)](#架构与目录)
+
+Mugsun 开源生态的官方项目脚手架生成器（`start.mugsun.com`）。选择工程形态、可选模块、数据库方言或 `mugsun-core` Starter，实时预览目录树与关键源码，一键下载确定性 ZIP 或通过 CLI 初始化可编译运行的工程。
+
+## 支持的工程形态
+
+| 形态 ID | 名称 | 说明 |
+| --- | --- | --- |
+| `fullstack` | 全栈平台（默认） | 基于 `mugsun-boot 1.0.0` + `mugsun-pc 1.0.0` 裁剪并配置，支持可选附带 `mugsun-app` 移动端与业务扩展包 |
+| `backend` | 单体后端 | 基于 `mugsun-boot 1.0.0` 的模块化企业级后端，按需裁剪 GIS / 埋点 / AI，支持可选附带 `mugsun-app` |
+| `starter-service` | 独立业务服务 | 基于 Maven Central `com.mugsun:mugsun-bom:1.0.0` 从零构建独立 Spring Boot 4 业务服务，按需勾选 16 个 Starter |
+| `mobile-app` | 跨端移动应用 | 基于 `mugsun-app 1.0.0`（uni-app x 蒸汽模式）预初始化的五端工程，对齐 `init-app.mjs` 全量参数 |
+
+> `cloud`（`mugsun-cloud` 微服务套件）已在 `catalog/catalog.json` 中预留为 `planned` 扩展位。
+
+## 核心特性
+
+- **零 Spring Initializr，自举 Spring Boot 4 + Jackson 3**：生成服务基于 JDK 21、Spring Boot `4.1.3`、Jackson 3（`tools.jackson.*`）与 Maven Central `com.mugsun:mugsun-bom:1.0.0` 构建，无状态、零数据库依赖。
+- **单一真源（Single Source of Truth）**：所有平台版本、工程形态、可选模块裁剪规则、7 大数据库方言与 16 个 Starter 统一声明在 [`catalog/catalog.json`](./catalog/catalog.json)，由服务端、Web 向导与 CLI 共享。
+- **7 大数据库方言**：支持 PostgreSQL 16、MySQL 8.4、达梦 DM8、openGauss 6、人大金仓 KingbaseES 9、Oracle 23 与 SQL Server 2022，自动装配对应驱动坐标、Flyway 路径与初始化提示。
+- **目录与源码实时预览**：通过 `POST /api/v1/preview` 与 `POST /api/v1/preview/file` 在下载前即可浏览工程树、关键文件源码与冲突/降级提示。
+- **Web + REST + CLI 三端一致**：同时支持浏览器向导、`curl /starter.zip` 与 `npx create-mugsun` 交互/命令行初始化。
+
+## 架构与目录
+
+| 路径 | 内容 |
+| --- | --- |
+| [`catalog/catalog.json`](./catalog/catalog.json) | 声明式元数据单一真源（v1.0.0） |
+| [`docs/api-contract.md`](./docs/api-contract.md) | HTTP API、请求校验、错误规范与 CLI 参数映射契约 |
+| `server/` | Java 21 + Spring Boot 4.1.3 无状态生成服务（默认 `:8090`） |
+| `web/` | Vue 3 + TypeScript + Element Plus 向导页面（开发默认 `:3093`） |
+| `cli/` | TypeScript 薄客户端 `create-mugsun`（动态消费 `/api/v1/metadata` 并解压 `/starter.zip`） |
+
+## API 速览
+
+| 接口 | 说明 |
+| --- | --- |
+| `GET /api/v1/metadata` | 返回 `catalog.json` 全量元数据与 `sourcesReady` 状态，支持 `ETag` / `304` |
+| `POST /api/v1/preview` | 返回工程目录树、统计摘要、警告清单、下一步命令与 CLI / `curl` 命令 |
+| `POST /api/v1/preview/file` | 预览单个文本源码文件内容（上限 256 KiB，拒绝二进制与路径穿越） |
+| `GET /starter.zip`、`POST /starter.zip` | 流式生成并返回确定性 ZIP（支持 Query、JSON 与表单提交） |
+| `GET /healthz` | 返回服务健康状态、目录版本与上游快照就绪情况 |
+
+完整请求/响应格式、错误码与校验规则见 [`docs/api-contract.md`](./docs/api-contract.md)。
+
+## 本地运行
+
+### 1. 启动生成服务（JDK 21）
+
+```bash
+cd server
+./mvnw spring-boot:run
+```
+
+默认监听 `8090` 端口（可通过 `MUGSUN_START_PORT` 修改）。下载一个独立业务服务示例：
+
+```bash
+curl -fSL -o demo-service.zip \
+  'http://localhost:8090/starter.zip?type=starter-service&artifactId=demo-service&starters=web,i18n,trace,doc'
+```
+
+### 2. 启动 Web 向导（Node.js 22+ & pnpm 11+）
+
+```bash
+cd web
+pnpm install
+pnpm dev
+```
+
+浏览器打开 <http://localhost:3093>。在 `web/.env.local` 中设置 `VITE_API_BASE=http://localhost:8090` 即可连接本机生成服务。
+
+### 3. 使用 CLI（`create-mugsun`）
+
+```bash
+npx create-mugsun my-app --type starter-service --server http://localhost:8090
+```
+
+## 相关仓库
+
+| 仓库 | 版本 | 说明 |
+| --- | --- | --- |
+| [mugsun-core](https://github.com/mugsun/mugsun-core) | `v1.0.0` | Maven Central 公共基座（BOM + 核心工具 + 16 个 Spring Boot 4 Starter） |
+| [mugsun-boot](https://github.com/mugsun/mugsun-boot) | `v1.0.0` | Spring Boot 4 模块化单体后端（6 套单基线方言 + 可插拔 GIS / 埋点 / AI） |
+| [mugsun-pc](https://github.com/mugsun/mugsun-pc) | `v1.0.0` | Vue 3.5 + Vite 7 + Element Plus 管理后台 |
+| [mugsun-app](https://github.com/mugsun/mugsun-app) | `v1.0.0` | uni-app x 蒸汽模式跨端移动应用框架 |
+| [mugsun-docs](https://github.com/mugsun/mugsun-docs) | `v1.0.0` | 中英文文档站 [docs.mugsun.com](https://docs.mugsun.com/) |
+
+## 许可
+
+本项目采用 [MIT](./LICENSE) 协议开源。

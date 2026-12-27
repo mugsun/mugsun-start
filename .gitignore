@@ -1,0 +1,34 @@
+# Build & dependencies
+target/
+node_modules/
+dist/
+build/
+out/
+.vite/
+*.tsbuildinfo
+
+# Local environment & overrides
+.env
+.env.local
+.env.*.local
+
+# Test & coverage outputs
+coverage/
+test-results/
+playwright-report/
+blob-report/
+.stryker-tmp/
+
+# Generated archives & scratch
+*.zip
+*.tgz
+*.tar.gz
+.tmp/
+
+# IDE & OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+*.log

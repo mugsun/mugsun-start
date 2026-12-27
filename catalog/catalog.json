@@ -1,0 +1,1369 @@
+{
+  "schemaVersion": "1.0.0",
+  "catalogVersion": "1.0.0",
+  "platform": {
+    "mugsunCoreVersion": "1.0.0",
+    "springBootVersion": "4.1.3",
+    "javaVersion": "21",
+    "bootVersion": "1.0.0",
+    "pcVersion": "1.0.0",
+    "appVersion": "1.0.0",
+    "jacksonVersion": "3.1.8",
+    "nodeVersion": ">=22.13",
+    "pnpmVersion": "11.28.2",
+    "packaging": "jar",
+    "language": "java",
+    "configFormat": "yaml"
+  },
+  "projectTypes": [
+    {
+      "id": "fullstack",
+      "status": "active",
+      "comingSoon": false,
+      "default": true,
+      "name": {
+        "zh": "全栈平台（后端 + 管理台）",
+        "en": "Full-Stack Platform (Boot + PC)"
+      },
+      "description": {
+        "zh": "基于 mugsun-boot 1.0.0 与 mugsun-pc 1.0.0 裁剪并参数化的完整企业级前后端工程，可选附带 mugsun-app 移动端与业务扩展包。",
+        "en": "Complete enterprise backend and admin console tailored from mugsun-boot 1.0.0 and mugsun-pc 1.0.0, with optional mugsun-app mobile client and custom business package."
+      },
+      "supportsModules": true,
+      "supportsStarters": false,
+      "supportsDatabase": true,
+      "supportsAppAddon": true,
+      "supportsAppOptions": true,
+      "supportsBizPackage": true,
+      "supportsDeliveryOptions": true,
+      "sourcesRequired": ["boot", "pc"],
+      "optionalSources": ["app"],
+      "requirements": ["JDK 21+", "Maven 3.9+", "Node.js 22.13+", "pnpm 11+", "Docker (Compose v2)"]
+    },
+    {
+      "id": "backend",
+      "status": "active",
+      "comingSoon": false,
+      "default": false,
+      "name": {
+        "zh": "单体后端（mugsun-boot）",
+        "en": "Backend Platform (mugsun-boot)"
+      },
+      "description": {
+        "zh": "基于 mugsun-boot 1.0.0 的模块化企业级后端工程，支持按需裁剪 GIS / 埋点 / AI 与 7 大数据库方言，可选附带 mugsun-app 移动端。",
+        "en": "Modular enterprise backend tailored from mugsun-boot 1.0.0 with optional GIS / Track / AI modules, 7 database dialects, and optional mugsun-app mobile client."
+      },
+      "supportsModules": true,
+      "supportsStarters": false,
+      "supportsDatabase": true,
+      "supportsAppAddon": true,
+      "supportsAppOptions": true,
+      "supportsBizPackage": true,
+      "supportsDeliveryOptions": true,
+      "sourcesRequired": ["boot"],
+      "optionalSources": ["app"],
+      "requirements": ["JDK 21+", "Maven 3.9+", "Docker (Compose v2)"]
+    },
+    {
+      "id": "starter-service",
+      "status": "active",
+      "comingSoon": false,
+      "default": false,
+      "name": {
+        "zh": "独立业务服务（mugsun-core Starters）",
+        "en": "Standalone Service (mugsun-core Starters)"
+      },
+      "description": {
+        "zh": "基于 Maven Central 发布的 com.mugsun:mugsun-bom:1.0.0 从零构建轻量 Spring Boot 4 独立服务，自由命名包路径并按需勾选 Starter。",
+        "en": "Greenfield lightweight Spring Boot 4 service built on Maven Central com.mugsun:mugsun-bom:1.0.0 with custom base package and cherry-picked starters."
+      },
+      "supportsModules": false,
+      "supportsStarters": true,
+      "supportsDatabase": true,
+      "supportsAppAddon": false,
+      "supportsAppOptions": false,
+      "supportsBizPackage": false,
+      "supportsDeliveryOptions": true,
+      "sourcesRequired": [],
+      "optionalSources": [],
+      "requirements": ["JDK 21+", "Maven 3.9+"]
+    },
+    {
+      "id": "mobile-app",
+      "status": "active",
+      "comingSoon": false,
+      "default": false,
+      "name": {
+        "zh": "跨端移动应用（mugsun-app）",
+        "en": "Cross-Platform Mobile App (mugsun-app)"
+      },
+      "description": {
+        "zh": "基于 mugsun-app 1.0.0（uni-app x 蒸汽模式）预初始化的五端应用工程，自动写入应用名、工程标识、适配器、接口地址与上架配置。",
+        "en": "Pre-initialized uni-app x Vapor cross-platform app from mugsun-app 1.0.0 with configured app identity, adapter, API URL, and store compliance settings."
+      },
+      "supportsModules": false,
+      "supportsStarters": false,
+      "supportsDatabase": false,
+      "supportsAppAddon": false,
+      "supportsAppOptions": true,
+      "supportsBizPackage": false,
+      "supportsDeliveryOptions": false,
+      "sourcesRequired": ["app"],
+      "optionalSources": [],
+      "requirements": ["Node.js 22.15+", "HBuilderX 4.x (uni-app x)"]
+    },
+    {
+      "id": "cloud",
+      "status": "planned",
+      "comingSoon": true,
+      "default": false,
+      "name": {
+        "zh": "微服务套件（mugsun-cloud）",
+        "en": "Microservices Suite (mugsun-cloud)"
+      },
+      "description": {
+        "zh": "规划中的扩展位：未来将支持基于 mugsun-cloud 的微服务业务插件与网关/Nacos 编排脚手架。",
+        "en": "Reserved planned slot for future mugsun-cloud business microservice plugin and gateway/Nacos scaffolding."
+      },
+      "supportsModules": false,
+      "supportsStarters": false,
+      "supportsDatabase": false,
+      "supportsAppAddon": false,
+      "supportsAppOptions": false,
+      "supportsBizPackage": false,
+      "supportsDeliveryOptions": false,
+      "sourcesRequired": [],
+      "optionalSources": [],
+      "requirements": []
+    }
+  ],
+  "futureExtensions": {
+    "cloud": {
+      "status": "planned",
+      "targetRepo": "mugsun/mugsun-cloud",
+      "plannedCapabilities": [
+        "cloud-biz-service-plugin",
+        "nacos-gateway-route-snippet",
+        "split-db-outbox-starter"
+      ],
+      "notes": {
+        "zh": "待 mugsun-cloud-common/rpc/api 发布或开放微服务插件模板后，通过扩展 projectTypes[id=cloud] 接入，不破坏 v1 契约。",
+        "en": "Will be enabled by activating projectTypes[id=cloud] once mugsun-cloud plugin artifacts are published, without breaking v1 contract."
+      }
+    }
+  },
+  "alwaysOnModules": [
+    {
+      "id": "core-rbac",
+      "icon": "system",
+      "name": {
+        "zh": "账号、RBAC 权限与多租户",
+        "en": "Accounts, RBAC & Multi-Tenancy"
+      },
+      "description": {
+        "zh": "用户、角色、部门、岗位、动态菜单、行级数据权限与 Fail-Closed 多租户隔离。",
+        "en": "Users, roles, departments, posts, dynamic menus, row-level data scope, and fail-closed multi-tenant isolation."
+      }
+    },
+    {
+      "id": "core-security",
+      "icon": "security",
+      "name": {
+        "zh": "国密安全、MFA 与防篡改审计链",
+        "en": "SM2/SM3/SM4 Crypto, MFA & Audit Chain"
+      },
+      "description": {
+        "zh": "Sa-Token 鉴权、Argon2id 密码编码、TOTP 双因子、行为验证码、SM2/SM3/SM4 国密与操作日志哈希链。",
+        "en": "Sa-Token auth, Argon2id hashing, TOTP MFA, behavioral captcha, SM2/SM3/SM4 crypto, and tamper-evident audit hash chain."
+      }
+    },
+    {
+      "id": "core-workflow",
+      "icon": "flow",
+      "name": {
+        "zh": "审批工作流（Warm-Flow）",
+        "en": "Approval Workflow (Warm-Flow)"
+      },
+      "description": {
+        "zh": "可视化流程设计、条件分支、并行网关、会签与回退。",
+        "en": "Visual process designer, conditional routing, parallel gateways, countersigning, and rollback."
+      }
+    },
+    {
+      "id": "core-lowcode",
+      "icon": "lowcode",
+      "name": {
+        "zh": "代码生成、数据建模与在线表单",
+        "en": "Codegen, Data Modeling & Online Forms"
+      },
+      "description": {
+        "zh": "基于物理表一键生成前后端代码与菜单 SQL，内置拖拽表单与在线 CRUD。",
+        "en": "Generate backend/frontend code and menu SQL from real tables, plus drag-and-drop forms and online CRUD."
+      }
+    },
+    {
+      "id": "core-open",
+      "icon": "open",
+      "name": {
+        "zh": "开放平台与社交登录",
+        "en": "Open Platform & Social Login"
+      },
+      "description": {
+        "zh": "OAuth2（含 PKCE）、API Key 签名鉴权、作用域控制与 JustAuth 第三方登录。",
+        "en": "OAuth2 (with PKCE), API Key signing, scope enforcement, and JustAuth social login."
+      }
+    },
+    {
+      "id": "core-ops",
+      "icon": "ops",
+      "name": {
+        "zh": "文件存储、消息通知与调度基座",
+        "en": "Storage, Messaging & Scheduling"
+      },
+      "description": {
+        "zh": "x-file-storage（本地/MinIO/OSS）、站内信/短信/邮件多渠道通知与 PowerJob 调度对接。",
+        "en": "x-file-storage (local/MinIO/OSS), multi-channel notifications, and PowerJob worker integration."
+      }
+    }
+  ],
+  "modules": [
+    {
+      "id": "gis",
+      "group": "geo",
+      "icon": "map",
+      "default": false,
+      "name": {
+        "zh": "GIS 空间引擎",
+        "en": "GIS Spatial Engine"
+      },
+      "description": {
+        "zh": "二三维图层管理、空间查询分析（JTS / GeographicLib / PostGIS）与 MVT 矢量瓦片。",
+        "en": "2D/3D layer management, spatial queries (JTS / GeographicLib / PostGIS), and MVT vector tiles."
+      },
+      "bootModuleDir": "mugsun-boot-gis",
+      "bootArtifactId": "mugsun-boot-gis",
+      "bootConfigImport": "optional:classpath:mugsun-module-gis.yml",
+      "bootEnvToggle": "MUGSUN_GIS_ENABLED",
+      "serverSurefireExecutionsRemove": [],
+      "serverTestGlobs": [
+        "src/test/java/com/mugsun/boot/gis/**",
+        "src/test/java/com/mugsun/boot/GisApiTest.java",
+        "src/test/java/com/mugsun/boot/SpringComponentConstructorAllModulesGuardTest.java",
+        "src/test/java/com/mugsun/boot/demo/DemoRuntimeMappingTest.java"
+      ],
+      "pcModuleDir": "modules/gis",
+      "pcEnvFlag": "VITE_ENABLE_GIS",
+      "pcNpmRemove": ["cesium", "ol", "gcoord"],
+      "docsUrl": "https://docs.mugsun.com/boot/"
+    },
+    {
+      "id": "track",
+      "group": "analytics",
+      "icon": "track",
+      "default": false,
+      "name": {
+        "zh": "埋点分析与会话回放",
+        "en": "Analytics & Session Replay"
+      },
+      "description": {
+        "zh": "接收 @mugsun/track-web 采集事件，提供独立埋点库看板、错误问题单、Web Vitals 与会话回放。",
+        "en": "Ingests @mugsun/track-web telemetry with dedicated analytics dashboards, error tracking, Web Vitals, and session replay."
+      },
+      "bootModuleDir": "mugsun-boot-track",
+      "bootArtifactId": "mugsun-boot-track",
+      "bootConfigImport": "optional:classpath:mugsun-module-track.yml",
+      "bootEnvToggle": "MUGSUN_TRACK_ENABLED",
+      "serverSurefireExecutionsRemove": ["demo-accounts-it"],
+      "serverTestGlobs": [
+        "src/test/java/com/mugsun/boot/track/**",
+        "src/test/resources/track/**",
+        "src/test/java/com/mugsun/boot/config/TomcatSwallowSizeTest.java",
+        "src/test/java/com/mugsun/boot/DemoAccountsApiTest.java",
+        "src/test/java/com/mugsun/boot/demo/DemoReadOnlyEndpointsTest.java",
+        "src/test/java/com/mugsun/boot/demo/DemoRuntimeMappingTest.java",
+        "src/test/java/com/mugsun/boot/SpringComponentConstructorAllModulesGuardTest.java"
+      ],
+      "pcModuleDir": "modules/track",
+      "pcEnvFlag": "VITE_ENABLE_TRACK",
+      "pcNpmRemove": ["@mugsun/track-web", "rrweb-player", "source-map-js"],
+      "docsUrl": "https://docs.mugsun.com/track/"
+    },
+    {
+      "id": "ai",
+      "group": "ai",
+      "icon": "ai",
+      "default": false,
+      "name": {
+        "zh": "AI 模型网关与知识库",
+        "en": "AI Gateway & Knowledge Base"
+      },
+      "description": {
+        "zh": "多模型接入、pgvector 知识库检索、AI 应用编排、问数查询与受控 Spring AI 2.0 能力。",
+        "en": "Multi-model gateway, pgvector RAG knowledge base, AI workflow orchestration, SQL Q&A, and governed Spring AI 2.0 integration."
+      },
+      "bootModuleDir": "mugsun-boot-ai",
+      "bootArtifactId": "mugsun-boot-ai",
+      "bootConfigImport": "optional:classpath:mugsun-module-ai.yml",
+      "bootEnvToggle": "MUGSUN_AI_ENABLED",
+      "serverSurefireExecutionsRemove": ["ai-disabled-it", "demo-accounts-it"],
+      "serverTestGlobs": [
+        "src/test/java/com/mugsun/boot/ai/**",
+        "src/test/java/com/mugsun/boot/ModuleGateApiTest.java",
+        "src/test/java/com/mugsun/boot/ModuleRouteGuardTest.java",
+        "src/test/java/com/mugsun/boot/DemoAccountsApiTest.java",
+        "src/test/java/com/mugsun/boot/demo/DemoRuntimeMappingTest.java",
+        "src/test/java/com/mugsun/boot/SpringComponentConstructorAllModulesGuardTest.java"
+      ],
+      "pcModuleDir": "modules/ai",
+      "pcEnvFlag": "VITE_ENABLE_AI",
+      "pcNpmRemove": ["vue-element-plus-x", "@vue-flow/core"],
+      "docsUrl": "https://docs.mugsun.com/boot/"
+    }
+  ],
+  "databases": [
+    {
+      "id": "postgresql",
+      "default": true,
+      "dialectFamily": "pg",
+      "name": {
+        "zh": "PostgreSQL 16（推荐）",
+        "en": "PostgreSQL 16 (Recommended)"
+      },
+      "mavenProfile": null,
+      "driverDependencies": [
+        {
+          "groupId": "org.postgresql",
+          "artifactId": "postgresql",
+          "version": null,
+          "scope": "runtime",
+          "purpose": "jdbc"
+        },
+        {
+          "groupId": "org.flywaydb",
+          "artifactId": "flyway-database-postgresql",
+          "version": null,
+          "scope": "runtime",
+          "purpose": "flyway"
+        }
+      ],
+      "flywayLocations": "classpath:db/migration",
+      "flywayEnabled": true,
+      "initScriptRequired": false,
+      "initCommandHint": null,
+      "defaultPort": 5432,
+      "defaultJdbcUrl": "jdbc:postgresql://{host}:{port}/{dbName}",
+      "dockerImage": "ghcr.io/mugsun/postgis-pgvector:16-3.4",
+      "trackSupported": true,
+      "trackFlywayLocations": "classpath:db/track/migration",
+      "warnings": null
+    },
+    {
+      "id": "mysql",
+      "default": false,
+      "dialectFamily": "mysql",
+      "name": {
+        "zh": "MySQL 8.4（8.0+）",
+        "en": "MySQL 8.4 (8.0+)"
+      },
+      "mavenProfile": "mysql",
+      "driverDependencies": [
+        {
+          "groupId": "com.mysql",
+          "artifactId": "mysql-connector-j",
+          "version": null,
+          "scope": "runtime",
+          "purpose": "jdbc"
+        },
+        {
+          "groupId": "org.flywaydb",
+          "artifactId": "flyway-mysql",
+          "version": null,
+          "scope": "runtime",
+          "purpose": "flyway"
+        }
+      ],
+      "flywayLocations": "classpath:db/migration-mysql",
+      "flywayEnabled": true,
+      "initScriptRequired": false,
+      "initCommandHint": null,
+      "defaultPort": 3306,
+      "defaultJdbcUrl": "jdbc:mysql://{host}:{port}/{dbName}?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false",
+      "dockerImage": "mysql:8.4",
+      "trackSupported": true,
+      "trackFlywayLocations": "classpath:db/track/migration-mysql",
+      "warnings": {
+        "zh": "MySQL 8 方言不含 PostGIS/pgvector 扩展：GIS 空间查询自动回落 Java 侧计算（无 MVT 瓦片），AI 知识库检索回落关键词或外置向量库；大规模埋点仍建议独立指向 PostgreSQL。",
+        "en": "MySQL 8 lacks PostGIS/pgvector: GIS spatial queries fall back to Java (no MVT tiles) and AI RAG falls back to keyword or external vector store; high-volume analytics is still recommended on a dedicated PostgreSQL instance."
+      }
+    },
+    {
+      "id": "dameng",
+      "default": false,
+      "dialectFamily": "oracle",
+      "name": {
+        "zh": "达梦 DM8",
+        "en": "Dameng DM8"
+      },
+      "mavenProfile": "dameng",
+      "driverDependencies": [
+        {
+          "groupId": "com.dameng",
+          "artifactId": "DmJdbcDriver18",
+          "version": "8.1.3.62",
+          "scope": "runtime",
+          "purpose": "jdbc"
+        },
+        {
+          "groupId": "com.github.mengweijin",
+          "artifactId": "db-migration-dameng-flyway",
+          "version": "4.1.2",
+          "scope": "compile",
+          "purpose": "flyway"
+        }
+      ],
+      "flywayLocations": "classpath:db/migration-dm",
+      "flywayEnabled": true,
+      "initScriptRequired": false,
+      "initCommandHint": null,
+      "defaultPort": 5236,
+      "defaultJdbcUrl": "jdbc:dm://{host}:{port}?schema={dbSchema}",
+      "dockerImage": null,
+      "trackSupported": false,
+      "trackFlywayLocations": null,
+      "warnings": {
+        "zh": "达梦 DM8 建库须配置 CASE_SENSITIVE=N 与 CHARSET=1，JDBC URL 禁止附加 compatibleMode=oracle；驱动与 Flyway 适配器均已发布至 Maven Central。GIS/AI 向量检索自动回落应用层；埋点库须关闭或独立指向 PostgreSQL/MySQL。",
+        "en": "Dameng DM8 requires CASE_SENSITIVE=N and CHARSET=1; do NOT append compatibleMode=oracle to the JDBC URL. Both JDBC driver and Flyway adapter resolve from Maven Central. GIS/AI vector search falls back in-app; Track DB must be disabled or pointed to a separate PostgreSQL/MySQL instance."
+      }
+    },
+    {
+      "id": "opengauss",
+      "default": false,
+      "dialectFamily": "pg",
+      "name": {
+        "zh": "openGauss 6（5.1 / 6.0）",
+        "en": "openGauss 6 (5.1 / 6.0)"
+      },
+      "mavenProfile": null,
+      "driverDependencies": [
+        {
+          "groupId": "org.postgresql",
+          "artifactId": "postgresql",
+          "version": null,
+          "scope": "runtime",
+          "purpose": "jdbc"
+        }
+      ],
+      "flywayLocations": "classpath:db/migration-og",
+      "flywayEnabled": false,
+      "initScriptRequired": true,
+      "initCommandHint": {
+        "zh": "CREATE DATABASE mugsun DBCOMPATIBILITY 'PG'; 后执行：gsql -1 -v ON_ERROR_STOP=1 -f mugsun-boot-core/src/main/resources/db/migration-og/V1__baseline.sql",
+        "en": "Create database with DBCOMPATIBILITY 'PG', then run: gsql -1 -v ON_ERROR_STOP=1 -f mugsun-boot-core/src/main/resources/db/migration-og/V1__baseline.sql"
+      },
+      "defaultPort": 5432,
+      "defaultJdbcUrl": "jdbc:postgresql://{host}:{port}/{dbName}",
+      "dockerImage": null,
+      "trackSupported": false,
+      "trackFlywayLocations": null,
+      "warnings": {
+        "zh": "openGauss 不兼容社区 Flyway 的 SET ROLE 行为：已自动设置 spring.flyway.enabled=false，首次部署须用 gsql 手工灌入 db/migration-og/V1__baseline.sql（建库须指定 DBCOMPATIBILITY 'PG'）；埋点库须关闭或独立指向 PostgreSQL/MySQL。",
+        "en": "openGauss rejects community Flyway's SET ROLE statement: spring.flyway.enabled=false is preconfigured. Initialize manually via gsql with db/migration-og/V1__baseline.sql on a DBCOMPATIBILITY 'PG' database; Track DB requires a separate PostgreSQL/MySQL instance."
+      }
+    },
+    {
+      "id": "kingbase",
+      "default": false,
+      "dialectFamily": "pg",
+      "name": {
+        "zh": "人大金仓 KingbaseES 9",
+        "en": "KingbaseES 9"
+      },
+      "mavenProfile": "kingbase",
+      "driverDependencies": [
+        {
+          "groupId": "cn.com.kingbase",
+          "artifactId": "kingbase8",
+          "version": "9.0.1.jre7",
+          "scope": "runtime",
+          "purpose": "jdbc"
+        }
+      ],
+      "flywayLocations": "classpath:db/migration",
+      "flywayEnabled": false,
+      "initScriptRequired": true,
+      "initCommandHint": {
+        "zh": "确保 DB_MODE=pg 后执行：ksql -v ON_ERROR_STOP=1 -f mugsun-boot-core/src/main/resources/db/migration/V1__baseline.sql，并配置 mugsun.db.default-schema",
+        "en": "Ensure DB_MODE=pg, run: ksql -v ON_ERROR_STOP=1 -f mugsun-boot-core/src/main/resources/db/migration/V1__baseline.sql, and set mugsun.db.default-schema"
+      },
+      "defaultPort": 54321,
+      "defaultJdbcUrl": "jdbc:kingbase8://{host}:{port}/{dbName}",
+      "dockerImage": null,
+      "trackSupported": false,
+      "trackFlywayLocations": null,
+      "warnings": {
+        "zh": "金仓需运行在 PG 兼容模式（DB_MODE=pg），驱动已发布至 Maven Central。社区版因 pg_catalog 差异已默认关闭 Flyway，首次启动前须用 ksql 手工导入 db/migration/V1__baseline.sql 并配置 mugsun.db.default-schema；埋点库须关闭或独立指向 PostgreSQL/MySQL。",
+        "en": "KingbaseES must run in PG mode (DB_MODE=pg); JDBC driver resolves from Maven Central. Flyway is disabled by default for community edition—import db/migration/V1__baseline.sql via ksql and set mugsun.db.default-schema; Track DB requires a separate PostgreSQL/MySQL instance."
+      }
+    },
+    {
+      "id": "oracle",
+      "default": false,
+      "dialectFamily": "oracle",
+      "name": {
+        "zh": "Oracle 23c（19c+）",
+        "en": "Oracle 23c (19c+)"
+      },
+      "mavenProfile": "oracle",
+      "driverDependencies": [
+        {
+          "groupId": "com.oracle.database.jdbc",
+          "artifactId": "ojdbc11",
+          "version": null,
+          "scope": "runtime",
+          "purpose": "jdbc"
+        },
+        {
+          "groupId": "org.flywaydb",
+          "artifactId": "flyway-database-oracle",
+          "version": null,
+          "scope": "runtime",
+          "purpose": "flyway"
+        }
+      ],
+      "flywayLocations": "classpath:db/migration-oracle",
+      "flywayEnabled": true,
+      "initScriptRequired": false,
+      "initCommandHint": null,
+      "defaultPort": 1521,
+      "defaultJdbcUrl": "jdbc:oracle:thin:@//{host}:{port}/FREEPDB1",
+      "dockerImage": null,
+      "trackSupported": false,
+      "trackFlywayLocations": null,
+      "warnings": {
+        "zh": "支持 Oracle 19c / 21c / 23c / 23ai，使用 db/migration-oracle/V1__baseline.sql。GIS 与 AI 知识库向量检索自动回落应用层；埋点库须关闭或独立指向 PostgreSQL/MySQL。",
+        "en": "Supports Oracle 19c / 21c / 23c / 23ai via db/migration-oracle/V1__baseline.sql. GIS and AI vector search fall back in-app; Track DB must be disabled or pointed to a separate PostgreSQL/MySQL instance."
+      }
+    },
+    {
+      "id": "sqlserver",
+      "default": false,
+      "dialectFamily": "sqlserver",
+      "name": {
+        "zh": "SQL Server 2022",
+        "en": "SQL Server 2022"
+      },
+      "mavenProfile": "sqlserver",
+      "driverDependencies": [
+        {
+          "groupId": "com.microsoft.sqlserver",
+          "artifactId": "mssql-jdbc",
+          "version": null,
+          "scope": "runtime",
+          "purpose": "jdbc"
+        },
+        {
+          "groupId": "org.flywaydb",
+          "artifactId": "flyway-sqlserver",
+          "version": null,
+          "scope": "runtime",
+          "purpose": "flyway"
+        }
+      ],
+      "flywayLocations": "classpath:db/migration-sqlserver",
+      "flywayEnabled": true,
+      "initScriptRequired": false,
+      "initCommandHint": null,
+      "defaultPort": 1433,
+      "defaultJdbcUrl": "jdbc:sqlserver://{host}:{port};databaseName={dbName};encrypt=true;trustServerCertificate=true",
+      "dockerImage": null,
+      "trackSupported": false,
+      "trackFlywayLocations": null,
+      "warnings": {
+        "zh": "支持 SQL Server 2022（生产环境请配置受信任 TLS 证书并将 trustServerCertificate=false）。GIS 与 AI 知识库向量检索自动回落应用层；埋点库须关闭或独立指向 PostgreSQL/MySQL。",
+        "en": "Supports SQL Server 2022 (configure trusted TLS and set trustServerCertificate=false in production). GIS and AI vector search fall back in-app; Track DB must be disabled or pointed to a separate PostgreSQL/MySQL instance."
+      }
+    }
+  ],
+  "starterCategories": [
+    {
+      "id": "web",
+      "name": { "zh": "Web、安全与工具", "en": "Web, Security & Utilities" }
+    },
+    {
+      "id": "data",
+      "name": { "zh": "数据、缓存与事务", "en": "Data, Cache & Transactions" }
+    },
+    {
+      "id": "cloud",
+      "name": { "zh": "云原生、观测与通信", "en": "Cloud Native, Observability & HTTP" }
+    },
+    {
+      "id": "test",
+      "name": { "zh": "集成测试基座", "en": "Integration Testing" }
+    }
+  ],
+  "starters": [
+    {
+      "id": "web",
+      "groupId": "com.mugsun",
+      "artifactId": "mugsun-starter-web",
+      "category": "web",
+      "scope": "compile",
+      "default": true,
+      "requiresWeb": false,
+      "requiresDatabase": false,
+      "requiresRedis": false,
+      "requiresNacos": false,
+      "testProfileRequired": false,
+      "defaultDisabled": false,
+      "bootFrozen": false,
+      "name": {
+        "zh": "Web 基座（WebMVC + Jackson 3 + Sa-Token）",
+        "en": "Web Kernel (WebMVC + Jackson 3 + Sa-Token)"
+      },
+      "description": {
+        "zh": "统一 R<T> 响应、全局异常处理、Jackson 3 大整数精度保护、@MugsunView、Sa-Token 鉴权与 SM4-GCM 加解密；零数据库与 Redis 依赖。",
+        "en": "Unified R<T> envelope, global exception handling, Jackson 3 safe-number serialization, @MugsunView, Sa-Token auth, and SM4-GCM crypto; zero DB/Redis dependencies."
+      },
+      "testProperties": {
+        "mugsun.crypto.api-key": "0123456789abcdef0123456789abcdef"
+      },
+      "notes": null
+    },
+    {
+      "id": "i18n",
+      "groupId": "com.mugsun",
+      "artifactId": "mugsun-starter-i18n",
+      "category": "web",
+      "scope": "compile",
+      "default": true,
+      "requiresWeb": false,
+      "requiresDatabase": false,
+      "requiresRedis": false,
+      "requiresNacos": false,
+      "testProfileRequired": false,
+      "defaultDisabled": false,
+      "bootFrozen": false,
+      "name": {
+        "zh": "多语言国际化（i18n）",
+        "en": "Internationalization (i18n)"
+      },
+      "description": {
+        "zh": "零侵入按 Accept-Language 翻译 R.msg 与业务提示，支持 i18n/*.properties 与自定义 MessageProvider。",
+        "en": "Non-intrusive Accept-Language translation for R.msg and business messages via i18n/*.properties or custom MessageProvider."
+      },
+      "testProperties": {},
+      "notes": null
+    },
+    {
+      "id": "xss",
+      "groupId": "com.mugsun",
+      "artifactId": "mugsun-starter-xss",
+      "category": "web",
+      "scope": "compile",
+      "default": false,
+      "requiresWeb": true,
+      "requiresDatabase": false,
+      "requiresRedis": false,
+      "requiresNacos": false,
+      "testProfileRequired": false,
+      "defaultDisabled": true,
+      "bootFrozen": true,
+      "name": {
+        "zh": "XSS 入站防护（Jsoup）",
+        "en": "Inbound XSS Protection (Jsoup)"
+      },
+      "description": {
+        "zh": "基于原生 Jsoup 的表单与 JSON 入站净化，支持路径排除与 @XssIgnore（默认关闭，按需开启）。",
+        "en": "Native Jsoup sanitization for form parameters and inbound JSON with path exclusions and @XssIgnore (disabled by default)."
+      },
+      "testProperties": {},
+      "notes": {
+        "zh": "仅面向独立业务服务使用（mugsun-boot 已内置 XSS 过滤器并冻结此 starter）。",
+        "en": "Intended for standalone services (mugsun-boot ships a built-in XSS filter and freezes this starter)."
+      }
+    },
+    {
+      "id": "excel",
+      "groupId": "com.mugsun",
+      "artifactId": "mugsun-starter-excel",
+      "category": "web",
+      "scope": "compile",
+      "default": false,
+      "requiresWeb": true,
+      "requiresDatabase": false,
+      "requiresRedis": false,
+      "requiresNacos": false,
+      "testProfileRequired": false,
+      "defaultDisabled": false,
+      "bootFrozen": false,
+      "name": {
+        "zh": "Excel 流式导入导出（FastExcel）",
+        "en": "Streaming Excel I/O (FastExcel)"
+      },
+      "description": {
+        "zh": "基于 FastExcel 1.3.0 的流式导出/读取工具 ExcelUtil 与行级字典翻译/列脱敏钩子 ExcelRowHook。",
+        "en": "FastExcel 1.3.0 streaming ExcelUtil with row-level dictionary translation and column masking hooks."
+      },
+      "testProperties": {},
+      "notes": null
+    },
+    {
+      "id": "holidays",
+      "groupId": "com.mugsun",
+      "artifactId": "mugsun-starter-holidays",
+      "category": "web",
+      "scope": "compile",
+      "default": false,
+      "requiresWeb": false,
+      "requiresDatabase": false,
+      "requiresRedis": false,
+      "requiresNacos": false,
+      "testProfileRequired": false,
+      "defaultDisabled": false,
+      "bootFrozen": true,
+      "name": {
+        "zh": "中国法定节假日与工作日历",
+        "en": "China Holidays & Workday Calendar"
+      },
+      "description": {
+        "zh": "内置中国法定节假日与调休安排，提供工作日推算与 YAML/SPI 动态覆写，零数据库依赖。",
+        "en": "Built-in China statutory holidays and adjusted workdays with workday calculation and YAML/SPI overrides; zero DB dependencies."
+      },
+      "testProperties": {},
+      "notes": {
+        "zh": "仅面向独立业务服务使用（mugsun-boot 已内置数据库版节假日模块并冻结此 starter）。",
+        "en": "Intended for standalone services (mugsun-boot includes a DB-backed holiday module and freezes this starter)."
+      }
+    },
+    {
+      "id": "mybatis",
+      "groupId": "com.mugsun",
+      "artifactId": "mugsun-starter-mybatis",
+      "category": "data",
+      "scope": "compile",
+      "default": false,
+      "requiresWeb": false,
+      "requiresDatabase": true,
+      "requiresRedis": false,
+      "requiresNacos": false,
+      "testProfileRequired": true,
+      "defaultDisabled": false,
+      "bootFrozen": false,
+      "name": {
+        "zh": "持久层基座（MyBatis-Flex + JDBC）",
+        "en": "Persistence (MyBatis-Flex + JDBC)"
+      },
+      "description": {
+        "zh": "自动装配 MyBatis-Flex 1.11.8、HikariCP、雪花主键 BaseEntity 与多库唯一约束冲突 400 转换。",
+        "en": "Auto-configures MyBatis-Flex 1.11.8, HikariCP, Snowflake BaseEntity, and unique-constraint 400 translation."
+      },
+      "testProperties": {
+        "spring.datasource.url": "jdbc:h2:mem:mugsun_test;DB_CLOSE_DELAY=-1",
+        "spring.datasource.driver-class-name": "org.h2.Driver",
+        "spring.datasource.username": "sa",
+        "spring.datasource.password": "",
+        "spring.flyway.enabled": "false"
+      },
+      "notes": {
+        "zh": "依赖数据库数据源：生成器会自动引入所选方言驱动、Flyway 起步脚本与测试期 H2 内存库，确保 mvn test 离线通过。",
+        "en": "Requires a JDBC DataSource: generator wires the chosen dialect driver, Flyway starter SQL, and test-scoped H2 so mvn test passes offline."
+      }
+    },
+    {
+      "id": "cache",
+      "groupId": "com.mugsun",
+      "artifactId": "mugsun-starter-cache",
+      "category": "data",
+      "scope": "compile",
+      "default": false,
+      "requiresWeb": false,
+      "requiresDatabase": false,
+      "requiresRedis": true,
+      "requiresNacos": false,
+      "testProfileRequired": true,
+      "defaultDisabled": false,
+      "bootFrozen": false,
+      "name": {
+        "zh": "多级缓存（JetCache + Redis）",
+        "en": "Multi-Level Cache (JetCache + Redis)"
+      },
+      "description": {
+        "zh": "JetCache 2.7.9 + Redis Lettuce 远程二级缓存，内置 Fastjson2 编解码与 dev/test 缺 Redis 自动降级 mock。",
+        "en": "JetCache 2.7.9 + Redis Lettuce L2 cache with Fastjson2 codec and automatic dev/test mock fallback when Redis is absent."
+      },
+      "testProperties": {
+        "mugsun.cache.dev-fallback-mode": "mock"
+      },
+      "notes": {
+        "zh": "生产需要 Redis；非生产（dev/test/local profile）无 Redis 时自动降级为内存 mock（测试类须带 @ActiveProfiles(\"test\")）。",
+        "en": "Requires Redis in prod; automatically falls back to in-memory mock under dev/test/local profiles (@ActiveProfiles(\"test\") required in tests)."
+      }
+    },
+    {
+      "id": "lock",
+      "groupId": "com.mugsun",
+      "artifactId": "mugsun-starter-lock",
+      "category": "data",
+      "scope": "compile",
+      "default": false,
+      "requiresWeb": false,
+      "requiresDatabase": false,
+      "requiresRedis": false,
+      "requiresNacos": false,
+      "testProfileRequired": false,
+      "defaultDisabled": false,
+      "bootFrozen": false,
+      "name": {
+        "zh": "分布式锁（@DistributedLock）",
+        "en": "Distributed Lock (@DistributedLock)"
+      },
+      "description": {
+        "zh": "注解与 LockTemplate 双用法，接入 Redis 自动支持可重入续期锁，无 Redis 自动降级单机锁。",
+        "en": "Annotation and LockTemplate API with auto-renewing Redis locks and automatic local-lock fallback when Redis is absent."
+      },
+      "testProperties": {},
+      "notes": null
+    },
+    {
+      "id": "mq",
+      "groupId": "com.mugsun",
+      "artifactId": "mugsun-starter-mq",
+      "category": "data",
+      "scope": "compile",
+      "default": false,
+      "requiresWeb": false,
+      "requiresDatabase": false,
+      "requiresRedis": false,
+      "requiresNacos": false,
+      "testProfileRequired": false,
+      "defaultDisabled": true,
+      "bootFrozen": false,
+      "name": {
+        "zh": "消息队列门面（本地 / Redis Stream）",
+        "en": "Messaging Facade (Local / Redis Stream)"
+      },
+      "description": {
+        "zh": "默认关闭，按需开启；统一本地事件分发、Redis Stream 消费组（重试/死信）与集群广播。",
+        "en": "Disabled by default; unified facade for local dispatch, Redis Stream consumer groups with retry/DLQ, and broadcast."
+      },
+      "testProperties": {},
+      "notes": null
+    },
+    {
+      "id": "tx",
+      "groupId": "com.mugsun",
+      "artifactId": "mugsun-starter-tx",
+      "category": "data",
+      "scope": "compile",
+      "default": false,
+      "requiresWeb": false,
+      "requiresDatabase": false,
+      "requiresRedis": false,
+      "requiresNacos": false,
+      "testProfileRequired": false,
+      "defaultDisabled": true,
+      "bootFrozen": false,
+      "name": {
+        "zh": "分布式事务门面（Outbox / Seata）",
+        "en": "Distributed Transactions (Outbox / Seata)"
+      },
+      "description": {
+        "zh": "默认关闭，按需开启；支持 Transactional Outbox 本地消息表、幂等消费守卫与 Seata XID 透传。",
+        "en": "Disabled by default; supports Transactional Outbox, idempotent consumer guard, and Seata XID propagation."
+      },
+      "testProperties": {},
+      "notes": null
+    },
+    {
+      "id": "trace",
+      "groupId": "com.mugsun",
+      "artifactId": "mugsun-starter-trace",
+      "category": "cloud",
+      "scope": "compile",
+      "default": true,
+      "requiresWeb": false,
+      "requiresDatabase": false,
+      "requiresRedis": false,
+      "requiresNacos": false,
+      "testProfileRequired": false,
+      "defaultDisabled": false,
+      "bootFrozen": false,
+      "name": {
+        "zh": "W3C 链路追踪（traceparent + MDC）",
+        "en": "W3C Distributed Tracing (traceparent + MDC)"
+      },
+      "description": {
+        "zh": "自动解析并传播 W3C traceparent 与 X-Trace-Id，自动注入日志 MDC，覆盖 Servlet / WebFlux / RestClient。",
+        "en": "Parses and propagates W3C traceparent and X-Trace-Id into MDC across Servlet, WebFlux, and RestClient."
+      },
+      "testProperties": {},
+      "notes": null
+    },
+    {
+      "id": "observability",
+      "groupId": "com.mugsun",
+      "artifactId": "mugsun-starter-observability",
+      "category": "cloud",
+      "scope": "compile",
+      "default": true,
+      "requiresWeb": false,
+      "requiresDatabase": false,
+      "requiresRedis": false,
+      "requiresNacos": false,
+      "testProfileRequired": false,
+      "defaultDisabled": false,
+      "bootFrozen": false,
+      "name": {
+        "zh": "可观测与 Actuator 门控",
+        "en": "Observability & Actuator Gate"
+      },
+      "description": {
+        "zh": "内置 Actuator 端点 fail-closed 鉴权门控（仅公开 health/info）、Micrometer 指标与日志凭证打码。",
+        "en": "Fail-closed Actuator endpoint auth gate (only health/info public), Micrometer defaults, and log secret masking."
+      },
+      "testProperties": {},
+      "notes": null
+    },
+    {
+      "id": "doc",
+      "groupId": "com.mugsun",
+      "artifactId": "mugsun-starter-doc",
+      "category": "cloud",
+      "scope": "compile",
+      "default": true,
+      "requiresWeb": true,
+      "requiresDatabase": false,
+      "requiresRedis": false,
+      "requiresNacos": false,
+      "testProfileRequired": false,
+      "defaultDisabled": false,
+      "bootFrozen": false,
+      "name": {
+        "zh": "OpenAPI 接口文档（SpringDoc 3）",
+        "en": "OpenAPI Documentation (SpringDoc 3)"
+      },
+      "description": {
+        "zh": "SpringDoc 3.1.1 /v3/api-docs 与 Swagger UI 零样板装配，生产环境默认 fail-closed 关闭。",
+        "en": "Zero-boilerplate SpringDoc 3.1.1 OpenAPI & Swagger UI auto-configuration, fail-closed in production."
+      },
+      "testProperties": {},
+      "notes": null
+    },
+    {
+      "id": "http",
+      "groupId": "com.mugsun",
+      "artifactId": "mugsun-starter-http",
+      "category": "cloud",
+      "scope": "compile",
+      "default": false,
+      "requiresWeb": false,
+      "requiresDatabase": false,
+      "requiresRedis": false,
+      "requiresNacos": false,
+      "testProfileRequired": false,
+      "defaultDisabled": false,
+      "bootFrozen": false,
+      "name": {
+        "zh": "声明式 HTTP 客户端（@HttpClient）",
+        "en": "Declarative HTTP Client (@HttpClient)"
+      },
+      "description": {
+        "zh": "基于 Spring RestClient 与 HttpServiceProxyFactory 的声明式接口调用，内置超时、重试与并发舱壁。",
+        "en": "Declarative @HttpClient on Spring RestClient with timeouts, idempotent retries, and bulkhead protection."
+      },
+      "testProperties": {},
+      "notes": null
+    },
+    {
+      "id": "cloud",
+      "groupId": "com.mugsun",
+      "artifactId": "mugsun-starter-cloud",
+      "category": "cloud",
+      "scope": "compile",
+      "default": false,
+      "requiresWeb": false,
+      "requiresDatabase": false,
+      "requiresRedis": false,
+      "requiresNacos": true,
+      "testProfileRequired": true,
+      "defaultDisabled": false,
+      "bootFrozen": false,
+      "name": {
+        "zh": "云原生微服务（Nacos + OpenFeign + Sentinel）",
+        "en": "Cloud Native (Nacos + OpenFeign + Sentinel)"
+      },
+      "description": {
+        "zh": "整合 Nacos 3.2.4 服务发现、OpenFeign Jackson 3 适配、LoadBalancer 与 Sentinel 多语言 429 限流响应。",
+        "en": "Integrates Nacos 3.2.4 discovery, OpenFeign with Jackson 3, LoadBalancer, and localized Sentinel 429 responses."
+      },
+      "testProperties": {
+        "spring.cloud.nacos.discovery.enabled": "false",
+        "spring.cloud.sentinel.enabled": "false"
+      },
+      "notes": {
+        "zh": "运行期连接 Nacos 注册中心；测试配置会自动关闭 Nacos 发现与 Sentinel，保证离线 mvn test 稳定通过。",
+        "en": "Connects to Nacos at runtime; test profile disables Nacos discovery and Sentinel so offline mvn test passes."
+      }
+    },
+    {
+      "id": "test",
+      "groupId": "com.mugsun",
+      "artifactId": "mugsun-starter-test",
+      "category": "test",
+      "scope": "test",
+      "default": false,
+      "requiresWeb": false,
+      "requiresDatabase": true,
+      "requiresRedis": false,
+      "requiresNacos": false,
+      "testProfileRequired": true,
+      "defaultDisabled": false,
+      "bootFrozen": false,
+      "name": {
+        "zh": "Testcontainers 集成测试基座（scope=test）",
+        "en": "Testcontainers Test Harness (scope=test)"
+      },
+      "description": {
+        "zh": "提供 PostgreSQL/Redis 惰性单例容器、外部服务切换与 AbstractIntegrationTest 集成测试辅助。",
+        "en": "Lazy singleton PostgreSQL/Redis Testcontainers, external service switch, and AbstractIntegrationTest helpers."
+      },
+      "testProperties": {
+        "spring.datasource.url": "jdbc:h2:mem:mugsun_test;DB_CLOSE_DELAY=-1",
+        "spring.datasource.driver-class-name": "org.h2.Driver",
+        "spring.datasource.username": "sa",
+        "spring.datasource.password": ""
+      },
+      "notes": {
+        "zh": "以 <scope>test</scope> 引入；因传递带入 spring-boot-starter-jdbc，生成器会自动配置测试期 H2 兜底，避免无 Docker 时默认冒烟测试失败。",
+        "en": "Added with <scope>test</scope>; because it brings spring-boot-starter-jdbc onto test classpath, generator adds test-scoped H2 so default smoke tests pass without Docker."
+      }
+    }
+  ],
+  "appOptions": {
+    "initScript": "scripts/init-app.mjs",
+    "fields": [
+      {
+        "id": "appName",
+        "cliFlag": "--name",
+        "type": "string",
+        "required": true,
+        "default": "Mugsun App",
+        "maxLength": 50,
+        "pattern": null,
+        "name": { "zh": "应用名称", "en": "App Display Name" },
+        "description": {
+          "zh": "显示在桌面图标、导航栏标题、页面 title 与隐私协议中的名称。",
+          "en": "Display name written into manifest, navigation title, index.html, env, and compliance config."
+        },
+        "modifiesFiles": [
+          "manifest.json",
+          "pages.json",
+          "index.html",
+          "config/env.ts",
+          "config/compliance.ts"
+        ]
+      },
+      {
+        "id": "appSlug",
+        "cliFlag": "--slug",
+        "type": "string",
+        "required": true,
+        "default": "mugsun-app",
+        "maxLength": 50,
+        "pattern": "^[a-z][a-z0-9-]{1,49}$",
+        "name": { "zh": "工程标识（slug）", "en": "App Package Slug" },
+        "description": {
+          "zh": "写入 package.json 名称，并自动推导本地存储前缀（storagePrefix）与深链协议（scheme://）。",
+          "en": "Written to package.json name and used to derive storagePrefix and deep-link URL scheme."
+        },
+        "modifiesFiles": [
+          "package.json",
+          "config/env.ts",
+          "core/hooks/useDeepLink.ts",
+          "harmony-configs/AppScope/app.json5"
+        ]
+      },
+      {
+        "id": "adapter",
+        "cliFlag": "--adapter",
+        "type": "enum",
+        "required": true,
+        "default": "mugsun-boot",
+        "values": [
+          {
+            "id": "mugsun-boot",
+            "name": { "zh": "mugsun-boot（对接本后端）", "en": "mugsun-boot (Mugsun Backend)" }
+          },
+          {
+            "id": "rest",
+            "name": { "zh": "rest（通用 REST API）", "en": "rest (Generic REST API)" }
+          },
+          {
+            "id": "mock",
+            "name": { "zh": "mock（内置离线演示数据）", "en": "mock (Built-in Offline Mock)" }
+          }
+        ],
+        "name": { "zh": "后端适配器", "en": "Backend Adapter" },
+        "description": {
+          "zh": "选择移动端默认数据适配层（mock / rest / mugsun-boot）。",
+          "en": "Default backend transport adapter written into config/env.ts."
+        },
+        "modifiesFiles": ["config/env.ts"]
+      },
+      {
+        "id": "apiBaseUrl",
+        "cliFlag": "--prod-url",
+        "type": "string",
+        "required": false,
+        "default": "https://api.example.com",
+        "maxLength": 200,
+        "pattern": "^https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+$",
+        "name": { "zh": "生产接口地址（API Base URL）", "en": "Production API Base URL" },
+        "description": {
+          "zh": "仅写入 PROD_CONFIG 与分享基础域名，同时自动将主机名加入允许的 web-view 白名单，不覆盖本地开发地址。",
+          "en": "Updates PROD_CONFIG URLs, shareBaseUrl, and allowedWebviewHosts without overwriting DEV_CONFIG localhost."
+        },
+        "modifiesFiles": ["config/env.ts", "config/compliance.ts"]
+      },
+      {
+        "id": "wxAppId",
+        "cliFlag": "--mp-appid",
+        "type": "string",
+        "required": false,
+        "default": "",
+        "maxLength": 32,
+        "pattern": "^wx[a-zA-Z0-9]{16}$",
+        "name": { "zh": "微信小程序 AppID（可选）", "en": "WeChat Mini Program AppID (Optional)" },
+        "description": {
+          "zh": "写入 manifest.json 的 mp-weixin.appid，留空保持占位。",
+          "en": "Written to manifest.json mp-weixin.appid; leave blank to keep placeholder."
+        },
+        "modifiesFiles": ["manifest.json"]
+      },
+      {
+        "id": "harmonyBundleName",
+        "cliFlag": "--harmony-bundle",
+        "type": "string",
+        "required": false,
+        "default": "",
+        "maxLength": 128,
+        "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*){2,}$",
+        "forbiddenPrefix": "com.example.",
+        "name": { "zh": "鸿蒙包名（HarmonyOS bundleName，可选）", "en": "HarmonyOS Bundle Name (Optional)" },
+        "description": {
+          "zh": "至少三段反向域名（如 com.acme.shop），禁止使用 com.example.*，写入 harmony-configs/AppScope/app.json5。",
+          "en": "Reverse-domain bundle name with at least 3 segments (e.g. com.acme.shop); com.example.* is forbidden."
+        },
+        "modifiesFiles": ["harmony-configs/AppScope/app.json5"]
+      },
+      {
+        "id": "dcloudAppId",
+        "cliFlag": "--appid",
+        "type": "string",
+        "required": false,
+        "default": "",
+        "maxLength": 64,
+        "pattern": "^__UNI__[A-Za-z0-9]+$",
+        "advanced": true,
+        "name": { "zh": "DCloud AppID（可选）", "en": "DCloud AppID (Optional)" },
+        "description": {
+          "zh": "写入 manifest.json 顶层 appid（如 __UNI__1234567）。",
+          "en": "Written to top-level appid in manifest.json (e.g. __UNI__1234567)."
+        },
+        "modifiesFiles": ["manifest.json"]
+      },
+      {
+        "id": "companyName",
+        "cliFlag": "--company",
+        "type": "string",
+        "required": false,
+        "default": "",
+        "maxLength": 100,
+        "pattern": null,
+        "advanced": true,
+        "name": { "zh": "运营主体名称（可选）", "en": "Operating Company (Optional)" },
+        "description": {
+          "zh": "写入 config/compliance.ts 的 companyName，用于应用商店与工信部合规展示。",
+          "en": "Written to config/compliance.ts companyName for app-store compliance."
+        },
+        "modifiesFiles": ["config/compliance.ts"]
+      },
+      {
+        "id": "icpNumber",
+        "cliFlag": "--icp",
+        "type": "string",
+        "required": false,
+        "default": "",
+        "maxLength": 64,
+        "pattern": null,
+        "advanced": true,
+        "name": { "zh": "ICP 备案号（可选）", "en": "ICP Filing Number (Optional)" },
+        "description": {
+          "zh": "写入 config/compliance.ts 的 icpNumber（如 京ICP备2026000001号-1A）。",
+          "en": "Written to config/compliance.ts icpNumber."
+        },
+        "modifiesFiles": ["config/compliance.ts"]
+      },
+      {
+        "id": "contactEmail",
+        "cliFlag": "--email",
+        "type": "string",
+        "required": false,
+        "default": "",
+        "maxLength": 120,
+        "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+        "advanced": true,
+        "name": { "zh": "客服与隐私联系邮箱（可选）", "en": "Support & Privacy Email (Optional)" },
+        "description": {
+          "zh": "写入 config/compliance.ts 的 contactEmail。",
+          "en": "Written to config/compliance.ts contactEmail."
+        },
+        "modifiesFiles": ["config/compliance.ts"]
+      },
+      {
+        "id": "cleanDemo",
+        "cliFlag": "--clean-demo",
+        "type": "boolean",
+        "required": false,
+        "default": false,
+        "advanced": true,
+        "name": { "zh": "清理示例白名单域名", "en": "Strip Demo Webview Hosts" },
+        "description": {
+          "zh": "清理 config/env.ts 中内置示例域名（保留 DEV devTools，锁定 PROD devTools=false）。",
+          "en": "Removes demo webview whitelist hosts in config/env.ts while locking PROD devTools=false."
+        },
+        "modifiesFiles": ["config/env.ts"]
+      }
+    ]
+  },
+  "deliveryOptions": [
+    {
+      "id": "dockerCompose",
+      "default": true,
+      "name": {
+        "zh": "Docker Compose 编排",
+        "en": "Docker Compose Stack"
+      },
+      "description": {
+        "zh": "生成与所选数据库方言及工程形态匹配的 docker-compose.yml 与 .env.example。",
+        "en": "Generates docker-compose.yml and .env.example matched to the chosen dialect and project type."
+      }
+    },
+    {
+      "id": "dockerfile",
+      "default": true,
+      "name": {
+        "zh": "多阶段 Dockerfile",
+        "en": "Multi-Stage Dockerfile"
+      },
+      "description": {
+        "zh": "生成基于 JDK 21（及管理台 Nginx）的生产多阶段构建 Dockerfile。",
+        "en": "Generates production multi-stage JDK 21 (and Nginx for console) Dockerfiles."
+      }
+    },
+    {
+      "id": "githubCi",
+      "default": true,
+      "name": {
+        "zh": "GitHub Actions CI 工作流",
+        "en": "GitHub Actions CI Workflow"
+      },
+      "description": {
+        "zh": "生成 .github/workflows/ci.yml，自动执行 Maven 编译测试（及前端 typecheck/build）。",
+        "en": "Generates .github/workflows/ci.yml running Maven build/tests (and frontend typecheck/build)."
+      }
+    }
+  ],
+  "fields": {
+    "groupId": {
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
+      "maxLength": 100,
+      "required": true
+    },
+    "artifactId": {
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "maxLength": 50,
+      "required": true
+    },
+    "name": {
+      "maxLength": 50,
+      "required": true,
+      "follows": "artifactId"
+    },
+    "description": {
+      "maxLength": 200,
+      "required": false
+    },
+    "packageName": {
+      "pattern": "^[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*)*$",
+      "maxLength": 120,
+      "required": false,
+      "follows": "groupId+artifactId",
+      "javaKeywordCheck": true
+    },
+    "bizPackage": {
+      "pattern": "^[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*)*$",
+      "maxLength": 120,
+      "required": false,
+      "javaKeywordCheck": true
+    },
+    "version": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,49}$",
+      "maxLength": 50,
+      "required": false
+    },
+    "baseDir": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+      "maxLength": 64,
+      "required": false,
+      "follows": "artifactId",
+      "forbidDotDot": true
+    }
+  },
+  "defaults": {
+    "projectType": "fullstack",
+    "groupId": "com.example",
+    "artifactId": "mugsun-demo",
+    "name": "mugsun-demo",
+    "description": {
+      "zh": "基于 Mugsun 1.0.0 构建的企业级应用",
+      "en": "Enterprise application built with Mugsun 1.0.0"
+    },
+    "packageName": "com.example.mugsun_demo",
+    "bizPackage": "",
+    "version": "1.0.0-SNAPSHOT",
+    "baseDir": "mugsun-demo",
+    "database": "postgresql",
+    "modules": [],
+    "starters": ["web", "i18n", "trace", "observability", "doc"],
+    "includeApp": false,
+    "appOptions": {
+      "appName": "Mugsun App",
+      "appSlug": "mugsun-app",
+      "adapter": "mugsun-boot",
+      "apiBaseUrl": "https://api.example.com",
+      "wxAppId": "",
+      "harmonyBundleName": "",
+      "dcloudAppId": "",
+      "companyName": "",
+      "icpNumber": "",
+      "contactEmail": "",
+      "cleanDemo": false
+    },
+    "deliveryOptions": {
+      "dockerCompose": true,
+      "dockerfile": true,
+      "githubCi": true
+    }
+  },
+  "docs": {
+    "home": "https://docs.mugsun.com/",
+    "gettingStarted": "https://docs.mugsun.com/guide/getting-started",
+    "start": "https://docs.mugsun.com/start/",
+    "boot": "https://docs.mugsun.com/boot/",
+    "core": "https://docs.mugsun.com/core/",
+    "pc": "https://docs.mugsun.com/pc/",
+    "track": "https://docs.mugsun.com/track/"
+  }
+}
