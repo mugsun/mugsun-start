@@ -236,7 +236,9 @@ pack_local() {
     --exclude='.env.*.local' \
     --exclude='*/config/application-local.yml' \
     --exclude='*/config/application-*-lab.yml' \
-    --exclude='*/config/env.local.*' \
+    --exclude='*/config/env.local.ts' \
+    --exclude='*/config/env.local.js' \
+    --exclude='*/config/env.local.json' \
     --exclude='*/.hbuilderx/launch.json' \
     --exclude='*/harmony-configs/build-profile.json5' \
     --exclude='*/harmony-configs/AppScope/app.json5' \

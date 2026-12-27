@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 修复 `AppClientSlicer` 生成的移动端单测与自检：同步改写
+  `tests/v3-features.test.mjs` 协议头与 `cleanDemo` 白名单样例、
+  兼容 ZIP 无软链场景的 `doctor.mjs` 与全栈 `../backend/` 契约校验路径。
+- 修正 `deploy/prepare-archives.sh` 排除规则，保留
+  `config/env.local.example.ts` 模板且继续阻断真实本机环境密钥。
+
 ### Changed
 
 - 为 `server/` 新增按字节权重与 TTL 受限的 `previewFileCache` 单文件预览缓存，

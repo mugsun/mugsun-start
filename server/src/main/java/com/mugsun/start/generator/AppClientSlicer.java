@@ -131,6 +131,13 @@ public class AppClientSlicer {
 					.replaceFirst(Matcher.quoteReplacement(replacement));
 				project.putText(dlPath, updated);
 			}
+
+			String v3TestPath = prefix + "tests/v3-features.test.mjs";
+			String v3TestRaw = project.readText(v3TestPath);
+			if (v3TestRaw != null && !scheme.isEmpty()) {
+				project.putText(v3TestPath,
+						v3TestRaw.replace("'mugsun://", "'" + escapeSingleQuote(scheme) + "://"));
+			}
 		}
 
 		// 4. harmony-configs/AppScope/app.json5
@@ -228,6 +235,44 @@ public class AppClientSlicer {
 			}
 			project.putText(compPath, compText);
 			project.addKeyFile(compPath);
+		}
+
+		// 7. 保持生成工程内置自检与单测全绿：
+		//    - cleanDemo=true 移除 docs.mugsun.com 后，将单测白名单样例切换为始终保留的 beian.miit.gov.cn；
+		//    - ZIP 产包不含符号链接，调整 doctor.mjs 在 AGENTS.md 存在时降级 CLAUDE.md 软链为 warn；
+		//    - 全栈联动时将 check-boot-contract.mjs 默认扫描目录指向同级 ../backend/。
+		if (opts.cleanDemo()) {
+			for (String testRel : List.of(
+					"tests/v3-features.test.mjs",
+					"tests/router-storage-security.test.mjs",
+					"tests/core-hardening.test.mjs")) {
+				String testPath = prefix + testRel;
+				String testRaw = project.readText(testPath);
+				if (testRaw != null && testRaw.contains("docs.mugsun.com")) {
+					project.putText(testPath, testRaw.replace("docs.mugsun.com", "beian.miit.gov.cn"));
+				}
+			}
+		}
+
+		String doctorPath = prefix + "scripts/doctor.mjs";
+		String doctorRaw = project.readText(doctorPath);
+		if (doctorRaw != null && doctorRaw.contains("let symlinkStatus = isWin ? 'warn' : 'fail'")) {
+			String updatedDoctor = doctorRaw
+				.replace("let symlinkStatus = isWin ? 'warn' : 'fail'",
+						"let symlinkStatus = (isWin || fs.existsSync(path.join(rootDir, 'AGENTS.md'))) ? 'warn' : 'fail'")
+				.replace("let symlinkDetail = '缺失'",
+						"let symlinkDetail = fs.existsSync(path.join(rootDir, 'AGENTS.md'))"
+								+ " ? 'ZIP 导出包不含软链（不影响构建，维护 AGENTS.md 即可）' : '缺失'");
+			project.putText(doctorPath, updatedDoctor);
+		}
+
+		if (pairedWithBackend) {
+			String contractPath = prefix + "scripts/check-boot-contract.mjs";
+			String contractRaw = project.readText(contractPath);
+			if (contractRaw != null && contractRaw.contains("../mugsun-boot/mugsun-boot-core/")) {
+				project.putText(contractPath,
+						contractRaw.replace("../mugsun-boot/mugsun-boot-core/", "../backend/mugsun-boot-core/"));
+			}
 		}
 	}
 

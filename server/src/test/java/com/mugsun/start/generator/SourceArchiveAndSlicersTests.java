@@ -233,6 +233,18 @@ class SourceArchiveAndSlicersTests {
 		writeFile(appRoot.resolve("package.json"), "{\"name\":\"mugsun-app\",\"version\":\"1.0.0\"}");
 		writeFile(appRoot.resolve("core/hooks/useDeepLink.ts"),
 				"const CUSTOM_SCHEME_RE = /^(?:mugsun|app):\\/\\/(.*)$/i\n");
+		writeFile(appRoot.resolve("tests/v3-features.test.mjs"), """
+				const r1 = parseDeepLink('mugsun://subpackages/common/detail?id=1001&source=feed')
+				const r3 = parseDeepLink('https://docs.mugsun.com/uniappx/')
+				""");
+		writeFile(appRoot.resolve("tests/router-storage-security.test.mjs"),
+				"assert.equal(validateExternalUrl('https://docs.mugsun.com/uniappx/').ok, true)\n");
+		writeFile(appRoot.resolve("scripts/doctor.mjs"), """
+				let symlinkStatus = isWin ? 'warn' : 'fail'
+				let symlinkDetail = '缺失'
+				""");
+		writeFile(appRoot.resolve("scripts/check-boot-contract.mjs"),
+				"const DEFAULT_BOOT_APP_DIR = path.resolve(ROOT, '../mugsun-boot/mugsun-boot-core/src/main/java/com/mugsun/boot/app')\n");
 		writeFile(appRoot.resolve("harmony-configs/AppScope/app.example.json5"),
 				"{\n  \"app\": {\n    \"bundleName\": \"com.example.demo\",\n    \"vendor\": \"demo\"\n  }\n}\n");
 		writeFile(appRoot.resolve("config/env.ts"), """
@@ -329,6 +341,23 @@ class SourceArchiveAndSlicersTests {
 			.contains("icpNumber: '京ICP备2026000001号-1A'")
 			.contains("contactEmail: 'support@starshop.cn'")
 			.contains("shareBaseUrl: 'https://api.starshop.cn/share'");
+
+		assertThat(project.readText("tests/v3-features.test.mjs"))
+			.contains("parseDeepLink('starshop://subpackages/common/detail?id=1001&source=feed')")
+			.contains("parseDeepLink('https://beian.miit.gov.cn/uniappx/')")
+			.doesNotContain("mugsun://", "docs.mugsun.com");
+		assertThat(project.readText("tests/router-storage-security.test.mjs"))
+			.contains("https://beian.miit.gov.cn/uniappx/");
+		assertThat(project.readText("scripts/doctor.mjs"))
+			.contains("fs.existsSync(path.join(rootDir, 'AGENTS.md'))");
+		assertThat(project.readText("scripts/check-boot-contract.mjs"))
+			.contains("../mugsun-boot/mugsun-boot-core/");
+
+		// 全栈联动场景下，check-boot-contract.mjs 指向同级 ../backend/
+		VirtualProject pairedProject = new VirtualProject("star-shop-full", "fullstack");
+		this.appClientSlicer.sliceInto(req, appArchive, pairedProject, "mobile/", true);
+		assertThat(pairedProject.readText("mobile/scripts/check-boot-contract.mjs"))
+			.contains("../backend/mugsun-boot-core/");
 	}
 
 	@Test
