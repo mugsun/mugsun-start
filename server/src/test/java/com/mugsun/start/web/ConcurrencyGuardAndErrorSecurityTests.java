@@ -124,6 +124,11 @@ class ConcurrencyGuardAndErrorSecurityTests {
 				post("/api/v1/preview").contentType(MediaType.APPLICATION_JSON).content("{\"projectType\":\"backend\"}"),
 				post("/api/v1/generate/prepare").contentType(MediaType.APPLICATION_JSON).content("{\"projectType\":\"fullstack\"}"),
 				post("/api/v1/generate/prepare").contentType(MediaType.APPLICATION_JSON).content("{\"projectType\":\"starter-service\",\"packageName\":\"com.class.bad\"}"),
+				post("/api/v1/generate/overlay").contentType(MediaType.APPLICATION_JSON).content("{\"projectType\":\"fullstack\"}"),
+				post("/api/v1/generate/overlay").contentType(MediaType.APPLICATION_JSON).content("{\"projectType\":\"starter-service\",\"packageName\":\"com.class.bad\"}"),
+				get("/api/v1/bundles/invalid/000000000000.zip"),
+				get("/api/v1/bundles/boot/000000000000.zip"),
+				get("/api/v1/bundles/boot/not-hex.zip"),
 				post("/api/v1/preview").contentType(MediaType.APPLICATION_JSON).content("{\"projectType\":"),
 				post("/api/v1/preview/file").contentType(MediaType.APPLICATION_JSON)
 					.content("{\"request\":{\"projectType\":\"starter-service\"},\"path\":\"../secret\"}"),
@@ -164,6 +169,24 @@ class ConcurrencyGuardAndErrorSecurityTests {
 			}
 		}
 		assertThat(checked.size()).isGreaterThanOrEqualTo(scenarios.size());
+	}
+
+	@Test
+	@DisplayName("上游归档未就绪时 /api/v1/bundles 与 /api/v1/generate/overlay 均返回规范 503 TEMPLATE_UNAVAILABLE")
+	void missingSourceArchivesReturn503TemplateUnavailable() throws Exception {
+		MvcResult bundle503 = this.mvc.perform(get("/api/v1/bundles/boot/000000000000.zip"))
+			.andExpect(status().isServiceUnavailable())
+			.andReturn();
+		assertThat(this.jsonMapper.readTree(bundle503.getResponse().getContentAsString()).path("code").asString())
+			.isEqualTo("TEMPLATE_UNAVAILABLE");
+
+		MvcResult overlay503 = this.mvc.perform(post("/api/v1/generate/overlay")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"projectType\":\"fullstack\"}"))
+			.andExpect(status().isServiceUnavailable())
+			.andReturn();
+		assertThat(this.jsonMapper.readTree(overlay503.getResponse().getContentAsString()).path("code").asString())
+			.isEqualTo("TEMPLATE_UNAVAILABLE");
 	}
 
 	@Test

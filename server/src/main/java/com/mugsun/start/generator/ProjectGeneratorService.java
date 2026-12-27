@@ -71,6 +71,35 @@ public class ProjectGeneratorService {
 		return project;
 	}
 
+	/**
+	 * 静态基础分片在生成工程中的目录挂载绑定（{@code prefix} 无尾部斜杠，单仓为空字符串）。
+	 */
+	public record BundleBinding(String repo, String prefix) {
+
+		public String dirPrefix() {
+			return this.prefix.isEmpty() ? "" : this.prefix + "/";
+		}
+
+	}
+
+	/**
+	 * 返回本次请求实际需要挂载的静态分片清单与目录前缀（与 {@link #generate} 的目录结构 100% 对齐）。
+	 */
+	public static List<BundleBinding> bundleBindings(ResolvedGenerateRequest req) {
+		return switch (req.projectType().id()) {
+			case "starter-service" -> List.of();
+			case "backend" -> req.includeApp()
+					? List.of(new BundleBinding("boot", "backend"), new BundleBinding("app", "mobile"))
+					: List.of(new BundleBinding("boot", ""));
+			case "fullstack" -> req.includeApp()
+					? List.of(new BundleBinding("boot", "backend"), new BundleBinding("pc", "frontend"),
+							new BundleBinding("app", "mobile"))
+					: List.of(new BundleBinding("boot", "backend"), new BundleBinding("pc", "frontend"));
+			case "mobile-app" -> List.of(new BundleBinding("app", ""));
+			default -> throw new IllegalStateException("Unsupported projectType: " + req.projectType().id());
+		};
+	}
+
 	private void generateBackend(ResolvedGenerateRequest req, VirtualProject project) {
 		SourceArchive boot = this.sourceArchiveProvider.requireArchive("boot");
 		SourceArchive app = req.includeApp() ? this.sourceArchiveProvider.requireArchive("app") : null;

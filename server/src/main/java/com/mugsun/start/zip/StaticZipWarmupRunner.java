@@ -23,12 +23,12 @@ public class StaticZipWarmupRunner implements ApplicationListener<ApplicationRea
 
 	private final SourceArchiveProvider sourceArchiveProvider;
 
-	private final StaticZipEntryCache staticZipEntryCache;
+	private final StaticBundleService staticBundleService;
 
 	public StaticZipWarmupRunner(SourceArchiveProvider sourceArchiveProvider,
-			StaticZipEntryCache staticZipEntryCache) {
+			StaticBundleService staticBundleService) {
 		this.sourceArchiveProvider = sourceArchiveProvider;
-		this.staticZipEntryCache = staticZipEntryCache;
+		this.staticBundleService = staticBundleService;
 	}
 
 	@Override
@@ -46,7 +46,7 @@ public class StaticZipWarmupRunner implements ApplicationListener<ApplicationRea
 			try {
 				SourceArchive archive = this.sourceArchiveProvider.getArchive(repo);
 				if (archive.isReady() && archive.immutable()) {
-					total += this.staticZipEntryCache.warmArchive(archive);
+					total += this.staticBundleService.warmBundle(archive);
 				}
 			}
 			catch (Exception ex) {
@@ -55,7 +55,7 @@ public class StaticZipWarmupRunner implements ApplicationListener<ApplicationRea
 		}
 		long ms = Math.round((System.nanoTime() - start) / 1_000_000.0);
 		if (total > 0) {
-			log.info("静态条目 Level 9 预压缩预热完成：entries={} duration={}ms", total, ms);
+			log.info("静态条目 Level 9 预压缩与分片摘要预热完成：entries={} duration={}ms", total, ms);
 		}
 	}
 

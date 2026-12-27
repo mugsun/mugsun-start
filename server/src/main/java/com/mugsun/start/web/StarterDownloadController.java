@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -13,16 +15,23 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.mugsun.start.catalog.CatalogRepository;
 import com.mugsun.start.generator.ProjectGeneratorService;
+import com.mugsun.start.generator.ProjectGeneratorService.BundleBinding;
+import com.mugsun.start.model.VirtualFile;
 import com.mugsun.start.model.VirtualProject;
 import com.mugsun.start.request.GenerateRequest;
 import com.mugsun.start.request.GenerateRequestBinder;
 import com.mugsun.start.request.GenerateRequestValidator;
 import com.mugsun.start.request.GenerationWarning;
 import com.mugsun.start.request.ResolvedGenerateRequest;
+import com.mugsun.start.source.SourceArchive;
 import com.mugsun.start.source.SourceArchiveProvider;
 import com.mugsun.start.zip.DeterministicZipWriter;
 import com.mugsun.start.zip.DeterministicZipWriter.PreparedZip;
+import com.mugsun.start.zip.StaticBundleService;
+import com.mugsun.start.zip.StaticBundleService.BundleMeta;
+import com.mugsun.start.zip.StaticBundleService.OverlayBundleSnapshot;
 import com.mugsun.start.zip.StaticZipEntryCache;
+import com.mugsun.start.zip.StaticZipEntryCache.CompressedEntry;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
@@ -64,6 +73,8 @@ public class StarterDownloadController {
 
 	private final StaticZipEntryCache staticZipEntryCache;
 
+	private final StaticBundleService staticBundleService;
+
 	private final Cache<String, String> etagCache = Caffeine.newBuilder()
 		.maximumSize(1024)
 		.build();
@@ -79,7 +90,8 @@ public class StarterDownloadController {
 
 	public StarterDownloadController(GenerateRequestValidator validator, ProjectGeneratorService generatorService,
 			GenerationGuard guard, JsonMapper jsonMapper, CatalogRepository catalogRepository,
-			SourceArchiveProvider sourceArchiveProvider, StaticZipEntryCache staticZipEntryCache) {
+			SourceArchiveProvider sourceArchiveProvider, StaticZipEntryCache staticZipEntryCache,
+			StaticBundleService staticBundleService) {
 		this.validator = validator;
 		this.generatorService = generatorService;
 		this.guard = guard;
@@ -87,6 +99,7 @@ public class StarterDownloadController {
 		this.catalogRepository = catalogRepository;
 		this.sourceArchiveProvider = sourceArchiveProvider;
 		this.staticZipEntryCache = staticZipEntryCache;
+		this.staticBundleService = staticBundleService;
 	}
 
 	@PostMapping(path = "/api/v1/generate/prepare", consumes = MediaType.APPLICATION_JSON_VALUE,
@@ -135,6 +148,111 @@ public class StarterDownloadController {
 			.header(HttpHeaders.CACHE_CONTROL, "no-store")
 			.header("Server-Timing", formatServerTiming(elapsedNanos))
 			.body(payload);
+	}
+
+	@PostMapping(path = "/api/v1/generate/overlay", consumes = MediaType.APPLICATION_JSON_VALUE,
+			produces = MediaType.APPLICATION_JSON_VALUE)
+	public ResponseEntity<Map<String, Object>> overlay(HttpServletRequest httpRequest,
+			@RequestBody(required = false) GenerateRequest body) throws IOException {
+		long startNanos = System.nanoTime();
+		ResolvedGenerateRequest resolved = this.validator.validateAndResolve(body);
+
+		OverlayArtifact artifact = this.guard.withPermit(() -> buildOverlayArtifact(resolved));
+		if (isEtagCacheable(resolved)) {
+			this.preparedZipCache.put(artifact.rev() + "|" + resolved.cacheKey(), artifact.zip());
+		}
+
+		List<Map<String, Object>> warnings = artifact.project().warnings().stream()
+			.map(GenerationWarning::toMap)
+			.toList();
+
+		Map<String, Object> payload = new LinkedHashMap<>();
+		payload.put("requestId", ErrorResponses.requestId(httpRequest));
+		payload.put("filename", resolved.baseDir() + ".zip");
+		payload.put("rootDir", artifact.project().root());
+		payload.put("rev", artifact.rev());
+		payload.put("fallbackDownloadUrl",
+				this.generatorService.buildCanonicalDownloadUrl(resolved, artifact.rev()));
+		payload.put("sizeBytes", artifact.sizeBytes());
+		payload.put("fileCount", artifact.project().files().size());
+		payload.put("warnings", warnings);
+		payload.put("nextSteps", artifact.project().nextSteps());
+		payload.put("cliCommand", artifact.project().cliCommand());
+		payload.put("curlCommand", artifact.project().curlCommand());
+		payload.put("bundles", artifact.bundles());
+		payload.put("keepEntries", artifact.keepEntries());
+		payload.put("overlayFiles", artifact.overlayFiles());
+
+		long elapsedNanos = System.nanoTime() - startNanos;
+		return ResponseEntity.ok()
+			.contentType(ErrorResponses.JSON_UTF8)
+			.header(HttpHeaders.CACHE_CONTROL, "no-store")
+			.header("Server-Timing", formatServerTiming(elapsedNanos))
+			.body(payload);
+	}
+
+	private OverlayArtifact buildOverlayArtifact(ResolvedGenerateRequest resolved) throws IOException {
+		VirtualProject project = this.generatorService.generate(resolved);
+		String rev = this.sourceArchiveProvider.currentRevision();
+		List<BundleBinding> bindings = ProjectGeneratorService.bundleBindings(resolved);
+
+		Map<String, BundleBinding> bindingByRepo = new LinkedHashMap<>();
+		Map<String, BundleMeta> metaByRepo = new LinkedHashMap<>();
+		Map<String, Map<String, CompressedEntry>> ephemeralByRepo = new LinkedHashMap<>();
+		Map<String, List<String>> keepEntries = new LinkedHashMap<>();
+
+		for (BundleBinding binding : bindings) {
+			SourceArchive archive = this.sourceArchiveProvider.requireArchive(binding.repo());
+			OverlayBundleSnapshot snapshot = this.staticBundleService.inspectForOverlay(archive);
+			bindingByRepo.put(binding.repo(), binding);
+			metaByRepo.put(binding.repo(), snapshot.meta());
+			keepEntries.put(binding.repo(), new ArrayList<>());
+			if (snapshot.ephemeralCompressed() != null) {
+				ephemeralByRepo.put(binding.repo(), snapshot.ephemeralCompressed());
+			}
+		}
+
+		PreparedZip zip = DeterministicZipWriter.prepare(project, this.staticZipEntryCache,
+				ephemeralByRepo.isEmpty() ? null : ephemeralByRepo);
+		long sizeBytes = zip.measureLength();
+
+		List<Map<String, Object>> overlayFiles = new ArrayList<>();
+		Base64.Encoder b64 = Base64.getEncoder();
+
+		for (VirtualFile file : project.files()) {
+			if (file instanceof VirtualFile.SourceRefFile ref) {
+				String repo = ref.entry().repo();
+				BundleBinding binding = (repo != null) ? bindingByRepo.get(repo) : null;
+				BundleMeta meta = (repo != null) ? metaByRepo.get(repo) : null;
+				String rel = ref.entry().path();
+				if (binding != null && meta != null
+						&& file.path().equals(binding.dirPrefix() + rel)
+						&& file.executable() == ref.entry().executable()
+						&& meta.entryPaths().contains(rel)) {
+					keepEntries.get(repo).add(rel);
+					continue;
+				}
+			}
+			Map<String, Object> ov = new LinkedHashMap<>();
+			ov.put("path", file.path());
+			ov.put("contentBase64", b64.encodeToString(file.readBytes()));
+			ov.put("executable", file.executable());
+			overlayFiles.add(ov);
+		}
+
+		List<Map<String, Object>> bundles = new ArrayList<>(bindings.size());
+		for (BundleBinding binding : bindings) {
+			BundleMeta meta = metaByRepo.get(binding.repo());
+			Map<String, Object> item = new LinkedHashMap<>();
+			item.put("id", binding.repo());
+			item.put("url", "/api/v1/bundles/" + binding.repo() + "/" + rev + ".zip");
+			item.put("sha256", meta.sha256());
+			item.put("sizeBytes", meta.exactSizeBytes());
+			item.put("prefix", binding.prefix());
+			bundles.add(item);
+		}
+
+		return new OverlayArtifact(project, zip, rev, sizeBytes, bundles, keepEntries, overlayFiles);
 	}
 
 	@GetMapping("/starter.zip")
@@ -304,12 +422,12 @@ public class StarterDownloadController {
 		return total[0];
 	}
 
-	private static String formatServerTiming(long elapsedNanos) {
+	static String formatServerTiming(long elapsedNanos) {
 		double ms = Math.max(0.0, elapsedNanos / 1_000_000.0);
 		return String.format(Locale.ROOT, "build;dur=%.1f", ms);
 	}
 
-	private static boolean etagMatches(String ifNoneMatch, String currentEtag) {
+	static boolean etagMatches(String ifNoneMatch, String currentEtag) {
 		if (ifNoneMatch == null || ifNoneMatch.isBlank()) {
 			return false;
 		}
@@ -332,6 +450,16 @@ public class StarterDownloadController {
 	}
 
 	private record PreparedArtifact(VirtualProject project, PreparedZip zip) {
+	}
+
+	private record OverlayArtifact(
+			VirtualProject project,
+			PreparedZip zip,
+			String rev,
+			long sizeBytes,
+			List<Map<String, Object>> bundles,
+			Map<String, List<String>> keepEntries,
+			List<Map<String, Object>> overlayFiles) {
 	}
 
 }

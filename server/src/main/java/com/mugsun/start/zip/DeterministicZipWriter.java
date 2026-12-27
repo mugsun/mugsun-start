@@ -1,5 +1,6 @@
 package com.mugsun.start.zip;
 
+import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -7,13 +8,17 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.function.Supplier;
 import java.util.zip.Deflater;
 
 import com.mugsun.start.model.VirtualFile;
 import com.mugsun.start.model.VirtualProject;
+import com.mugsun.start.source.SourceEntry;
 import com.mugsun.start.zip.StaticZipEntryCache.CompressedEntry;
 import org.apache.commons.compress.archivers.zip.UnixStat;
 import org.apache.commons.compress.archivers.zip.Zip64Mode;
@@ -52,6 +57,15 @@ public final class DeterministicZipWriter {
 	 * 在内存中完成动态条目压缩并绑定静态预压缩条目，返回可精确计算 {@code Content-Length} 与多次流式直写的 {@link PreparedZip}。
 	 */
 	public static PreparedZip prepare(VirtualProject project, StaticZipEntryCache cache) throws IOException {
+		return prepare(project, cache, null);
+	}
+
+	/**
+	 * 同 {@link #prepare(VirtualProject, StaticZipEntryCache)}，额外支持传入请求级预压缩映射（供 {@code local-dir}
+	 * 模式下 overlay 计算与分片计算共享单次压缩结果，避免同一文件重复压缩）。
+	 */
+	public static PreparedZip prepare(VirtualProject project, StaticZipEntryCache cache,
+			Map<String, Map<String, CompressedEntry>> precomputedByRepo) throws IOException {
 		String baseDir = sanitizeBaseDir(project.root());
 		List<PreparedEntry> preparedEntries = new ArrayList<>(project.files().size());
 
@@ -59,19 +73,34 @@ public final class DeterministicZipWriter {
 		long cdBytes = 0L;
 		boolean needsZip64 = false;
 
-		Deflater deflater = StaticZipEntryCache.newRawLevel9Deflater();
+		Deflater[] deflaterHolder = new Deflater[1];
+		Supplier<Deflater> deflaterSupplier = () -> {
+			if (deflaterHolder[0] == null) {
+				deflaterHolder[0] = StaticZipEntryCache.newRawLevel9Deflater();
+			}
+			return deflaterHolder[0];
+		};
 		try {
 			for (VirtualFile file : project.files()) {
 				String rel = sanitizeRelativePath(file.path());
 				String entryName = baseDir + "/" + rel;
 				byte[] nameUtf8 = entryName.getBytes(StandardCharsets.UTF_8);
 
-				CompressedEntry compressed;
-				if (file instanceof VirtualFile.SourceRefFile ref && cache != null) {
-					compressed = cache.getOrCompress(ref.entry(), deflater);
+				CompressedEntry compressed = null;
+				if (file instanceof VirtualFile.SourceRefFile ref) {
+					if (precomputedByRepo != null && ref.entry().repo() != null) {
+						Map<String, CompressedEntry> byPath = precomputedByRepo.get(ref.entry().repo());
+						if (byPath != null) {
+							compressed = byPath.get(ref.entry().path());
+						}
+					}
+					if (compressed == null && cache != null) {
+						compressed = cache.getOrCompress(ref.entry(), deflaterSupplier);
+					}
 				}
-				else {
-					compressed = StaticZipEntryCache.compressBytes(file.path(), file.readBytes(), deflater);
+				if (compressed == null) {
+					compressed = StaticZipEntryCache.compressBytes(file.path(), file.readBytes(),
+							deflaterSupplier.get());
 				}
 
 				if (compressed.uncompressedSize() >= ZIP32_MAX_UINT || compressed.compressedSize() >= ZIP32_MAX_UINT) {
@@ -85,7 +114,9 @@ public final class DeterministicZipWriter {
 			}
 		}
 		finally {
-			deflater.end();
+			if (deflaterHolder[0] != null) {
+				deflaterHolder[0].end();
+			}
 		}
 
 		if (preparedEntries.size() >= ZIP32_MAX_ENTRIES
@@ -95,6 +126,69 @@ public final class DeterministicZipWriter {
 		}
 		long exactLength = needsZip64 ? -1L : (lfhAndDataBytes + cdBytes + EOCD_FIXED_BYTES);
 		return new PreparedZip(baseDir, List.copyOf(preparedEntries), exactLength, needsZip64);
+	}
+
+	/**
+	 * 打包单个仓库的静态不可变基础分片 ZIP（条目名直接为仓库内相对 POSIX 路径，无顶层 {@code baseDir/} 前缀），
+	 * 按 POSIX 路径升序、固定时间戳 {@link #FIXED_TIMESTAMP_MS} 与 {@code 0755}/{@code 0644} 权限位写出标准 32-bit ZIP。
+	 */
+	public static PreparedZip prepareRawEntries(List<SourceEntry> entries, StaticZipEntryCache cache)
+			throws IOException {
+		List<SourceEntry> sorted = new ArrayList<>(entries);
+		sorted.sort(Comparator.comparing(SourceEntry::path));
+		return preparePreSortedRawEntries(sorted, cache);
+	}
+
+	/**
+	 * 调用方已保证 {@code entries} 按 {@link SourceEntry#path()} 升序排列时直接组装，零拷贝零重排。
+	 */
+	public static PreparedZip preparePreSortedRawEntries(List<SourceEntry> sorted, StaticZipEntryCache cache)
+			throws IOException {
+
+		List<PreparedEntry> preparedEntries = new ArrayList<>(sorted.size());
+		long lfhAndDataBytes = 0L;
+		long cdBytes = 0L;
+		boolean needsZip64 = false;
+
+		Deflater[] deflaterHolder = new Deflater[1];
+		Supplier<Deflater> deflaterSupplier = () -> {
+			if (deflaterHolder[0] == null) {
+				deflaterHolder[0] = StaticZipEntryCache.newRawLevel9Deflater();
+			}
+			return deflaterHolder[0];
+		};
+		try {
+			for (SourceEntry entry : sorted) {
+				String rel = sanitizeRelativePath(entry.path());
+				byte[] nameUtf8 = rel.getBytes(StandardCharsets.UTF_8);
+
+				CompressedEntry compressed = (cache != null)
+						? cache.getOrCompress(entry, deflaterSupplier)
+						: StaticZipEntryCache.compressBytes(rel, entry.readAllBytes(), deflaterSupplier.get());
+
+				if (compressed.uncompressedSize() >= ZIP32_MAX_UINT || compressed.compressedSize() >= ZIP32_MAX_UINT) {
+					needsZip64 = true;
+				}
+				lfhAndDataBytes += LFH_FIXED_BYTES + nameUtf8.length + compressed.compressedSize();
+				cdBytes += CDFH_FIXED_BYTES + nameUtf8.length;
+
+				int unixMode = UnixStat.FILE_FLAG | (entry.executable() ? 0755 : 0644);
+				preparedEntries.add(new PreparedEntry(rel, unixMode, compressed));
+			}
+		}
+		finally {
+			if (deflaterHolder[0] != null) {
+				deflaterHolder[0].end();
+			}
+		}
+
+		if (preparedEntries.size() >= ZIP32_MAX_ENTRIES
+				|| lfhAndDataBytes >= ZIP32_MAX_UINT
+				|| cdBytes >= ZIP32_MAX_UINT) {
+			needsZip64 = true;
+		}
+		long exactLength = needsZip64 ? -1L : (lfhAndDataBytes + cdBytes + EOCD_FIXED_BYTES);
+		return new PreparedZip("", List.copyOf(preparedEntries), exactLength, needsZip64);
 	}
 
 	public static PreparedZip prepare(VirtualProject project) throws IOException {
@@ -146,12 +240,34 @@ public final class DeterministicZipWriter {
 			return this.exactContentLength;
 		}
 
+		/** 若 {@link #exactContentLength()} 已知则 O(1) 返回，否则零缓冲计数测量实际写出字节数 */
+		public long measureLength() throws IOException {
+			if (this.exactContentLength >= 0) {
+				return this.exactContentLength;
+			}
+			long[] total = new long[1];
+			writeTo(new OutputStream() {
+				@Override
+				public void write(int b) {
+					total[0]++;
+				}
+
+				@Override
+				public void write(byte[] b, int off, int len) {
+					total[0] += len;
+				}
+			});
+			return total[0];
+		}
+
 		public List<PreparedEntry> entries() {
 			return this.entries;
 		}
 
 		public void writeTo(OutputStream target) throws IOException {
-			try (ZipArchiveOutputStream zos = new ZipArchiveOutputStream(target)) {
+			OutputStream buffered = (target instanceof BufferedOutputStream)
+					? target : new BufferedOutputStream(target, 65_536);
+			try (ZipArchiveOutputStream zos = new ZipArchiveOutputStream(buffered)) {
 				zos.setEncoding(StandardCharsets.UTF_8.name());
 				zos.setCreateUnicodeExtraFields(ZipArchiveOutputStream.UnicodeExtraFieldPolicy.NOT_ENCODEABLE);
 				zos.setUseZip64(this.needsZip64 ? Zip64Mode.AsNeeded : Zip64Mode.Never);

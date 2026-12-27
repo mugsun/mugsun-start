@@ -81,7 +81,7 @@
 
 ## 3. 统一请求模型 `GenerateRequest`
 
-`POST /api/v1/preview`、`POST /api/v1/preview/file`（`request` 子对象）、`POST /api/v1/generate/prepare`、`GET /starter.zip` 与 `POST /starter.zip` 共用完全相同的请求语义与校验器。
+`POST /api/v1/preview`、`POST /api/v1/preview/file`（`request` 子对象）、`POST /api/v1/generate/prepare`、`POST /api/v1/generate/overlay`、`GET /starter.zip` 与 `POST /starter.zip` 共用完全相同的请求语义与校验器。
 
 ### 3.1 JSON 结构
 
@@ -351,7 +351,7 @@
 
 ---
 
-## 6. 下载预检与 ZIP 下载（`POST /api/v1/generate/prepare` & `GET|POST /starter.zip`）
+## 6. 静态分片、增量补丁与 ZIP 下载（`/api/v1/bundles/*`、`/api/v1/generate/*` & `/starter.zip`）
 
 ### 6.1 `POST /api/v1/generate/prepare`
 
@@ -419,6 +419,92 @@
 3. 保留 POSIX 可执行权限位（`0755`）：`mvnw`、`*.sh`、`scripts/*.mjs` 等脚本解压后可直接执行。
 4. 强制过滤上游脏目录/文件：`.git/`、`target/`、`node_modules/`、`dist/`、`.idea/`、`.DS_Store`、`config/application-local.yml`。
 5. 不可变归档模式下预压缩静态条目并零解压直拷贝，结合确定性流式写出，不依赖持久临时目录；写流前出错返回标准 JSON 错误体（见第 8 节）。
+
+### 6.3 `GET /api/v1/bundles/{repo}/{rev}.zip`
+
+按仓库快照提供不可变静态基础分片 ZIP，供前端持久化缓存后在浏览器端与增量补丁原始字节拼接。
+
+#### 路径参数
+
+- `repo`：仅允许 `boot`、`pc`、`app`；其余值返回 `400 INVALID_PARAMETER`（`field: "repo"`, `reason: "unsupported"`）。
+- `rev`：12 位小写十六进制快照修订号，且必须与当前服务端 `rev` 一致；格式非法或已过期不匹配时返回 `404 FILE_NOT_FOUND`。
+
+#### 响应（`200 OK` / `304 Not Modified`）
+
+- `Content-Type: application/zip`
+- `Content-Length: <精确字节数>`
+- `Cache-Control: public, max-age=31536000, immutable`
+- `ETag: "<分片 ZIP 64 位小写 SHA-256 hex>"`
+- `Server-Timing: build;dur=<ms>`
+- `X-Content-Type-Options: nosniff`
+- `X-Request-Id: <ULID>`
+- 携带匹配 `If-None-Match`（兼容强/弱 ETag 与 `*`）时返回 `304 Not Modified`（空响应体，保留 `ETag`、`Cache-Control`、`Server-Timing`、`X-Content-Type-Options` 与 `X-Request-Id`）。
+
+> 分片仅剔除敏感文件与通用研发死文件，保留全部可选模块与方言文件；不可变归档模式下直接复用 `StaticZipEntryCache` 零重压直拷贝写出，仅占用独立下载流信号量（`max-concurrent-downloads=64`），不占用构建信号量。
+
+### 6.4 `POST /api/v1/generate/overlay`
+
+返回浏览器端本地秒拼所需的轻量增量补丁清单：仅包含按参数动态渲染或改写的文件（`overlayFiles`），以及应从静态基础分片原样保留的相对路径白名单（`keepEntries`）与分片引用元数据（`bundles`）。响应开启 HTTP gzip 压缩（`>= 1KB`）。
+
+#### 请求
+
+- `Content-Type: application/json`
+- Body：`GenerateRequest`
+
+#### 响应（`200 OK`）
+
+- 响应头：`Content-Type: application/json;charset=UTF-8`、`Cache-Control: no-store`、`Server-Timing: build;dur=<ms>`、`X-Request-Id: <ULID>`（请求含 `Accept-Encoding: gzip` 时自动返回 `Content-Encoding: gzip`）。
+
+```json
+{
+  "requestId": "01J8X9Z2K4M6N8P0Q2R4S6T8V4",
+  "filename": "acme-erp.zip",
+  "rootDir": "acme-erp",
+  "rev": "c11551c5640c",
+  "fallbackDownloadUrl": "/starter.zip?rev=c11551c5640c&artifactId=acme-erp&groupId=com.acme",
+  "sizeBytes": 4792078,
+  "fileCount": 1719,
+  "warnings": [],
+  "nextSteps": {
+    "zh": ["unzip acme-erp.zip && cd acme-erp"],
+    "en": ["unzip acme-erp.zip && cd acme-erp"]
+  },
+  "cliCommand": "npx create-mugsun acme-erp --type fullstack --group-id com.acme --artifact-id acme-erp",
+  "curlCommand": "curl -fSL -o acme-erp.zip 'https://start.mugsun.com/starter.zip?type=fullstack&groupId=com.acme&artifactId=acme-erp'",
+  "bundles": [
+    {
+      "id": "boot",
+      "url": "/api/v1/bundles/boot/c11551c5640c.zip",
+      "sha256": "<64位小写hex>",
+      "sizeBytes": 4367446,
+      "prefix": "backend"
+    },
+    {
+      "id": "pc",
+      "url": "/api/v1/bundles/pc/c11551c5640c.zip",
+      "sha256": "<64位小写hex>",
+      "sizeBytes": 2078692,
+      "prefix": "frontend"
+    }
+  ],
+  "keepEntries": {
+    "boot": ["mvnw", "mugsun-boot-core/pom.xml"],
+    "pc": ["src/main.ts"]
+  },
+  "overlayFiles": [
+    {
+      "path": "README.md",
+      "contentBase64": "IyBhY21lLWVycAo=",
+      "executable": false
+    }
+  ]
+}
+```
+
+- `bundles[]`：本次形态所需分片列表（`starter-service` 返回空数组 `[]`、`keepEntries: {}`，无需拉取任何分片即可本地打包）；`prefix` 为分片在 `rootDir` 下的目录前缀（单仓工程为空串 `""`）。
+- `keepEntries`：按仓库 ID 分组的相对路径白名单，前端 Web Worker 按此从缓存分片中直接拷贝原始压缩字节流并重定位至 `<rootDir>/<prefix>/<rel>`。
+- `overlayFiles[]`：动态生成或改写文件列表（`path` 相对 `rootDir`，内容经 Base64 编码，`executable` 标明是否保留 POSIX `0755`）。
+- `fallbackDownloadUrl`：规范化 `GET /starter.zip?rev=...` 地址；浏览器不支持 Cache API/Worker、分片校验失败或拉取异常时静默回退至该地址完成下载。
 
 ---
 
@@ -498,7 +584,7 @@
 | `OPTION_NOT_APPLICABLE` | `400` | 选项不适用于当前 `projectType`（如给 `starter-service` 传 `modules` 或 `includeApp=true`） |
 | `BINARY_FILE_NOT_PREVIEWABLE` | `400` | `POST /api/v1/preview/file` 请求了二进制文件 |
 | `NOT_FOUND` | `404` | 接口路径不存在 |
-| `FILE_NOT_FOUND` | `404` | `POST /api/v1/preview/file` 指定的 `path` 不存在或为目录 |
+| `FILE_NOT_FOUND` | `404` | `POST /api/v1/preview/file` 指定的 `path` 不存在/为目录，或分片 `rev` 非法/已过期 |
 | `METHOD_NOT_ALLOWED` | `405` | HTTP 方法不支持 |
 | `NOT_ACCEPTABLE` | `406` | `Accept` 无法满足 |
 | `UNSUPPORTED_MEDIA_TYPE` | `415` | `Content-Type` 不支持 |
@@ -513,7 +599,7 @@
 
 ### 8.4 429 并发与频控约定
 
-- `/api/v1/preview`、`/api/v1/preview/file`、`/api/v1/generate/prepare` 与 `/starter.zip` 的内存构建阶段共享公平构建信号量（默认并发数 `4`，最大等待 `2s`，可配置）；`/starter.zip` 的网络流写出独立受宽松下载流信号量保护（默认并发数 `64`），避免慢速客户端阻塞全站构建与预览。
+- `/api/v1/preview`、`/api/v1/preview/file`、`/api/v1/generate/prepare`、`/api/v1/generate/overlay` 与 `/starter.zip` 的内存构建阶段共享公平构建信号量（默认并发数 `4`，最大等待 `2s`，可配置）；`/starter.zip` 与 `/api/v1/bundles/{repo}/{rev}.zip` 的网络流写出独立受宽松下载流信号量保护（默认并发数 `64`），避免慢速客户端阻塞全站构建与预览。
 - 触发保护时返回 `429 Too Many Requests`，必带：
   - `Retry-After: <正整数秒>`（默认 `5`）
   - `X-Request-Id: <ULID>`

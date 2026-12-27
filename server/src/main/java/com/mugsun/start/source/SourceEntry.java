@@ -25,6 +25,14 @@ public interface SourceEntry {
 	}
 
 	/**
+	 * 条目所属上游仓库标识（{@code "boot"} / {@code "pc"} / {@code "app"}），
+	 * 供静态基础分片与增量补丁拆分精确归属来源；未知来源返回 {@code null}。
+	 */
+	default String repo() {
+		return null;
+	}
+
+	/**
 	 * 若条目来自不可变归档快照，返回全局唯一的归档分桶标识（如 {@code boot:<sha256-prefix>}），
 	 * 供静态 ZIP 预压缩缓存零重压直拷贝；{@code local-dir} 开发模式返回 {@code null} 以实时感知本地改动。
 	 */
@@ -33,10 +41,14 @@ public interface SourceEntry {
 	}
 
 	record PathSourceEntry(String path, Path file, long size, boolean executable,
-			String immutableArchiveId) implements SourceEntry {
+			String immutableArchiveId, String repo) implements SourceEntry {
 
 		public PathSourceEntry(String path, Path file, long size, boolean executable) {
-			this(path, file, size, executable, null);
+			this(path, file, size, executable, null, null);
+		}
+
+		public PathSourceEntry(String path, Path file, long size, boolean executable, String immutableArchiveId) {
+			this(path, file, size, executable, immutableArchiveId, null);
 		}
 
 		@Override

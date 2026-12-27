@@ -1,5 +1,6 @@
 package com.mugsun.start.generator;
 
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -31,7 +32,7 @@ public class PcFrontendSlicer {
 
 	private static final String PROTECTED_PKG = "vite-plugin-static-copy";
 
-	private static final List<String> UPSTREAM_META_FILES = List.of(
+	private static final Set<String> UPSTREAM_META_FILES = Set.of(
 			"AGENTS.md",
 			"CLAUDE.md",
 			"CHANGELOG.md",
@@ -43,7 +44,7 @@ public class PcFrontendSlicer {
 	 * 已核实零引用的上游死图：
 	 * {@code avatar5.webp} 与 {@code avatar10.webp} 被 {@code art-chat-window/index.vue} 静态 import 引用，必须保留。
 	 */
-	private static final List<String> UNUSED_ASSETS = List.of(
+	private static final Set<String> UNUSED_ASSETS = Set.of(
 			"src/mock/json/chinaMap.json",
 			"src/assets/images/3d/icon1.webp",
 			"src/assets/images/avatar/avatar.webp",
@@ -55,6 +56,39 @@ public class PcFrontendSlicer {
 			"src/assets/images/avatar/avatar7.webp",
 			"src/assets/images/avatar/avatar8.webp",
 			"src/assets/images/avatar/avatar9.webp");
+
+	/**
+	 * 判断 {@code pc} 仓库内某相对路径是否属于第一档通用死文件（任何模块/交付组合下均被剔除的上游研发垃圾）。
+	 * <p>保留全部可选模块（{@code modules/{gis,track,ai}} 与对应单测）、{@code pnpm-lock.yaml}（全选模块时保留）、
+	 * {@code Dockerfile}/{@code .dockerignore}、{@code scripts/offline-icons.extra.txt} 与已引用头像。
+	 */
+	public static boolean isBundleDeadFile(String rel) {
+		if (rel == null || rel.isEmpty()) {
+			return true;
+		}
+		if (UNUSED_ASSETS.contains(rel) || UPSTREAM_META_FILES.contains(rel)) {
+			return true;
+		}
+		if (rel.startsWith("e2e") && rel.indexOf('/', 3) > 0) {
+			return true;
+		}
+		if (rel.startsWith("playwright") && rel.endsWith(".config.ts") && rel.indexOf('/') < 0) {
+			return true;
+		}
+		if (rel.startsWith("tests/unit/e2e/") || rel.startsWith("design-system/") || rel.startsWith(".github/")) {
+			return true;
+		}
+		return rel.startsWith("scripts/") && !"scripts/offline-icons.extra.txt".equals(rel);
+	}
+
+	private static boolean startsWithAny(String path, List<String> prefixes) {
+		for (String prefix : prefixes) {
+			if (path.startsWith(prefix)) {
+				return true;
+			}
+		}
+		return false;
+	}
 
 	private static final Pattern TITLE_PATTERN = Pattern.compile("<title>[^<]*</title>");
 
@@ -73,47 +107,28 @@ public class PcFrontendSlicer {
 			String prefix) {
 		Catalog catalog = this.catalogRepository.get();
 
-		// 1. 装入上游源码轻量引用
-		for (SourceEntry entry : pcArchive.listEntries()) {
-			project.putSourceRef(prefix + entry.path(), entry);
-		}
-
-		// 2. 裁剪未选模块目录、对应单测目录并汇总需要从 package.json 删除的依赖包
+		// 1. 预计算未选模块裁剪目录与待删除 npm 依赖，装入上游文件时一步跳过通用死文件与未选模块
+		List<String> excludedDirs = new ArrayList<>();
 		Set<String> npmToRemove = new LinkedHashSet<>();
 		for (ModuleSpec mod : catalog.modules().values()) {
 			if (!req.hasModule(mod.id())) {
-				project.removeDirectory(prefix + mod.pcModuleDir());
-				project.removeDirectory(prefix + "tests/unit/" + mod.id());
+				String modDir = mod.pcModuleDir();
+				excludedDirs.add(modDir.endsWith("/") ? modDir : modDir + "/");
+				excludedDirs.add("tests/unit/" + mod.id() + "/");
 				npmToRemove.addAll(mod.pcNpmRemove());
 			}
 		}
 		npmToRemove.remove(PROTECTED_PKG);
 
-		// 2.1 第一档安全瘦身：剔除上游研发/E2E/元文件与经核实 0 引用死图（保留 scripts/offline-icons.extra.txt 供单测）
-		for (String unused : UNUSED_ASSETS) {
-			project.remove(prefix + unused);
-		}
-		String e2ePrefix = prefix + "e2e";
-		String pwPrefix = prefix + "playwright";
-		project.removeIf((p) -> {
-			if (p.startsWith(e2ePrefix)) {
-				int slash = p.indexOf('/', e2ePrefix.length());
-				if (slash > 0) {
-					return true;
-				}
+		for (SourceEntry entry : pcArchive.listEntries()) {
+			String rel = entry.path();
+			if (isBundleDeadFile(rel) || startsWithAny(rel, excludedDirs)) {
+				continue;
 			}
-			return p.startsWith(pwPrefix) && p.endsWith(".config.ts") && p.indexOf('/', pwPrefix.length()) < 0;
-		});
-		project.removeDirectory(prefix + "tests/unit/e2e");
-		project.removeDirectoryExcept(prefix + "scripts/",
-				Set.of(prefix + "scripts/offline-icons.extra.txt"));
-		project.removeDirectory(prefix + "design-system/");
-		for (String meta : UPSTREAM_META_FILES) {
-			project.remove(prefix + meta);
+			project.putSourceRef(prefix + rel, entry);
 		}
 
-		// 多仓模式下移除上游自带 CI 与过时 lockfile（裁剪依赖后由 pnpm install 重新锁定）
-		project.removeDirectory(prefix + ".github");
+		// 2. 裁剪依赖后移除过时 lockfile（由 pnpm install 重新锁定）
 		if (!npmToRemove.isEmpty()) {
 			project.remove(prefix + "pnpm-lock.yaml");
 		}

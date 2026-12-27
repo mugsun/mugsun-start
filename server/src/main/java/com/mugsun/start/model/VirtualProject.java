@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
@@ -22,6 +23,8 @@ import com.mugsun.start.source.SourceEntry;
  * 保证在线预览内容与 ZIP 内文件 100% 字节一致。
  */
 public final class VirtualProject {
+
+	private static final Map<String, Pattern> GLOB_PATTERN_CACHE = new ConcurrentHashMap<>();
 
 	private final String root;
 
@@ -100,7 +103,7 @@ public final class VirtualProject {
 
 	public void removeDirectory(String dirPrefix) {
 		String normalized = dirPrefix.endsWith("/") ? dirPrefix : dirPrefix + "/";
-		this.files.keySet().removeIf((p) -> p.startsWith(normalized));
+		this.files.subMap(normalized, true, prefixUpperBound(normalized), false).clear();
 		this.keyFiles.removeIf((p) -> p.startsWith(normalized));
 	}
 
@@ -110,7 +113,9 @@ public final class VirtualProject {
 	public void removeDirectoryExcept(String dirPrefix, Set<String> keepPaths) {
 		String normalized = dirPrefix.endsWith("/") ? dirPrefix : dirPrefix + "/";
 		Set<String> keep = (keepPaths == null) ? Set.of() : keepPaths;
-		this.files.keySet().removeIf((p) -> p.startsWith(normalized) && !keep.contains(p));
+		this.files.subMap(normalized, true, prefixUpperBound(normalized), false)
+			.keySet()
+			.removeIf((p) -> !keep.contains(p));
 		this.keyFiles.removeIf((p) -> p.startsWith(normalized) && !keep.contains(p));
 	}
 
@@ -126,10 +131,23 @@ public final class VirtualProject {
 	 * 按 POSIX glob 规则删除匹配文件（支持 {@code **}、{@code *}、{@code ?}）。
 	 */
 	public void removeByGlob(String basePrefix, String glob) {
-		String fullGlob = (basePrefix == null || basePrefix.isEmpty()) ? glob : basePrefix + glob;
-		Pattern pattern = globToRegex(fullGlob);
-		this.files.keySet().removeIf((p) -> pattern.matcher(p).matches());
+		String prefix = (basePrefix == null) ? "" : basePrefix;
+		String fullGlob = prefix.isEmpty() ? glob : prefix + glob;
+		Pattern pattern = GLOB_PATTERN_CACHE.computeIfAbsent(fullGlob, VirtualProject::globToRegex);
+		if (!prefix.isEmpty()) {
+			this.files.subMap(prefix, true, prefixUpperBound(prefix), false)
+				.keySet()
+				.removeIf((p) -> pattern.matcher(p).matches());
+		}
+		else {
+			this.files.keySet().removeIf((p) -> pattern.matcher(p).matches());
+		}
 		this.keyFiles.removeIf((p) -> pattern.matcher(p).matches());
+	}
+
+	private static String prefixUpperBound(String prefix) {
+		int last = prefix.length() - 1;
+		return prefix.substring(0, last) + (char) (prefix.charAt(last) + 1);
 	}
 
 	public Collection<VirtualFile> files() {

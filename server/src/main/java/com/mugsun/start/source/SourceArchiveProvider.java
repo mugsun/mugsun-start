@@ -497,7 +497,7 @@ public class SourceArchiveProvider {
 						}
 						boolean exec = SourceFilter.isExecutable(rel, file);
 						entries.add(new SourceEntry.PathSourceEntry(rel, file, attrs.size(), exec,
-								DirectorySourceArchive.this.archiveId));
+								DirectorySourceArchive.this.archiveId, DirectorySourceArchive.this.repo));
 						return FileVisitResult.CONTINUE;
 					}
 				});

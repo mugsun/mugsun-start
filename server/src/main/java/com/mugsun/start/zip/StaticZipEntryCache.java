@@ -3,10 +3,12 @@ package com.mugsun.start.zip;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 import java.util.zip.CRC32;
 import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
@@ -56,9 +58,17 @@ public class StaticZipEntryCache {
 	 * 不可变归档条目走内存缓存零重压直返；{@code local-dir} 开发条目现场压缩保持字节一致性。
 	 */
 	public CompressedEntry getOrCompress(SourceEntry entry, Deflater reusableDeflater) throws IOException {
+		return getOrCompress(entry, reusableDeflater != null ? () -> reusableDeflater : null);
+	}
+
+	/**
+	 * 惰性 {@link Deflater} 重载：缓存 100% 命中时完全不分配本地 zlib {@code Deflater} 资源。
+	 */
+	public CompressedEntry getOrCompress(SourceEntry entry, Supplier<Deflater> deflaterSupplier) throws IOException {
 		String archiveId = entry.immutableArchiveId();
 		if (archiveId == null || archiveId.isEmpty()) {
-			return compressBytes(entry.path(), entry.readAllBytes(), reusableDeflater);
+			Deflater deflater = (deflaterSupplier != null) ? deflaterSupplier.get() : null;
+			return compressBytes(entry.path(), entry.readAllBytes(), deflater);
 		}
 		ConcurrentHashMap<String, CompressedEntry> bucket = this.archiveBuckets.get(archiveId,
 				(k) -> new ConcurrentHashMap<>());
@@ -71,7 +81,8 @@ public class StaticZipEntryCache {
 		try {
 			return bucket.computeIfAbsent(entry.path(), (p) -> {
 				try {
-					return compressBytes(entry.path(), entry.readAllBytes(), reusableDeflater);
+					Deflater deflater = (deflaterSupplier != null) ? deflaterSupplier.get() : null;
+					return compressBytes(entry.path(), entry.readAllBytes(), deflater);
 				}
 				catch (IOException ex) {
 					throw new UncheckedIOException(ex);
@@ -90,16 +101,34 @@ public class StaticZipEntryCache {
 		if (archive == null || !archive.isReady() || !archive.immutable()) {
 			return 0;
 		}
+		return warmEntries(archive.listEntries());
+	}
+
+	/**
+	 * 预热指定不可变条目集合（单个惰性复用 {@link Deflater} 并在 {@code finally} 中释放本地内存）。
+	 */
+	public int warmEntries(List<SourceEntry> entries) throws IOException {
+		if (entries == null || entries.isEmpty()) {
+			return 0;
+		}
 		int count = 0;
-		Deflater deflater = newRawLevel9Deflater();
+		Deflater[] holder = new Deflater[1];
+		Supplier<Deflater> supplier = () -> {
+			if (holder[0] == null) {
+				holder[0] = newRawLevel9Deflater();
+			}
+			return holder[0];
+		};
 		try {
-			for (SourceEntry entry : archive.listEntries()) {
-				getOrCompress(entry, deflater);
+			for (SourceEntry entry : entries) {
+				getOrCompress(entry, supplier);
 				count++;
 			}
 		}
 		finally {
-			deflater.end();
+			if (holder[0] != null) {
+				holder[0].end();
+			}
 		}
 		return count;
 	}

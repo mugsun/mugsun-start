@@ -34,13 +34,47 @@ public class BootPlatformSlicer {
 
 	private static final Pattern MODULES_BLOCK = Pattern.compile("<modules>[\\s\\S]*?</modules>");
 
-	private static final List<String> UPSTREAM_META_FILES = List.of(
+	private static final Set<String> UPSTREAM_META_FILES = Set.of(
 			"AGENTS.md",
 			"CLAUDE.md",
 			"CHANGELOG.md",
 			"README_EN.md",
 			"CONTRIBUTING.md",
 			".gitleaks.toml");
+
+	/**
+	 * 判断 {@code boot} 仓库内某相对路径是否属于第一档通用死文件（任何模块/方言/形态组合下均被剔除的上游研发垃圾）。
+	 * <p>保留全部可选模块（{@code gis}/{@code track}/{@code ai}）、所有方言迁移、单测守卫文件与
+	 * {@code docs/demo/readonly-endpoints.md}（三模块全选时保留）。
+	 */
+	public static boolean isBundleDeadFile(String rel) {
+		if (rel == null || rel.isEmpty()) {
+			return true;
+		}
+		if (rel.startsWith("scripts/") && !"scripts/check-banned-dependencies.sh".equals(rel)) {
+			return true;
+		}
+		if (rel.startsWith("docs/")
+				&& !"docs/demo/sql/demo-accounts.sql".equals(rel)
+				&& !"docs/demo/readonly-endpoints.md".equals(rel)) {
+			return true;
+		}
+		if (rel.startsWith("deploy/demo/") || rel.startsWith(".github/")) {
+			return true;
+		}
+		return "docker-compose.demo.yml".equals(rel)
+				|| "docker-compose.full.yml".equals(rel)
+				|| UPSTREAM_META_FILES.contains(rel);
+	}
+
+	private static boolean startsWithAny(String path, List<String> prefixes) {
+		for (String prefix : prefixes) {
+			if (path.startsWith(prefix)) {
+				return true;
+			}
+		}
+		return false;
+	}
 
 	private final CatalogRepository catalogRepository;
 
@@ -55,37 +89,37 @@ public class BootPlatformSlicer {
 		String bizArtifactId = req.artifactId() + "-biz";
 		String bizPackage = req.effectiveBizPackage();
 
-		// 1. 以轻量引用装入全部非垃圾上游文件
-		for (SourceEntry entry : bootArchive.listEntries()) {
-			project.putSourceRef(prefix + entry.path(), entry);
-		}
-
-		// 2. 按 catalog.json 裁剪未选模块目录、强耦合测试与 Surefire execution
+		// 1. 预计算未选模块目录前缀，装入上游文件时一步跳过通用死文件与未选模块，避免无效建树与删树
+		List<String> excludedModuleDirs = new ArrayList<>();
 		Set<String> removedExecutions = new LinkedHashSet<>();
 		for (ModuleSpec mod : catalog.modules().values()) {
 			if (!req.hasModule(mod.id())) {
-				project.removeDirectory(prefix + mod.bootModuleDir());
-				for (String glob : mod.serverTestGlobs()) {
-					project.removeByGlob(prefix + "mugsun-boot-server/", glob);
-				}
+				String dir = mod.bootModuleDir();
+				excludedModuleDirs.add(dir.endsWith("/") ? dir : dir + "/");
 				removedExecutions.addAll(mod.serverSurefireExecutionsRemove());
 			}
 		}
 
-		// 2.1 第一档安全瘦身（绝不删 V1__baseline.sql 与 mugsun-boot-core/src/test，保留单测守卫依赖文件）
-		project.removeDirectoryExcept(prefix + "scripts/",
-				Set.of(prefix + "scripts/check-banned-dependencies.sh"));
-		Set<String> keepDocs = new LinkedHashSet<>();
-		keepDocs.add(prefix + "docs/demo/sql/demo-accounts.sql");
-		if (req.hasModule("gis") && req.hasModule("track") && req.hasModule("ai")) {
-			keepDocs.add(prefix + "docs/demo/readonly-endpoints.md");
+		for (SourceEntry entry : bootArchive.listEntries()) {
+			String rel = entry.path();
+			if (isBundleDeadFile(rel) || startsWithAny(rel, excludedModuleDirs)) {
+				continue;
+			}
+			project.putSourceRef(prefix + rel, entry);
 		}
-		project.removeDirectoryExcept(prefix + "docs/", keepDocs);
-		project.removeDirectory(prefix + "deploy/demo/");
-		project.remove(prefix + "docker-compose.demo.yml");
-		project.remove(prefix + "docker-compose.full.yml");
-		for (String meta : UPSTREAM_META_FILES) {
-			project.remove(prefix + meta);
+
+		// 2. 按 catalog.json 裁剪 mugsun-boot-server 内强耦合测试文件
+		for (ModuleSpec mod : catalog.modules().values()) {
+			if (!req.hasModule(mod.id())) {
+				for (String glob : mod.serverTestGlobs()) {
+					project.removeByGlob(prefix + "mugsun-boot-server/", glob);
+				}
+			}
+		}
+
+		// 2.1 条件文档瘦身（三模块全选时保留 docs/demo/readonly-endpoints.md，否则剔除）
+		if (!(req.hasModule("gis") && req.hasModule("track") && req.hasModule("ai"))) {
+			project.remove(prefix + "docs/demo/readonly-endpoints.md");
 		}
 
 		// 3. 改写根 pom.xml（精确 <modules>：core + 所选模块 + <artifactId>-biz + server）
