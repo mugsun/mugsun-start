@@ -52,6 +52,7 @@ mugsun:
       max-nodes: 5000
       max-file-bytes: 262144
       max-concurrent: ${MUGSUN_START_MAX_CONCURRENT:4}
+      max-concurrent-downloads: ${MUGSUN_START_MAX_CONCURRENT_DOWNLOADS:64}
       acquire-timeout: ${MUGSUN_START_ACQUIRE_TIMEOUT:2s}
       retry-after-seconds: ${MUGSUN_START_RETRY_AFTER_SECONDS:5}
       cache:

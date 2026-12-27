@@ -10,7 +10,7 @@
 - **JSON 编码**：所有 JSON 响应 `Content-Type: application/json;charset=UTF-8`，字段名严格使用 camelCase，由 Jackson 3（`tools.jackson.*`）序列化。
 - **国际化**：服务端读取请求头 `Accept-Language`（`en` / `en-*` 返回英文，其余默认简体中文 `zh`），决定错误体 `message`、`details[].message` 的语言；双语结构字段（如 `name: { zh, en }`、`warnings[].message: { zh, en }`、`nextSteps: { zh, en }`）始终返回完整中英文对象。
 - **请求追踪 `X-Request-Id`**：每个请求分配一个 26 位 ULID，并在**所有响应**（含 `200`、`304`、`4xx`、`429`、`5xx` 与 `/starter.zip`）响应头中返回 `X-Request-Id`。
-- **CORS**：由 `MUGSUN_START_CORS_ORIGINS`（逗号分隔，默认 `http://localhost:3093`）控制，暴露响应头 `Content-Disposition`、`ETag`、`X-Request-Id`、`Retry-After`。
+- **CORS**：由 `MUGSUN_START_CORS_ORIGINS`（逗号分隔，默认 `http://localhost:3093`）控制，暴露响应头 `Content-Disposition`、`ETag`、`X-Request-Id`、`Retry-After`、`Server-Timing`。
 - **无状态**：服务端不依赖数据库、Redis 或 HTTP Session。
 
 ---
@@ -81,7 +81,7 @@
 
 ## 3. 统一请求模型 `GenerateRequest`
 
-`POST /api/v1/preview`、`POST /api/v1/preview/file`（`request` 子对象）、`GET /starter.zip` 与 `POST /starter.zip` 共用完全相同的请求语义与校验器。
+`POST /api/v1/preview`、`POST /api/v1/preview/file`（`request` 子对象）、`POST /api/v1/generate/prepare`、`GET /starter.zip` 与 `POST /starter.zip` 共用完全相同的请求语义与校验器。
 
 ### 3.1 JSON 结构
 
@@ -351,35 +351,74 @@
 
 ---
 
-## 6. `GET /starter.zip` & `POST /starter.zip`
+## 6. 下载预检与 ZIP 下载（`POST /api/v1/generate/prepare` & `GET|POST /starter.zip`）
 
-流式生成并下载确定性工程 ZIP 压缩包。受并发信号量保护。
+### 6.1 `POST /api/v1/generate/prepare`
 
-### 请求方式
+下载前的轻量同步校验与预热端点：执行参数校验、内存建树与确定性 ZIP 预装配（动态条目压缩 + 静态预压缩条目直拷贝），将轻量 `PreparedZip` 缓存 30 秒，并返回带当前快照版本 `rev` 的规范化 `GET` 下载地址与精确字节大小，供浏览器直接触发原生下载条并提前弹出后续启动指引。
+
+#### 请求
+
+- `Content-Type: application/json`
+- Body：`GenerateRequest`
+
+#### 响应（`200 OK`）
+
+- 响应头：`Content-Type: application/json;charset=UTF-8`、`Cache-Control: no-store`、`Server-Timing: build;dur=<ms>`、`X-Request-Id: <ULID>`
+
+```json
+{
+  "requestId": "01J8X9Z2K4M6N8P0Q2R4S6T8V3",
+  "downloadUrl": "/starter.zip?rev=88c9219d89e6&artifactId=acme-erp&groupId=com.acme",
+  "filename": "acme-erp.zip",
+  "sizeBytes": 5038041,
+  "fileCount": 1719,
+  "rev": "88c9219d89e6",
+  "warnings": [],
+  "nextSteps": {
+    "zh": ["unzip acme-erp.zip && cd acme-erp"],
+    "en": ["unzip acme-erp.zip && cd acme-erp"]
+  },
+  "cliCommand": "npx create-mugsun acme-erp --type fullstack --group-id com.acme --artifact-id acme-erp",
+  "curlCommand": "curl -fSL -o acme-erp.zip 'https://start.mugsun.com/starter.zip?type=fullstack&groupId=com.acme&artifactId=acme-erp'"
+}
+```
+
+> `downloadUrl` 以 `rev` 居首、其余非默认参数按 ASCII 升序稳定拼接，保证与 `POST /starter.zip` 产出 ZIP 100% 字节一致且利于边缘缓存命中。
+
+### 6.2 `GET /starter.zip` & `POST /starter.zip`
+
+流式生成并下载确定性工程 ZIP 压缩包。构建信号量仅包裹内存建树与动态条目压缩阶段（热态 `<15 ms`），网络流写出移至独立下载流并发保护内执行。
+
+#### 请求方式
 
 | 方法 | `Content-Type` | 参数位置 |
 | --- | --- | --- |
-| `GET /starter.zip` | 无 | URL Query 参数（见 3.2 映射表） |
+| `GET /starter.zip` | 无 | URL Query 参数（见 3.2 映射表；可选 `rev=<当前快照版本>` 启用不可变强缓存） |
 | `POST /starter.zip` | `application/json` | JSON 请求体（`GenerateRequest`） |
 | `POST /starter.zip` | `application/x-www-form-urlencoded` | 表单字段（同 Query 映射表） |
 
 > `POST /starter.zip` 收到其它 `Content-Type`（如 `text/plain`、`multipart/form-data`）返回 `415 UNSUPPORTED_MEDIA_TYPE`。
 
-### 响应（`200 OK`）
+#### 响应（`200 OK` / `304 Not Modified`）
 
 - `Content-Type: application/zip`
+- `Content-Length: <精确字节数>`（开写前已确定，浏览器可即时展示原生下载进度条）
 - `Content-Disposition: attachment; filename="<baseDir>.zip"; filename*=UTF-8''<baseDir>.zip`
+- `Server-Timing: build;dur=<ms>`
 - `X-Request-Id: <ULID>`
-- `Cache-Control: no-store`
 - `X-Content-Type-Options: nosniff`
+- **缓存与条件请求**：
+  - `GET /starter.zip?rev=<currentRev>&...`（`rev` 匹配服务端当前快照版本）：返回 `Cache-Control: public, max-age=86400, immutable` 与 `ETag: "<ZIP SHA-256 hex>"`；当请求携带匹配的 `If-None-Match`（兼容强/弱 ETag 与 `*`）时返回 `304 Not Modified`（空响应体，保留 `ETag`、`Cache-Control`、`Server-Timing`、`X-Request-Id`）。
+  - 无 `rev`、过期/不匹配 `rev` 或 `POST /starter.zip`：返回 `Cache-Control: no-store`（不带 `ETag`）。
 
-### 确定性与打包纪律
+#### 确定性与打包纪律
 
 1. 所有条目统一位于 `<baseDir>/` 根目录下，使用 `/` 分隔符且严禁出现 `..` 或绝对路径。
 2. 条目按 POSIX 路径升序写入 `ZipOutputStream`，使用固定时间戳 `2026-01-01T00:00:00Z`（epoch ms `1767225600000`），保证相同输入产出完全一致的字节流与 SHA-256。
 3. 保留 POSIX 可执行权限位（`0755`）：`mvnw`、`*.sh`、`scripts/*.mjs` 等脚本解压后可直接执行。
 4. 强制过滤上游脏目录/文件：`.git/`、`target/`、`node_modules/`、`dist/`、`.idea/`、`.DS_Store`、`config/application-local.yml`。
-5. 流式写出，不依赖持久临时目录；若写流前发生错误则返回标准 JSON 错误体（见第 8 节）。
+5. 不可变归档模式下预压缩静态条目并零解压直拷贝，结合确定性流式写出，不依赖持久临时目录；写流前出错返回标准 JSON 错误体（见第 8 节）。
 
 ---
 
@@ -474,7 +513,7 @@
 
 ### 8.4 429 并发与频控约定
 
-- `/api/v1/preview`、`/api/v1/preview/file` 与 `/starter.zip` 共享公平并发信号量（默认并发数 `4`，最大等待 `2s`，可配置）及可选单 IP 速率保护。
+- `/api/v1/preview`、`/api/v1/preview/file`、`/api/v1/generate/prepare` 与 `/starter.zip` 的内存构建阶段共享公平构建信号量（默认并发数 `4`，最大等待 `2s`，可配置）；`/starter.zip` 的网络流写出独立受宽松下载流信号量保护（默认并发数 `64`），避免慢速客户端阻塞全站构建与预览。
 - 触发保护时返回 `429 Too Many Requests`，必带：
   - `Retry-After: <正整数秒>`（默认 `5`）
   - `X-Request-Id: <ULID>`

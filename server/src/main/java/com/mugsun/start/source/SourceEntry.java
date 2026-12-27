@@ -24,7 +24,20 @@ public interface SourceEntry {
 		}
 	}
 
-	record PathSourceEntry(String path, Path file, long size, boolean executable) implements SourceEntry {
+	/**
+	 * 若条目来自不可变归档快照，返回全局唯一的归档分桶标识（如 {@code boot:<sha256-prefix>}），
+	 * 供静态 ZIP 预压缩缓存零重压直拷贝；{@code local-dir} 开发模式返回 {@code null} 以实时感知本地改动。
+	 */
+	default String immutableArchiveId() {
+		return null;
+	}
+
+	record PathSourceEntry(String path, Path file, long size, boolean executable,
+			String immutableArchiveId) implements SourceEntry {
+
+		public PathSourceEntry(String path, Path file, long size, boolean executable) {
+			this(path, file, size, executable, null);
+		}
 
 		@Override
 		public InputStream openStream() throws IOException {

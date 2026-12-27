@@ -34,6 +34,14 @@ public class BootPlatformSlicer {
 
 	private static final Pattern MODULES_BLOCK = Pattern.compile("<modules>[\\s\\S]*?</modules>");
 
+	private static final List<String> UPSTREAM_META_FILES = List.of(
+			"AGENTS.md",
+			"CLAUDE.md",
+			"CHANGELOG.md",
+			"README_EN.md",
+			"CONTRIBUTING.md",
+			".gitleaks.toml");
+
 	private final CatalogRepository catalogRepository;
 
 	public BootPlatformSlicer(CatalogRepository catalogRepository) {
@@ -62,6 +70,22 @@ public class BootPlatformSlicer {
 				}
 				removedExecutions.addAll(mod.serverSurefireExecutionsRemove());
 			}
+		}
+
+		// 2.1 第一档安全瘦身（绝不删 V1__baseline.sql 与 mugsun-boot-core/src/test，保留单测守卫依赖文件）
+		project.removeDirectoryExcept(prefix + "scripts/",
+				Set.of(prefix + "scripts/check-banned-dependencies.sh"));
+		Set<String> keepDocs = new LinkedHashSet<>();
+		keepDocs.add(prefix + "docs/demo/sql/demo-accounts.sql");
+		if (req.hasModule("gis") && req.hasModule("track") && req.hasModule("ai")) {
+			keepDocs.add(prefix + "docs/demo/readonly-endpoints.md");
+		}
+		project.removeDirectoryExcept(prefix + "docs/", keepDocs);
+		project.removeDirectory(prefix + "deploy/demo/");
+		project.remove(prefix + "docker-compose.demo.yml");
+		project.remove(prefix + "docker-compose.full.yml");
+		for (String meta : UPSTREAM_META_FILES) {
+			project.remove(prefix + meta);
 		}
 
 		// 3. 改写根 pom.xml（精确 <modules>：core + 所选模块 + <artifactId>-biz + server）

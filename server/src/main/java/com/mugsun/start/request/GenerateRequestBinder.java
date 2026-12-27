@@ -39,17 +39,17 @@ public final class GenerateRequestBinder {
 
 		GenerateRequest.AppOptions app = new GenerateRequest.AppOptions();
 		boolean hasApp = false;
-		hasApp |= setIfPresent(params, "appName", app::setAppName);
-		hasApp |= setIfPresent(params, "appSlug", app::setAppSlug);
-		hasApp |= setIfPresent(params, "adapter", app::setAdapter);
-		hasApp |= setIfPresent(params, "apiBaseUrl", app::setApiBaseUrl);
-		hasApp |= setIfPresent(params, "wxAppId", app::setWxAppId);
-		hasApp |= setIfPresent(params, "harmonyBundleName", app::setHarmonyBundleName);
-		hasApp |= setIfPresent(params, "dcloudAppId", app::setDcloudAppId);
-		hasApp |= setIfPresent(params, "companyName", app::setCompanyName);
-		hasApp |= setIfPresent(params, "icpNumber", app::setIcpNumber);
-		hasApp |= setIfPresent(params, "contactEmail", app::setContactEmail);
-		Boolean cleanDemo = boolParam(params, "cleanDemo");
+		hasApp |= setIfPresent(params, "appName", "appOptions.appName", app::setAppName);
+		hasApp |= setIfPresent(params, "appSlug", "appOptions.appSlug", app::setAppSlug);
+		hasApp |= setIfPresent(params, "adapter", "appOptions.adapter", app::setAdapter);
+		hasApp |= setIfPresent(params, "apiBaseUrl", "appOptions.apiBaseUrl", app::setApiBaseUrl);
+		hasApp |= setIfPresent(params, "wxAppId", "appOptions.wxAppId", app::setWxAppId);
+		hasApp |= setIfPresent(params, "harmonyBundleName", "appOptions.harmonyBundleName", app::setHarmonyBundleName);
+		hasApp |= setIfPresent(params, "dcloudAppId", "appOptions.dcloudAppId", app::setDcloudAppId);
+		hasApp |= setIfPresent(params, "companyName", "appOptions.companyName", app::setCompanyName);
+		hasApp |= setIfPresent(params, "icpNumber", "appOptions.icpNumber", app::setIcpNumber);
+		hasApp |= setIfPresent(params, "contactEmail", "appOptions.contactEmail", app::setContactEmail);
+		Boolean cleanDemo = boolParam(params, "cleanDemo", "appOptions.cleanDemo");
 		if (cleanDemo != null) {
 			app.setCleanDemo(cleanDemo);
 			hasApp = true;
@@ -60,17 +60,17 @@ public final class GenerateRequestBinder {
 
 		GenerateRequest.DeliveryOptions delivery = new GenerateRequest.DeliveryOptions();
 		boolean hasDelivery = false;
-		Boolean dockerCompose = boolParam(params, "dockerCompose");
+		Boolean dockerCompose = boolParam(params, "dockerCompose", "deliveryOptions.dockerCompose");
 		if (dockerCompose != null) {
 			delivery.setDockerCompose(dockerCompose);
 			hasDelivery = true;
 		}
-		Boolean dockerfile = boolParam(params, "dockerfile");
+		Boolean dockerfile = boolParam(params, "dockerfile", "deliveryOptions.dockerfile");
 		if (dockerfile != null) {
 			delivery.setDockerfile(dockerfile);
 			hasDelivery = true;
 		}
-		Boolean githubCi = boolParam(params, "githubCi");
+		Boolean githubCi = boolParam(params, "githubCi", "deliveryOptions.githubCi");
 		if (githubCi != null) {
 			delivery.setGithubCi(githubCi);
 			hasDelivery = true;
@@ -81,9 +81,12 @@ public final class GenerateRequestBinder {
 		return req;
 	}
 
-	private static boolean setIfPresent(Map<String, String[]> params, String key,
+	private static boolean setIfPresent(Map<String, String[]> params, String key, String dottedAlias,
 			java.util.function.Consumer<String> setter) {
 		String val = first(params, key);
+		if (val == null && dottedAlias != null) {
+			val = first(params, dottedAlias);
+		}
 		if (val != null) {
 			setter.accept(val);
 			return true;
@@ -120,7 +123,14 @@ public final class GenerateRequestBinder {
 	}
 
 	private static Boolean boolParam(Map<String, String[]> params, String key) {
+		return boolParam(params, key, null);
+	}
+
+	private static Boolean boolParam(Map<String, String[]> params, String key, String dottedAlias) {
 		String raw = first(params, key);
+		if (raw == null && dottedAlias != null) {
+			raw = first(params, dottedAlias);
+		}
 		if (raw == null || raw.isBlank()) {
 			return null;
 		}

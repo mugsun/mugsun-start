@@ -5,7 +5,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 
 import com.mugsun.start.catalog.CatalogModels.Catalog;
 import com.mugsun.start.catalog.CatalogModels.DatabaseSpec;
@@ -469,6 +471,155 @@ public class ProjectGeneratorService {
 		}
 		String url = this.properties.getPublicBaseUrl() + "/starter.zip?" + query;
 		return "curl -fSL -o " + shellArg(req.baseDir() + ".zip") + " '" + url + "'";
+	}
+
+	/**
+	 * 构造带快照版本号 {@code rev} 的规范化相对下载路径：{@code /starter.zip?rev=<rev>&...}。
+	 * <ul>
+	 * <li>{@code rev} 固定居首，其余仅携带所有非默认参数并按参数名 ASCII 升序稳定排序（利于 CDN/ESA 边缘缓存命中）；</li>
+	 * <li>完整无损保留所有用户配置项（含 {@code appOptions.*}、空 {@code starters=}、布尔 {@code dockerCompose=false}
+	 * 及非默认 {@code description}），保证 {@code GET downloadUrl} 产出的 ZIP 与 {@code POST /starter.zip} 100% 字节一致。</li>
+	 * </ul>
+	 */
+	public String buildCanonicalDownloadUrl(ResolvedGenerateRequest req, String rev) {
+		var defaults = this.catalogRepository.get().defaults();
+		boolean isMobileOnly = "mobile-app".equals(req.projectType().id());
+		TreeMap<String, String> params = new TreeMap<>();
+
+		if (!req.projectType().id().equals(defaults.projectType())) {
+			params.put("projectType", req.projectType().id());
+		}
+
+		if (!isMobileOnly) {
+			if (!req.groupId().equals(defaults.groupId())) {
+				params.put("groupId", req.groupId());
+			}
+			if (!req.artifactId().equals(defaults.artifactId())) {
+				params.put("artifactId", req.artifactId());
+			}
+			String defaultName = req.artifactId().isBlank() ? defaults.name() : req.artifactId();
+			if (!req.name().equals(defaultName)) {
+				params.put("name", req.name());
+			}
+			if (!req.version().equals(defaults.version())) {
+				params.put("version", req.version());
+			}
+			String defaultBaseDir = req.artifactId().isBlank() ? defaults.baseDir() : req.artifactId();
+			if (!req.baseDir().equals(defaultBaseDir)) {
+				params.put("baseDir", req.baseDir());
+			}
+			if (!req.description().equals(defaults.description().zh())) {
+				params.put("description", req.description());
+			}
+			String derivedPkg = derivePackageName(req.groupId(), req.artifactId());
+			if (!req.packageName().equals(derivedPkg)) {
+				params.put("packageName", req.packageName());
+			}
+		}
+		else {
+			if (!req.artifactId().equals(req.appOptions().appSlug())) {
+				params.put("artifactId", req.artifactId());
+			}
+			if (!req.name().equals(req.appOptions().appName())) {
+				params.put("name", req.name());
+			}
+			String defaultBaseDir = req.artifactId().isBlank() ? defaults.baseDir() : req.artifactId();
+			if (!req.baseDir().equals(defaultBaseDir)) {
+				params.put("baseDir", req.baseDir());
+			}
+		}
+
+		if (req.projectType().supportsBizPackage() && !req.bizPackage().equals(defaults.bizPackage())) {
+			params.put("bizPackage", req.bizPackage());
+		}
+		if (req.projectType().supportsDatabase() && req.database() != null
+				&& !req.database().id().equals(defaults.database())) {
+			params.put("database", req.database().id());
+		}
+		if (req.projectType().supportsModules() && !req.modules().equals(defaults.modules())) {
+			params.put("modules", String.join(",", req.modules()));
+		}
+		if (req.projectType().supportsStarters() && !req.starters().equals(defaults.starters())) {
+			params.put("starters", String.join(",", req.starters()));
+		}
+		if (req.projectType().supportsAppAddon() && req.includeApp() != defaults.includeApp()) {
+			params.put("includeApp", Boolean.toString(req.includeApp()));
+		}
+
+		if (req.needsApp()) {
+			var app = req.appOptions();
+			var appDef = defaults.appOptions();
+			if (!app.appName().equals(appDef.appName())) {
+				params.put("appName", app.appName());
+			}
+			if (!app.appSlug().equals(appDef.appSlug())) {
+				params.put("appSlug", app.appSlug());
+			}
+			if (!app.adapter().equals(appDef.adapter())) {
+				params.put("adapter", app.adapter());
+			}
+			if (!app.apiBaseUrl().equals(appDef.apiBaseUrl())) {
+				params.put("apiBaseUrl", app.apiBaseUrl());
+			}
+			if (!app.wxAppId().equals(appDef.wxAppId())) {
+				params.put("wxAppId", app.wxAppId());
+			}
+			if (!app.harmonyBundleName().equals(appDef.harmonyBundleName())) {
+				params.put("harmonyBundleName", app.harmonyBundleName());
+			}
+			if (!app.dcloudAppId().equals(appDef.dcloudAppId())) {
+				params.put("dcloudAppId", app.dcloudAppId());
+			}
+			if (!app.companyName().equals(appDef.companyName())) {
+				params.put("companyName", app.companyName());
+			}
+			if (!app.icpNumber().equals(appDef.icpNumber())) {
+				params.put("icpNumber", app.icpNumber());
+			}
+			if (!app.contactEmail().equals(appDef.contactEmail())) {
+				params.put("contactEmail", app.contactEmail());
+			}
+			if (app.cleanDemo() != appDef.cleanDemo()) {
+				params.put("cleanDemo", Boolean.toString(app.cleanDemo()));
+			}
+		}
+
+		if (req.projectType().supportsDeliveryOptions()) {
+			var del = req.deliveryOptions();
+			var delDef = defaults.deliveryOptions();
+			if (del.dockerCompose() != delDef.dockerCompose()) {
+				params.put("dockerCompose", Boolean.toString(del.dockerCompose()));
+			}
+			if (del.dockerfile() != delDef.dockerfile()) {
+				params.put("dockerfile", Boolean.toString(del.dockerfile()));
+			}
+			if (del.githubCi() != delDef.githubCi()) {
+				params.put("githubCi", Boolean.toString(del.githubCi()));
+			}
+		}
+
+		StringBuilder url = new StringBuilder("/starter.zip?rev=").append(urlEncodePathQuery(rev));
+		for (Map.Entry<String, String> entry : params.entrySet()) {
+			url.append('&').append(urlEncodePathQuery(entry.getKey()))
+				.append('=').append(urlEncodePathQuery(entry.getValue()));
+		}
+		return url.toString();
+	}
+
+	private static String derivePackageName(String groupId, String artifactId) {
+		String g = groupId == null ? "" : groupId.trim();
+		String a = artifactId == null ? "" : artifactId.trim().replace('-', '_').toLowerCase(Locale.ROOT);
+		if (g.isEmpty()) {
+			return a;
+		}
+		if (a.isEmpty()) {
+			return g;
+		}
+		return g + "." + a;
+	}
+
+	private static String urlEncodePathQuery(String s) {
+		return URLEncoder.encode(s, StandardCharsets.UTF_8).replace("+", "%20");
 	}
 
 	private static boolean isCustomDescription(String description,

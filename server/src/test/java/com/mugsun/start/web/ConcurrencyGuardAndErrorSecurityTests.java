@@ -122,6 +122,8 @@ class ConcurrencyGuardAndErrorSecurityTests {
 				post("/api/v1/preview").contentType(MediaType.APPLICATION_JSON).content("{\"projectType\":\"starter-service\",\"starters\":[\"nope\"]}"),
 				post("/api/v1/preview").contentType(MediaType.APPLICATION_JSON).content("{\"projectType\":\"starter-service\",\"modules\":[\"gis\"]}"),
 				post("/api/v1/preview").contentType(MediaType.APPLICATION_JSON).content("{\"projectType\":\"backend\"}"),
+				post("/api/v1/generate/prepare").contentType(MediaType.APPLICATION_JSON).content("{\"projectType\":\"fullstack\"}"),
+				post("/api/v1/generate/prepare").contentType(MediaType.APPLICATION_JSON).content("{\"projectType\":\"starter-service\",\"packageName\":\"com.class.bad\"}"),
 				post("/api/v1/preview").contentType(MediaType.APPLICATION_JSON).content("{\"projectType\":"),
 				post("/api/v1/preview/file").contentType(MediaType.APPLICATION_JSON)
 					.content("{\"request\":{\"projectType\":\"starter-service\"},\"path\":\"../secret\"}"),

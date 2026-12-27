@@ -59,7 +59,9 @@ public class ApiExceptionHandler {
 	}
 
 	static boolean isGenerationPath(String uri) {
-		return uri != null && (uri.startsWith("/starter.") || uri.startsWith("/api/v1/preview"));
+		return uri != null && (uri.startsWith("/starter.")
+				|| uri.startsWith("/api/v1/preview")
+				|| uri.startsWith("/api/v1/generate/"));
 	}
 
 }

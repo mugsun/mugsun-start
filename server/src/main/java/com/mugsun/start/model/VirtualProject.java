@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 import com.mugsun.start.request.GenerationWarning;
@@ -101,6 +102,24 @@ public final class VirtualProject {
 		String normalized = dirPrefix.endsWith("/") ? dirPrefix : dirPrefix + "/";
 		this.files.keySet().removeIf((p) -> p.startsWith(normalized));
 		this.keyFiles.removeIf((p) -> p.startsWith(normalized));
+	}
+
+	/**
+	 * 删除指定目录下所有文件，但精确保留 {@code keepPaths} 中的守卫文件。
+	 */
+	public void removeDirectoryExcept(String dirPrefix, Set<String> keepPaths) {
+		String normalized = dirPrefix.endsWith("/") ? dirPrefix : dirPrefix + "/";
+		Set<String> keep = (keepPaths == null) ? Set.of() : keepPaths;
+		this.files.keySet().removeIf((p) -> p.startsWith(normalized) && !keep.contains(p));
+		this.keyFiles.removeIf((p) -> p.startsWith(normalized) && !keep.contains(p));
+	}
+
+	/**
+	 * 按自定义谓词批量删除文件，避免简单前后缀过滤反复编译正则。
+	 */
+	public void removeIf(Predicate<String> predicate) {
+		this.files.keySet().removeIf(predicate);
+		this.keyFiles.removeIf(predicate);
 	}
 
 	/**

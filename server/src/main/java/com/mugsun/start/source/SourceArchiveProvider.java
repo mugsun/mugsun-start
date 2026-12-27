@@ -6,14 +6,18 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -47,7 +51,7 @@ public class SourceArchiveProvider {
 
 	private final CatalogRepository catalogRepository;
 
-	private final Map<String, Path> extractedCache = new ConcurrentHashMap<>();
+	private final Map<String, ExtractedSnapshot> extractedCache = new ConcurrentHashMap<>();
 
 	public SourceArchiveProvider(MugsunStartProperties properties, CatalogRepository catalogRepository) {
 		this.properties = properties;
@@ -93,6 +97,35 @@ public class SourceArchiveProvider {
 		};
 	}
 
+	/** 是否运行在不可变归档模式（{@code archive-dir} / {@code remote-url}） */
+	public boolean isImmutableMode() {
+		return "release".equals(sourceMode());
+	}
+
+	/**
+	 * 基于 {@code catalogVersion} 与当前已加载源归档摘要计算的 12 位小写 hex 快照版本号，
+	 * 供 {@code POST /api/v1/generate/prepare} 与 {@code GET /starter.zip?rev=...} 长期不可变缓存校验。
+	 */
+	public String currentRevision() {
+		var catalog = this.catalogRepository.get();
+		var platform = catalog.platform();
+		StringBuilder material = new StringBuilder(160);
+		material.append("catalog=").append(catalog.catalogVersion())
+			.append("|core=").append(platform.mugsunCoreVersion())
+			.append("|boot=").append(platform.bootVersion())
+			.append("|pc=").append(platform.pcVersion())
+			.append("|app=").append(platform.appVersion());
+		for (String repo : REPOS) {
+			SourceArchive archive = getArchive(repo);
+			material.append('|').append(repo).append('=')
+				.append(archive.isReady() ? '1' : '0').append(':')
+				.append(archive.mode()).append(':')
+				.append(archive.version()).append(':')
+				.append(archive.contentDigest());
+		}
+		return sha256Hex12(material.toString());
+	}
+
 	public Map<String, Map<String, Object>> healthSources() {
 		Map<String, Map<String, Object>> out = new LinkedHashMap<>();
 		for (String repo : REPOS) {
@@ -119,7 +152,8 @@ public class SourceArchiveProvider {
 		if (!hasMarker(root, repo)) {
 			return unavailable(repo, version, "local");
 		}
-		return new DirectorySourceArchive(repo, version, "local", root);
+		String digest = localDirFingerprint(root, repo);
+		return new DirectorySourceArchive(repo, version, "local", root, false, digest);
 	}
 
 	private SourceArchive resolveArchiveDir(String repo, String version) {
@@ -134,11 +168,11 @@ public class SourceArchiveProvider {
 		}
 		try {
 			String expectedSha = this.properties.getSources().repo(repo).getSha256();
-			Path extracted = ensureExtracted(repo, version, tarGz, expectedSha);
-			if (!hasMarker(extracted, repo)) {
+			ExtractedSnapshot snapshot = ensureExtracted(repo, version, tarGz, expectedSha);
+			if (!hasMarker(snapshot.directory(), repo)) {
 				return unavailable(repo, version, "release");
 			}
-			return new DirectorySourceArchive(repo, version, "release", extracted);
+			return snapshot.archive();
 		}
 		catch (IOException ex) {
 			log.warn("归档校验或解包失败 repo={}: {}", repo, ex.getMessage());
@@ -159,11 +193,11 @@ public class SourceArchiveProvider {
 			if (!Files.isRegularFile(cachedArchive)) {
 				downloadArchive(url, cachedArchive);
 			}
-			Path extracted = ensureExtracted(repo, version, cachedArchive, cfg.getSha256());
-			if (!hasMarker(extracted, repo)) {
+			ExtractedSnapshot snapshot = ensureExtracted(repo, version, cachedArchive, cfg.getSha256());
+			if (!hasMarker(snapshot.directory(), repo)) {
 				return unavailable(repo, version, "release");
 			}
-			return new DirectorySourceArchive(repo, version, "release", extracted);
+			return snapshot.archive();
 		}
 		catch (Exception ex) {
 			log.warn("远程源码拉取失败 repo={}: {}", repo, ex.getMessage());
@@ -200,22 +234,24 @@ public class SourceArchiveProvider {
 		}
 	}
 
-	private Path ensureExtracted(String repo, String version, Path archiveFile, String expectedSha) throws IOException {
+	private ExtractedSnapshot ensureExtracted(String repo, String version, Path archiveFile, String expectedSha)
+			throws IOException {
 		long mtime = Files.getLastModifiedTime(archiveFile).toMillis();
 		long size = Files.size(archiveFile);
 		String key = repo + "|" + archiveFile.toAbsolutePath() + "|" + mtime + "|" + size + "|" + expectedSha;
-		Path existing = this.extractedCache.get(key);
-		if (existing != null && Files.isDirectory(existing) && hasMarker(existing, repo)) {
+		ExtractedSnapshot existing = this.extractedCache.get(key);
+		if (existing != null && Files.isDirectory(existing.directory()) && hasMarker(existing.directory(), repo)) {
 			return existing;
 		}
 		synchronized (this) {
 			existing = this.extractedCache.get(key);
-			if (existing != null && Files.isDirectory(existing) && hasMarker(existing, repo)) {
+			if (existing != null && Files.isDirectory(existing.directory()) && hasMarker(existing.directory(), repo)) {
 				return existing;
 			}
 			ArchiveExtractor.verifySha256IfPresent(archiveFile, expectedSha);
 			Path cacheRoot = cacheRootDir();
-			String digestTag = ArchiveExtractor.sha256Hex(archiveFile).substring(0, 12);
+			String fullSha256 = ArchiveExtractor.sha256Hex(archiveFile);
+			String digestTag = fullSha256.substring(0, 12);
 			Path targetDir = cacheRoot.resolve("extracted-" + repo + "-" + version + "-" + digestTag);
 			if (!hasMarker(targetDir, repo)) {
 				Path staging = cacheRoot.resolve(".staging-" + repo + "-" + System.nanoTime());
@@ -231,9 +267,50 @@ public class SourceArchiveProvider {
 					throw ex;
 				}
 			}
-			this.extractedCache.put(key, targetDir);
-			return targetDir;
+			DirectorySourceArchive archive = new DirectorySourceArchive(repo, version, "release", targetDir, true,
+					fullSha256);
+			ExtractedSnapshot snapshot = new ExtractedSnapshot(targetDir, fullSha256, archive);
+			this.extractedCache.put(key, snapshot);
+			return snapshot;
 		}
+	}
+
+	private static String localDirFingerprint(Path root, String repo) {
+		try {
+			Path head = root.resolve(".git/HEAD");
+			if (Files.isRegularFile(head)) {
+				String refLine = Files.readString(head, StandardCharsets.UTF_8).trim();
+				if (refLine.startsWith("ref:")) {
+					String refPath = refLine.substring(4).trim();
+					Path refFile = root.resolve(".git").resolve(refPath);
+					if (Files.isRegularFile(refFile)) {
+						return Files.readString(refFile, StandardCharsets.UTF_8).trim();
+					}
+				}
+				return refLine;
+			}
+			String marker = MARKER_FILES.get(repo);
+			Path markerPath = (marker != null) ? root.resolve(marker) : root;
+			long mtime = Files.getLastModifiedTime(markerPath).toMillis();
+			long size = Files.isRegularFile(markerPath) ? Files.size(markerPath) : 0L;
+			return root.toString() + "|" + mtime + "|" + size;
+		}
+		catch (IOException ex) {
+			return root.toString();
+		}
+	}
+
+	private static String sha256Hex12(String input) {
+		try {
+			byte[] digest = MessageDigest.getInstance("SHA-256").digest(input.getBytes(StandardCharsets.UTF_8));
+			return HexFormat.of().formatHex(digest).substring(0, 12);
+		}
+		catch (NoSuchAlgorithmException ex) {
+			throw new IllegalStateException(ex);
+		}
+	}
+
+	private record ExtractedSnapshot(Path directory, String sha256Hex, DirectorySourceArchive archive) {
 	}
 
 	private Path cacheRootDir() {
@@ -323,11 +400,23 @@ public class SourceArchiveProvider {
 
 		private final Path root;
 
-		DirectorySourceArchive(String repo, String version, String mode, Path root) {
+		private final boolean immutable;
+
+		private final String contentDigest;
+
+		private final String archiveId;
+
+		private volatile List<SourceEntry> cachedEntries;
+
+		DirectorySourceArchive(String repo, String version, String mode, Path root, boolean immutable,
+				String contentDigest) {
 			this.repo = repo;
 			this.version = version;
 			this.mode = mode;
 			this.root = root;
+			this.immutable = immutable;
+			this.contentDigest = contentDigest == null ? "" : contentDigest;
+			this.archiveId = immutable ? (repo + ":" + this.contentDigest) : null;
 		}
 
 		@Override
@@ -351,7 +440,35 @@ public class SourceArchiveProvider {
 		}
 
 		@Override
+		public boolean immutable() {
+			return this.immutable;
+		}
+
+		@Override
+		public String contentDigest() {
+			return this.contentDigest;
+		}
+
+		@Override
 		public List<SourceEntry> listEntries() {
+			if (!this.immutable) {
+				return scanEntries();
+			}
+			List<SourceEntry> existing = this.cachedEntries;
+			if (existing != null) {
+				return existing;
+			}
+			synchronized (this) {
+				existing = this.cachedEntries;
+				if (existing == null) {
+					existing = List.copyOf(scanEntries());
+					this.cachedEntries = existing;
+				}
+				return existing;
+			}
+		}
+
+		private List<SourceEntry> scanEntries() {
 			List<SourceEntry> entries = new ArrayList<>();
 			try {
 				Files.walkFileTree(this.root, new SimpleFileVisitor<>() {
@@ -379,7 +496,8 @@ public class SourceArchiveProvider {
 							return FileVisitResult.CONTINUE;
 						}
 						boolean exec = SourceFilter.isExecutable(rel, file);
-						entries.add(new SourceEntry.PathSourceEntry(rel, file, attrs.size(), exec));
+						entries.add(new SourceEntry.PathSourceEntry(rel, file, attrs.size(), exec,
+								DirectorySourceArchive.this.archiveId));
 						return FileVisitResult.CONTINUE;
 					}
 				});

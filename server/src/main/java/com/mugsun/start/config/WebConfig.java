@@ -30,7 +30,8 @@ public class WebConfig implements WebMvcConfigurer {
 			HttpHeaders.CONTENT_DISPOSITION,
 			HttpHeaders.ETAG,
 			"X-Request-Id",
-			HttpHeaders.RETRY_AFTER
+			HttpHeaders.RETRY_AFTER,
+			"Server-Timing"
 	};
 
 	private final MugsunStartProperties properties;

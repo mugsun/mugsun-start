@@ -1,6 +1,7 @@
 package com.mugsun.start.generator;
 
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -30,6 +31,31 @@ public class PcFrontendSlicer {
 
 	private static final String PROTECTED_PKG = "vite-plugin-static-copy";
 
+	private static final List<String> UPSTREAM_META_FILES = List.of(
+			"AGENTS.md",
+			"CLAUDE.md",
+			"CHANGELOG.md",
+			"README_EN.md",
+			"CONTRIBUTING.md",
+			".gitleaks.toml");
+
+	/**
+	 * 已核实零引用的上游死图：
+	 * {@code avatar5.webp} 与 {@code avatar10.webp} 被 {@code art-chat-window/index.vue} 静态 import 引用，必须保留。
+	 */
+	private static final List<String> UNUSED_ASSETS = List.of(
+			"src/mock/json/chinaMap.json",
+			"src/assets/images/3d/icon1.webp",
+			"src/assets/images/avatar/avatar.webp",
+			"src/assets/images/avatar/avatar1.webp",
+			"src/assets/images/avatar/avatar2.webp",
+			"src/assets/images/avatar/avatar3.webp",
+			"src/assets/images/avatar/avatar4.webp",
+			"src/assets/images/avatar/avatar6.webp",
+			"src/assets/images/avatar/avatar7.webp",
+			"src/assets/images/avatar/avatar8.webp",
+			"src/assets/images/avatar/avatar9.webp");
+
 	private static final Pattern TITLE_PATTERN = Pattern.compile("<title>[^<]*</title>");
 
 	private static final Pattern SYSTEM_NAME_PATTERN = Pattern.compile("(systemInfo\\s*:\\s*\\{[\\s\\S]*?name\\s*:\\s*)'[^']*'");
@@ -52,15 +78,39 @@ public class PcFrontendSlicer {
 			project.putSourceRef(prefix + entry.path(), entry);
 		}
 
-		// 2. 裁剪未选模块目录并汇总需要从 package.json 删除的依赖包
+		// 2. 裁剪未选模块目录、对应单测目录并汇总需要从 package.json 删除的依赖包
 		Set<String> npmToRemove = new LinkedHashSet<>();
 		for (ModuleSpec mod : catalog.modules().values()) {
 			if (!req.hasModule(mod.id())) {
 				project.removeDirectory(prefix + mod.pcModuleDir());
+				project.removeDirectory(prefix + "tests/unit/" + mod.id());
 				npmToRemove.addAll(mod.pcNpmRemove());
 			}
 		}
 		npmToRemove.remove(PROTECTED_PKG);
+
+		// 2.1 第一档安全瘦身：剔除上游研发/E2E/元文件与经核实 0 引用死图（保留 scripts/offline-icons.extra.txt 供单测）
+		for (String unused : UNUSED_ASSETS) {
+			project.remove(prefix + unused);
+		}
+		String e2ePrefix = prefix + "e2e";
+		String pwPrefix = prefix + "playwright";
+		project.removeIf((p) -> {
+			if (p.startsWith(e2ePrefix)) {
+				int slash = p.indexOf('/', e2ePrefix.length());
+				if (slash > 0) {
+					return true;
+				}
+			}
+			return p.startsWith(pwPrefix) && p.endsWith(".config.ts") && p.indexOf('/', pwPrefix.length()) < 0;
+		});
+		project.removeDirectory(prefix + "tests/unit/e2e");
+		project.removeDirectoryExcept(prefix + "scripts/",
+				Set.of(prefix + "scripts/offline-icons.extra.txt"));
+		project.removeDirectory(prefix + "design-system/");
+		for (String meta : UPSTREAM_META_FILES) {
+			project.remove(prefix + meta);
+		}
 
 		// 多仓模式下移除上游自带 CI 与过时 lockfile（裁剪依赖后由 pnpm install 重新锁定）
 		project.removeDirectory(prefix + ".github");

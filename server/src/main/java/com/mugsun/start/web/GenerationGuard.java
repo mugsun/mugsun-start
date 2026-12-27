@@ -30,6 +30,10 @@ public class GenerationGuard {
 
 	private final int maxConcurrent;
 
+	private final Semaphore downloadPermits;
+
+	private final int maxConcurrentDownloads;
+
 	private final Duration acquireTimeout;
 
 	private final long retryAfterSeconds;
@@ -39,10 +43,12 @@ public class GenerationGuard {
 		long maxWeight = cfg.getCache().getMaxWeight();
 		Duration ttl = cfg.getCache().getTtl();
 		int maxConc = cfg.getMaxConcurrent();
+		int maxDownloads = cfg.getMaxConcurrentDownloads();
 		Duration timeout = cfg.getAcquireTimeout();
 		long retryAfter = cfg.getRetryAfterSeconds();
 
-		if (maxWeight < 0 || maxConc < 1 || ttl.isNegative() || timeout.isNegative() || retryAfter < 1) {
+		if (maxWeight < 0 || maxConc < 1 || maxDownloads < 1 || ttl.isNegative() || timeout.isNegative()
+				|| retryAfter < 1) {
 			throw new IllegalArgumentException("Invalid mugsun.start.preview configuration");
 		}
 		this.previewCache = Caffeine.newBuilder()
@@ -53,6 +59,8 @@ public class GenerationGuard {
 			.build();
 		this.permits = new Semaphore(maxConc, true);
 		this.maxConcurrent = maxConc;
+		this.downloadPermits = new Semaphore(maxDownloads, true);
+		this.maxConcurrentDownloads = maxDownloads;
 		this.acquireTimeout = timeout;
 		this.retryAfterSeconds = retryAfter;
 	}
@@ -81,9 +89,21 @@ public class GenerationGuard {
 	}
 
 	public <T, E extends Exception> T withPermit(Work<T, E> work) throws E {
+		return acquireAndRun(this.permits, work);
+	}
+
+	/**
+	 * 独立下载流并发保护（默认 64 并发），与短耗时内存建树信号量（默认 4 并发）彻底解耦，
+	 * 防止慢速公网客户端拉长下载流阻塞全站 {@code /api/v1/preview} 与其他构建请求。
+	 */
+	public <T, E extends Exception> T withDownloadPermit(Work<T, E> work) throws E {
+		return acquireAndRun(this.downloadPermits, work);
+	}
+
+	private <T, E extends Exception> T acquireAndRun(Semaphore semaphore, Work<T, E> work) throws E {
 		boolean acquired;
 		try {
-			acquired = this.permits.tryAcquire(this.acquireTimeout.toMillis(), TimeUnit.MILLISECONDS);
+			acquired = semaphore.tryAcquire(this.acquireTimeout.toMillis(), TimeUnit.MILLISECONDS);
 		}
 		catch (InterruptedException ex) {
 			Thread.currentThread().interrupt();
@@ -96,7 +116,7 @@ public class GenerationGuard {
 			return work.run();
 		}
 		finally {
-			this.permits.release();
+			semaphore.release();
 		}
 	}
 
@@ -113,6 +133,14 @@ public class GenerationGuard {
 		return this.maxConcurrent;
 	}
 
+	public int availableDownloadPermits() {
+		return this.downloadPermits.availablePermits();
+	}
+
+	public int maxConcurrentDownloads() {
+		return this.maxConcurrentDownloads;
+	}
+
 	public CacheStats stats() {
 		return this.previewCache.stats();
 	}
@@ -121,9 +149,14 @@ public class GenerationGuard {
 		this.previewCache.invalidateAll();
 	}
 
-	/** 供并发测试占满信号量 */
+	/** 供并发测试占满构建信号量 */
 	Semaphore permits() {
 		return this.permits;
+	}
+
+	/** 供并发测试占满下载流信号量 */
+	Semaphore downloadPermits() {
+		return this.downloadPermits;
 	}
 
 }

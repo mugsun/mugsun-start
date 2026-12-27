@@ -3,30 +3,52 @@ package com.mugsun.start.web;
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import com.mugsun.start.catalog.CatalogRepository;
 import com.mugsun.start.generator.ProjectGeneratorService;
 import com.mugsun.start.model.VirtualProject;
 import com.mugsun.start.request.GenerateRequest;
 import com.mugsun.start.request.GenerateRequestBinder;
 import com.mugsun.start.request.GenerateRequestValidator;
+import com.mugsun.start.request.GenerationWarning;
 import com.mugsun.start.request.ResolvedGenerateRequest;
+import com.mugsun.start.source.SourceArchiveProvider;
 import com.mugsun.start.zip.DeterministicZipWriter;
+import com.mugsun.start.zip.DeterministicZipWriter.PreparedZip;
+import com.mugsun.start.zip.StaticZipEntryCache;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * {@code GET /starter.zip} 与 {@code POST /starter.zip} 确定性流式 ZIP 下载端点（{@code docs/api-contract.md} §6）。
+ * {@code POST /api/v1/generate/prepare} 轻量预检端点与 {@code GET|POST /starter.zip} 确定性流式 ZIP 下载端点：
+ * <ul>
+ * <li>构建信号量（{@code guard.withPermit}）仅包裹内存建树与动态条目压缩阶段（{@code <15 ms}）；</li>
+ * <li>慢速网络写出移至独立下载流并发上限（{@code guard.withDownloadPermit}）内执行，彻底消除 4 并发全站 429 雪崩；</li>
+ * <li>开写前输出精确 {@code Content-Length} 与 {@code Server-Timing: build;dur=<ms>}；</li>
+ * <li>{@code GET /starter.zip?rev=<currentRev>} 支持不可变长期缓存（{@code public, max-age=86400, immutable}）、
+ * {@code ETag} 与 {@code If-None-Match -> 304}。</li>
+ * </ul>
  */
 @RestController
 public class StarterDownloadController {
+
+	private static final String IMMUTABLE_CACHE_CONTROL = "public, max-age=86400, immutable";
 
 	private final GenerateRequestValidator validator;
 
@@ -36,18 +58,97 @@ public class StarterDownloadController {
 
 	private final JsonMapper jsonMapper;
 
+	private final CatalogRepository catalogRepository;
+
+	private final SourceArchiveProvider sourceArchiveProvider;
+
+	private final StaticZipEntryCache staticZipEntryCache;
+
+	private final Cache<String, String> etagCache = Caffeine.newBuilder()
+		.maximumSize(1024)
+		.build();
+
+	/**
+	 * 不可变模式 / starter-service 下，把 {@code prepare} 刚生成的轻量 {@link PreparedZip}（仅引用共享静态预压缩条目）
+	 * 短暂缓存 30 秒，供浏览器紧接着发起的 {@code GET /starter.zip?rev=...} 零重建直接流式写出。
+	 */
+	private final Cache<String, PreparedZip> preparedZipCache = Caffeine.newBuilder()
+		.maximumSize(32)
+		.expireAfterWrite(Duration.ofSeconds(30))
+		.build();
+
 	public StarterDownloadController(GenerateRequestValidator validator, ProjectGeneratorService generatorService,
-			GenerationGuard guard, JsonMapper jsonMapper) {
+			GenerationGuard guard, JsonMapper jsonMapper, CatalogRepository catalogRepository,
+			SourceArchiveProvider sourceArchiveProvider, StaticZipEntryCache staticZipEntryCache) {
 		this.validator = validator;
 		this.generatorService = generatorService;
 		this.guard = guard;
 		this.jsonMapper = jsonMapper;
+		this.catalogRepository = catalogRepository;
+		this.sourceArchiveProvider = sourceArchiveProvider;
+		this.staticZipEntryCache = staticZipEntryCache;
+	}
+
+	@PostMapping(path = "/api/v1/generate/prepare", consumes = MediaType.APPLICATION_JSON_VALUE,
+			produces = MediaType.APPLICATION_JSON_VALUE)
+	public ResponseEntity<Map<String, Object>> prepare(HttpServletRequest httpRequest,
+			@RequestBody(required = false) GenerateRequest body) throws IOException {
+		long startNanos = System.nanoTime();
+		ResolvedGenerateRequest resolved = this.validator.validateAndResolve(body);
+
+		PreparedArtifact artifact = this.guard.withPermit(() -> {
+			VirtualProject project = this.generatorService.generate(resolved);
+			PreparedZip zip = DeterministicZipWriter.prepare(project, this.staticZipEntryCache);
+			return new PreparedArtifact(project, zip);
+		});
+
+		String rev = this.sourceArchiveProvider.currentRevision();
+		if (isEtagCacheable(resolved)) {
+			this.preparedZipCache.put(rev + "|" + resolved.cacheKey(), artifact.zip());
+		}
+		String downloadUrl = this.generatorService.buildCanonicalDownloadUrl(resolved, rev);
+		String filename = resolved.baseDir() + ".zip";
+		long sizeBytes = artifact.zip().exactContentLength();
+		if (sizeBytes < 0) {
+			sizeBytes = measureZipBytes(artifact.zip());
+		}
+
+		List<Map<String, Object>> warnings = artifact.project().warnings().stream()
+			.map(GenerationWarning::toMap)
+			.toList();
+
+		Map<String, Object> payload = new LinkedHashMap<>();
+		payload.put("requestId", ErrorResponses.requestId(httpRequest));
+		payload.put("downloadUrl", downloadUrl);
+		payload.put("filename", filename);
+		payload.put("sizeBytes", sizeBytes);
+		payload.put("fileCount", artifact.zip().fileCount());
+		payload.put("rev", rev);
+		payload.put("warnings", warnings);
+		payload.put("nextSteps", artifact.project().nextSteps());
+		payload.put("cliCommand", artifact.project().cliCommand());
+		payload.put("curlCommand", artifact.project().curlCommand());
+
+		long elapsedNanos = System.nanoTime() - startNanos;
+		return ResponseEntity.ok()
+			.contentType(ErrorResponses.JSON_UTF8)
+			.header(HttpHeaders.CACHE_CONTROL, "no-store")
+			.header("Server-Timing", formatServerTiming(elapsedNanos))
+			.body(payload);
 	}
 
 	@GetMapping("/starter.zip")
 	public void downloadGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
+		String requestedRev = request.getParameter("rev");
+		String currentRev = this.sourceArchiveProvider.currentRevision();
+		boolean validRev = requestedRev != null && !requestedRev.isBlank() && requestedRev.equals(currentRev);
+
 		GenerateRequest raw = GenerateRequestBinder.bind(request);
-		streamZip(raw, response);
+		if (validRev && raw.getDescription() == null) {
+			// 带有效 rev 的规范化可缓存下载链接必须完全独立于 Accept-Language，确保与 prepare 字节一致且对 CDN/ESA 缓存安全
+			raw.setDescription(this.catalogRepository.get().defaults().description().zh());
+		}
+		streamZip(raw, request, response, validRev, currentRev);
 	}
 
 	@PostMapping("/starter.zip")
@@ -87,28 +188,150 @@ public class StarterDownloadController {
 			throw new MugsunRequestException(ErrorCode.UNSUPPORTED_MEDIA_TYPE);
 		}
 
-		streamZip(raw, response);
+		streamZip(raw, request, response, false, null);
 	}
 
-	private void streamZip(GenerateRequest raw, HttpServletResponse response) throws IOException {
+	private void streamZip(GenerateRequest raw, HttpServletRequest request, HttpServletResponse response,
+			boolean validRev, String currentRev) throws IOException {
+		long buildStartNanos = System.nanoTime();
 		ResolvedGenerateRequest resolved = this.validator.validateAndResolve(raw);
 
-		this.guard.withPermit(() -> {
-			VirtualProject project = this.generatorService.generate(resolved);
-			String fileName = resolved.baseDir() + ".zip";
-			String encodedName = URLEncoder.encode(fileName, StandardCharsets.UTF_8).replace("+", "%20");
+		boolean cacheableEtag = validRev && isEtagCacheable(resolved);
+		String etagKey = cacheableEtag ? (currentRev + "|" + resolved.cacheKey()) : null;
+		String ifNoneMatch = validRev ? request.getHeader(HttpHeaders.IF_NONE_MATCH) : null;
 
-			response.setStatus(HttpServletResponse.SC_OK);
-			response.setContentType("application/zip");
-			response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
-					"attachment; filename=\"" + fileName + "\"; filename*=UTF-8''" + encodedName);
-			response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
-			response.setHeader("X-Content-Type-Options", "nosniff");
+		if (cacheableEtag && ifNoneMatch != null && !ifNoneMatch.isBlank()) {
+			String cachedEtag = this.etagCache.getIfPresent(etagKey);
+			if (cachedEtag != null && etagMatches(ifNoneMatch, cachedEtag)) {
+				writeNotModified(response, cachedEtag, System.nanoTime() - buildStartNanos);
+				return;
+			}
+		}
 
-			DeterministicZipWriter.write(project, response.getOutputStream());
-			response.flushBuffer();
+		this.guard.withDownloadPermit(() -> {
+			// 1. 内存建树 + 动态条目压缩（<15 ms）：若刚经 prepare 预热且为不可变快照则零重建命中，否则在 buildPermit 内构建并立即释放
+			PreparedZip prepared = cacheableEtag ? this.preparedZipCache.getIfPresent(etagKey) : null;
+			if (prepared == null) {
+				prepared = this.guard.withPermit(() -> {
+					VirtualProject project = this.generatorService.generate(resolved);
+					return DeterministicZipWriter.prepare(project, this.staticZipEntryCache);
+				});
+				if (cacheableEtag) {
+					this.preparedZipCache.put(etagKey, prepared);
+				}
+			}
+
+			String etag = null;
+			if (validRev) {
+				if (cacheableEtag) {
+					etag = this.etagCache.getIfPresent(etagKey);
+				}
+				if (etag == null) {
+					etag = "\"" + prepared.sha256Hex() + "\"";
+					if (cacheableEtag) {
+						this.etagCache.put(etagKey, etag);
+					}
+				}
+				long buildNanos = System.nanoTime() - buildStartNanos;
+				if (etagMatches(ifNoneMatch, etag)) {
+					writeNotModified(response, etag, buildNanos);
+					return null;
+				}
+				writeZipResponse(response, resolved, prepared, true, etag, buildNanos);
+			}
+			else {
+				long buildNanos = System.nanoTime() - buildStartNanos;
+				writeZipResponse(response, resolved, prepared, false, null, buildNanos);
+			}
 			return null;
 		});
+	}
+
+	private void writeZipResponse(HttpServletResponse response, ResolvedGenerateRequest resolved, PreparedZip prepared,
+			boolean immutableCache, String etag, long buildNanos) throws IOException {
+		String fileName = resolved.baseDir() + ".zip";
+		String encodedName = URLEncoder.encode(fileName, StandardCharsets.UTF_8).replace("+", "%20");
+
+		response.setStatus(HttpServletResponse.SC_OK);
+		response.setContentType("application/zip");
+		if (prepared.exactContentLength() >= 0) {
+			response.setContentLengthLong(prepared.exactContentLength());
+		}
+		response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
+				"attachment; filename=\"" + fileName + "\"; filename*=UTF-8''" + encodedName);
+		if (immutableCache && etag != null) {
+			response.setHeader(HttpHeaders.CACHE_CONTROL, IMMUTABLE_CACHE_CONTROL);
+			response.setHeader(HttpHeaders.ETAG, etag);
+		}
+		else {
+			response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+		}
+		response.setHeader("Server-Timing", formatServerTiming(buildNanos));
+		response.setHeader("X-Content-Type-Options", "nosniff");
+
+		// 2. 慢速网络流写出（零 Deflate CPU，位于 buildPermit 之外，仅占宽松 downloadPermit）
+		prepared.writeTo(response.getOutputStream());
+		response.flushBuffer();
+	}
+
+	private static void writeNotModified(HttpServletResponse response, String etag, long buildNanos)
+			throws IOException {
+		response.setStatus(HttpServletResponse.SC_NOT_MODIFIED);
+		response.setHeader(HttpHeaders.ETAG, etag);
+		response.setHeader(HttpHeaders.CACHE_CONTROL, IMMUTABLE_CACHE_CONTROL);
+		response.setHeader("Server-Timing", formatServerTiming(buildNanos));
+		response.setHeader("X-Content-Type-Options", "nosniff");
+		response.flushBuffer();
+	}
+
+	private boolean isEtagCacheable(ResolvedGenerateRequest resolved) {
+		return "starter-service".equals(resolved.projectType().id()) || this.sourceArchiveProvider.isImmutableMode();
+	}
+
+	private static long measureZipBytes(PreparedZip zip) throws IOException {
+		long[] total = new long[1];
+		zip.writeTo(new java.io.OutputStream() {
+			@Override
+			public void write(int b) {
+				total[0]++;
+			}
+
+			@Override
+			public void write(byte[] b, int off, int len) {
+				total[0] += len;
+			}
+		});
+		return total[0];
+	}
+
+	private static String formatServerTiming(long elapsedNanos) {
+		double ms = Math.max(0.0, elapsedNanos / 1_000_000.0);
+		return String.format(Locale.ROOT, "build;dur=%.1f", ms);
+	}
+
+	private static boolean etagMatches(String ifNoneMatch, String currentEtag) {
+		if (ifNoneMatch == null || ifNoneMatch.isBlank()) {
+			return false;
+		}
+		String normalized = stripWeak(currentEtag);
+		for (String part : ifNoneMatch.split(",")) {
+			String token = part.trim();
+			if ("*".equals(token) || normalized.equals(stripWeak(token))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static String stripWeak(String tag) {
+		String t = tag.trim();
+		if (t.startsWith("W/") || t.startsWith("w/")) {
+			t = t.substring(2).trim();
+		}
+		return t;
+	}
+
+	private record PreparedArtifact(VirtualProject project, PreparedZip zip) {
 	}
 
 }

@@ -210,6 +210,8 @@ public class MugsunStartProperties {
 
 		private int maxConcurrent = 4;
 
+		private int maxConcurrentDownloads = 64;
+
 		private Duration acquireTimeout = Duration.ofSeconds(2);
 
 		private long retryAfterSeconds = 5;
@@ -238,6 +240,14 @@ public class MugsunStartProperties {
 
 		public void setMaxConcurrent(int maxConcurrent) {
 			this.maxConcurrent = maxConcurrent;
+		}
+
+		public int getMaxConcurrentDownloads() {
+			return this.maxConcurrentDownloads;
+		}
+
+		public void setMaxConcurrentDownloads(int maxConcurrentDownloads) {
+			this.maxConcurrentDownloads = maxConcurrentDownloads;
 		}
 
 		public Duration getAcquireTimeout() {

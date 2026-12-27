@@ -1,8 +1,11 @@
 package com.mugsun.start.web;
 
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -110,14 +113,30 @@ class UpstreamSnapshotParityTests {
 				}
 				""";
 
-		// 1. 生成 ZIP
-		byte[] zipBytes = this.mvc.perform(post("/starter.zip")
+		// 1. 生成 ZIP 并断言精确 Content-Length 与 POST /api/v1/generate/prepare 一致性
+		MvcResult prepRes = this.mvc.perform(post("/api/v1/generate/prepare")
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(reqJson))
 			.andExpect(status().isOk())
-			.andReturn()
-			.getResponse()
-			.getContentAsByteArray();
+			.andReturn();
+		JsonNode prep = this.jsonMapper.readTree(prepRes.getResponse().getContentAsString());
+		String downloadUrl = prep.path("downloadUrl").asString();
+		long preparedSize = prep.path("sizeBytes").asLong();
+
+		MvcResult postZipRes = this.mvc.perform(post("/starter.zip")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(reqJson))
+			.andExpect(status().isOk())
+			.andReturn();
+		byte[] zipBytes = postZipRes.getResponse().getContentAsByteArray();
+		assertThat(postZipRes.getResponse().getContentLengthLong()).isEqualTo(zipBytes.length).isEqualTo(preparedSize);
+
+		MvcResult getZipRes = this.mvc.perform(get(URI.create(downloadUrl)))
+			.andExpect(status().isOk())
+			.andReturn();
+		byte[] getZipBytes = getZipRes.getResponse().getContentAsByteArray();
+		assertThat(getZipRes.getResponse().getContentLengthLong()).isEqualTo(getZipBytes.length).isEqualTo(preparedSize);
+		assertThat(sha256(getZipBytes)).isEqualTo(sha256(zipBytes));
 
 		Map<String, byte[]> entries = unzipToMap(zipBytes, "acme-suite/");
 		assertThat(entries.keySet())
@@ -128,6 +147,31 @@ class UpstreamSnapshotParityTests {
 					|| p.endsWith("harmony-configs/build-profile.json5")
 					|| p.endsWith(".jqwik-database") || p.endsWith(".auto-import.json")
 					|| p.endsWith("/docker/.env"));
+
+		// 第一档安全瘦身实证：死文件/E2E/冗余脚本与元文件全部移除，单测守卫文件与已引用头像完好保留
+		assertThat(entries).doesNotContainKeys(
+				"frontend/src/mock/json/chinaMap.json",
+				"frontend/playwright.config.ts",
+				"frontend/AGENTS.md",
+				"frontend/src/assets/images/3d/icon1.webp",
+				"frontend/src/assets/images/avatar/avatar.webp",
+				"backend/AGENTS.md",
+				"backend/docker-compose.demo.yml",
+				"backend/docker-compose.full.yml",
+				"backend/scripts/customize.py");
+		assertThat(entries.keySet()).noneMatch((p) -> p.startsWith("frontend/e2e")
+				|| p.startsWith("frontend/tests/unit/gis/")
+				|| p.startsWith("frontend/tests/unit/track/")
+				|| p.startsWith("backend/deploy/demo/"));
+		assertThat(entries.keySet()).anyMatch((p) -> p.startsWith("frontend/tests/unit/ai/"));
+		assertThat(entries).containsKeys(
+				"backend/scripts/check-banned-dependencies.sh",
+				"backend/docs/demo/sql/demo-accounts.sql",
+				"backend/mugsun-boot-core/src/main/resources/db/migration/V1__baseline.sql",
+				"frontend/scripts/offline-icons.extra.txt",
+				"frontend/src/assets/images/avatar/avatar5.webp",
+				"frontend/src/assets/images/avatar/avatar10.webp");
+		assertThat(entries.keySet()).anyMatch((p) -> p.startsWith("backend/mugsun-boot-core/src/test/"));
 
 		// 未选 gis/track 目录被彻底移除
 		assertThat(entries.keySet()).noneMatch((p) -> p.startsWith("backend/mugsun-boot-gis/"));
@@ -257,6 +301,10 @@ class UpstreamSnapshotParityTests {
 			}
 		}
 		return map;
+	}
+
+	private static String sha256(byte[] data) throws Exception {
+		return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
 	}
 
 }

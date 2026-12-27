@@ -703,6 +703,161 @@ class SourceArchiveAndSlicersTests {
 			.contains("cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run");
 	}
 
+	@Test
+	@DisplayName("第一档安全瘦身：PcFrontendSlicer 剔除死文件/E2E/未选模块单测并保留守卫文件与已引用头像")
+	void pcFrontendSlicerTier1SlimmingAndGuardFiles(@TempDir Path tmp) throws Exception {
+		Path pcRoot = tmp.resolve("pc-slim");
+		writeFile(pcRoot.resolve("package.json"), "{\"name\":\"mugsun-pc\",\"dependencies\":{\"vue\":\"^3.5.0\"}}");
+		writeFile(pcRoot.resolve("index.html"), "<title>Mugsun</title>");
+		writeFile(pcRoot.resolve(".env"), "VITE_PORT = 3006\n");
+		// 应剔除项
+		writeFile(pcRoot.resolve("src/mock/json/chinaMap.json"), "{}");
+		writeFile(pcRoot.resolve("e2e/crawl.spec.ts"), "test");
+		writeFile(pcRoot.resolve("e2e-csp/csp.spec.ts"), "test");
+		writeFile(pcRoot.resolve("e2e-smoke/smoke.spec.ts"), "test");
+		writeFile(pcRoot.resolve("e2e-ui/layout.spec.ts"), "test");
+		writeFile(pcRoot.resolve("playwright.config.ts"), "export default {}");
+		writeFile(pcRoot.resolve("playwright.smoke.config.ts"), "export default {}");
+		writeFile(pcRoot.resolve("tests/unit/e2e/captchaConfig.test.ts"), "test");
+		writeFile(pcRoot.resolve("tests/unit/gis/map.test.ts"), "test");
+		writeFile(pcRoot.resolve("tests/unit/track/replay.test.ts"), "test");
+		writeFile(pcRoot.resolve("tests/unit/ai/chat.test.ts"), "test");
+		writeFile(pcRoot.resolve("scripts/clean-dev.ts"), "script");
+		writeFile(pcRoot.resolve("scripts/api-probe.mjs"), "script");
+		writeFile(pcRoot.resolve("AGENTS.md"), "agents");
+		writeFile(pcRoot.resolve("CLAUDE.md"), "claude");
+		writeFile(pcRoot.resolve("CHANGELOG.md"), "log");
+		writeFile(pcRoot.resolve("README_EN.md"), "en");
+		writeFile(pcRoot.resolve("CONTRIBUTING.md"), "contrib");
+		writeFile(pcRoot.resolve(".gitleaks.toml"), "toml");
+		writeFile(pcRoot.resolve("design-system/mugsun/MASTER.md"), "ds");
+		writeFile(pcRoot.resolve("src/assets/images/3d/icon1.webp"), "img");
+		writeFile(pcRoot.resolve("src/assets/images/avatar/avatar.webp"), "img");
+		writeFile(pcRoot.resolve("src/assets/images/avatar/avatar1.webp"), "img");
+		writeFile(pcRoot.resolve("src/assets/images/avatar/avatar9.webp"), "img");
+		// 必须保留项
+		writeFile(pcRoot.resolve("scripts/offline-icons.extra.txt"), "ri:home-line\n");
+		writeFile(pcRoot.resolve("src/assets/images/avatar/avatar5.webp"), "ref-by-chat");
+		writeFile(pcRoot.resolve("src/assets/images/avatar/avatar10.webp"), "ref-by-chat");
+		writeFile(pcRoot.resolve("modules/ai/index.ts"), "export {}");
+		writeFile(pcRoot.resolve("tests/unit/offline-icons.test.ts"), "test");
+
+		MugsunStartProperties props = new MugsunStartProperties();
+		props.getSources().getPc().setLocalDir(pcRoot.toString());
+		SourceArchive pcArchive = new SourceArchiveProvider(props, this.catalogRepository).requireArchive("pc");
+
+		GenerateRequest raw = new GenerateRequest();
+		raw.setProjectType("fullstack");
+		raw.setArtifactId("slim-demo");
+		raw.setModules(List.of("ai"));
+		VirtualProject vp = new VirtualProject("slim-demo", "fullstack");
+		this.pcFrontendSlicer.sliceInto(this.validator.validateAndResolve(raw), pcArchive, vp, "frontend/");
+
+		for (String removed : List.of(
+				"frontend/src/mock/json/chinaMap.json",
+				"frontend/e2e/crawl.spec.ts",
+				"frontend/e2e-csp/csp.spec.ts",
+				"frontend/e2e-smoke/smoke.spec.ts",
+				"frontend/e2e-ui/layout.spec.ts",
+				"frontend/playwright.config.ts",
+				"frontend/playwright.smoke.config.ts",
+				"frontend/tests/unit/e2e/captchaConfig.test.ts",
+				"frontend/tests/unit/gis/map.test.ts",
+				"frontend/tests/unit/track/replay.test.ts",
+				"frontend/scripts/clean-dev.ts",
+				"frontend/scripts/api-probe.mjs",
+				"frontend/AGENTS.md",
+				"frontend/CLAUDE.md",
+				"frontend/CHANGELOG.md",
+				"frontend/README_EN.md",
+				"frontend/CONTRIBUTING.md",
+				"frontend/.gitleaks.toml",
+				"frontend/design-system/mugsun/MASTER.md",
+				"frontend/src/assets/images/3d/icon1.webp",
+				"frontend/src/assets/images/avatar/avatar.webp",
+				"frontend/src/assets/images/avatar/avatar1.webp",
+				"frontend/src/assets/images/avatar/avatar9.webp")) {
+			assertThat(vp.contains(removed)).as("pc must remove " + removed).isFalse();
+		}
+
+		for (String kept : List.of(
+				"frontend/tests/unit/ai/chat.test.ts",
+				"frontend/tests/unit/offline-icons.test.ts",
+				"frontend/scripts/offline-icons.extra.txt",
+				"frontend/src/assets/images/avatar/avatar5.webp",
+				"frontend/src/assets/images/avatar/avatar10.webp")) {
+			assertThat(vp.contains(kept)).as("pc must keep " + kept).isTrue();
+		}
+	}
+
+	@Test
+	@DisplayName("第一档安全瘦身：BootPlatformSlicer 剔除上游冗余脚本/文档/演示编排，严守单测守卫文件与基线迁移")
+	void bootPlatformSlicerTier1SlimmingAndGuardFiles(@TempDir Path tmp) throws Exception {
+		Path bootRoot = tmp.resolve("boot-slim");
+		writeFile(bootRoot.resolve("pom.xml"), "<project><modules><module>mugsun-boot-core</module><module>mugsun-boot-server</module></modules></project>");
+		writeFile(bootRoot.resolve("mugsun-boot-core/src/main/resources/application.yml"), "spring:\n  config:\n    import: []\n");
+		writeFile(bootRoot.resolve("mugsun-boot-core/src/main/resources/db/migration/V1__baseline.sql"), "-- pg");
+		writeFile(bootRoot.resolve("mugsun-boot-core/src/test/java/com/mugsun/boot/CoreGuardTest.java"), "class CoreGuardTest {}");
+		writeFile(bootRoot.resolve("mugsun-boot-server/pom.xml"), "<project/>");
+		// 应剔除项
+		writeFile(bootRoot.resolve("scripts/customize.py"), "py");
+		writeFile(bootRoot.resolve("scripts/pg_to_mysql.py"), "py");
+		writeFile(bootRoot.resolve("docs/Spring-AI接入.md"), "doc");
+		writeFile(bootRoot.resolve("docs/demo/readonly-endpoints.md"), "ro");
+		writeFile(bootRoot.resolve("deploy/demo/docker-compose.prod.yml"), "demo");
+		writeFile(bootRoot.resolve("deploy/k8s/deployment.yaml"), "k8s");
+		writeFile(bootRoot.resolve("docker-compose.demo.yml"), "demo");
+		writeFile(bootRoot.resolve("docker-compose.full.yml"), "full");
+		writeFile(bootRoot.resolve("AGENTS.md"), "agents");
+		writeFile(bootRoot.resolve("CLAUDE.md"), "claude");
+		writeFile(bootRoot.resolve("CHANGELOG.md"), "log");
+		writeFile(bootRoot.resolve("README_EN.md"), "en");
+		writeFile(bootRoot.resolve("CONTRIBUTING.md"), "contrib");
+		writeFile(bootRoot.resolve(".gitleaks.toml"), "toml");
+		// 必须保留守卫文件
+		writeFile(bootRoot.resolve("scripts/check-banned-dependencies.sh"), "#!/bin/sh\n");
+		writeFile(bootRoot.resolve("docs/demo/sql/demo-accounts.sql"), "-- sql");
+
+		MugsunStartProperties props = new MugsunStartProperties();
+		props.getSources().getBoot().setLocalDir(bootRoot.toString());
+		SourceArchive bootArchive = new SourceArchiveProvider(props, this.catalogRepository).requireArchive("boot");
+
+		// 多仓（fullstack prefix="backend/", standaloneRoot=false）同样清理 docker-compose.demo/full 与 deploy/demo
+		GenerateRequest raw = new GenerateRequest();
+		raw.setProjectType("fullstack");
+		raw.setArtifactId("slim-boot");
+		raw.setDatabase("opengauss");
+		VirtualProject vp = new VirtualProject("slim-boot", "fullstack");
+		this.bootPlatformSlicer.sliceInto(this.validator.validateAndResolve(raw), bootArchive, vp, "backend/", false);
+
+		for (String removed : List.of(
+				"backend/scripts/customize.py",
+				"backend/scripts/pg_to_mysql.py",
+				"backend/docs/Spring-AI接入.md",
+				"backend/docs/demo/readonly-endpoints.md",
+				"backend/deploy/demo/docker-compose.prod.yml",
+				"backend/docker-compose.demo.yml",
+				"backend/docker-compose.full.yml",
+				"backend/AGENTS.md",
+				"backend/CLAUDE.md",
+				"backend/CHANGELOG.md",
+				"backend/README_EN.md",
+				"backend/CONTRIBUTING.md",
+				"backend/.gitleaks.toml")) {
+			assertThat(vp.contains(removed)).as("boot must remove " + removed).isFalse();
+		}
+
+		for (String kept : List.of(
+				"backend/scripts/check-banned-dependencies.sh",
+				"backend/scripts/init-db.sh",
+				"backend/docs/demo/sql/demo-accounts.sql",
+				"backend/deploy/k8s/deployment.yaml",
+				"backend/mugsun-boot-core/src/main/resources/db/migration/V1__baseline.sql",
+				"backend/mugsun-boot-core/src/test/java/com/mugsun/boot/CoreGuardTest.java")) {
+			assertThat(vp.contains(kept)).as("boot must keep " + kept).isTrue();
+		}
+	}
+
 	private static void writeFile(Path path, String content) throws IOException {
 		Files.createDirectories(path.getParent());
 		Files.writeString(path, content, StandardCharsets.UTF_8);
