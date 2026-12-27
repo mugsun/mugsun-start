@@ -48,6 +48,7 @@ function isValidationStatus(status: number, code: string): boolean {
     code === 'UNSUPPORTED_OPTION' ||
     code === 'UNKNOWN_MODULE' ||
     code === 'UNKNOWN_STARTER' ||
+    code === 'UNKNOWN_INFRA_SERVICE' ||
     code === 'OPTION_NOT_APPLICABLE'
   );
 }

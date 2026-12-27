@@ -15,6 +15,7 @@ npx create-mugsun acme-erp \
   --group-id com.acme \
   --database postgresql \
   --modules gis,ai \
+  --infra minio,powerjob \
   --yes
 
 # 预览目录树与冲突警告（不落盘）

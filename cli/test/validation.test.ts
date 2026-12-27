@@ -4,6 +4,8 @@ import {
   buildGenerateRequest,
   computeWarnings,
   derivePackageName,
+  getApplicableInfraServices,
+  sanitizeInfraServices,
   validateGenerateRequest,
 } from '../src/validation.js';
 import { loadCatalogMetadata } from './helpers/fixtures.js';
@@ -22,6 +24,7 @@ describe('request building & metadata-driven validation', () => {
     expect(request.database).toBe('postgresql');
     expect(request.modules).toEqual([]);
     expect(request.starters).toBeUndefined();
+    expect(request.infraServices).toBeUndefined();
     expect(request.deliveryOptions).toEqual({
       dockerCompose: true,
       dockerfile: true,
@@ -179,5 +182,205 @@ describe('request building & metadata-driven validation', () => {
     expect(starterCodes).toContain('STARTER_DATABASE_TEST_H2');
     expect(starterCodes).toContain('STARTER_REDIS_DEV_FALLBACK');
     expect(starterCodes).toContain('STARTER_CLOUD_OFFLINE_TEST');
+
+    const infraWarnings = computeWarnings(
+      {
+        projectType: 'fullstack',
+        artifactId: 'acme-erp',
+        database: 'postgresql',
+        infraServices: ['minio', 'powerjob', 'observability'],
+      },
+      metadata,
+    );
+    const infraCodes = infraWarnings.map((w) => w.code);
+    expect(infraCodes).toContain('POWERJOB_APP_INIT_REQUIRED');
+    expect(infraCodes).toContain('MINIO_ADMIN_ENABLE_REQUIRED');
+    expect(infraCodes).toContain('OBSERVABILITY_MEMORY_NOTICE');
+    expect(
+      infraWarnings.find((w) => w.code === 'POWERJOB_APP_INIT_REQUIRED')?.message.en,
+    ).toContain('acme-erp');
+    expect(
+      infraWarnings.find((w) => w.code === 'MINIO_ADMIN_ENABLE_REQUIRED')?.message.en,
+    ).toContain(':9001/rustfs/console/index.html');
+  });
+
+  it('filters and sanitizes infraServices dynamically by projectType, starters, and dockerCompose', () => {
+    expect(
+      getApplicableInfraServices(metadata, 'fullstack', [], true).map((s) => s.id),
+    ).toEqual(['minio', 'powerjob', 'observability', 'mailpit']);
+    expect(
+      getApplicableInfraServices(metadata, 'backend', [], true).map((s) => s.id),
+    ).toEqual(['minio', 'powerjob', 'observability', 'mailpit']);
+    expect(getApplicableInfraServices(metadata, 'fullstack', [], false)).toEqual([]);
+    expect(getApplicableInfraServices(metadata, 'mobile-app', [], true)).toEqual([]);
+    expect(getApplicableInfraServices(metadata, 'starter-service', ['web'], true)).toEqual([]);
+    expect(
+      getApplicableInfraServices(metadata, 'starter-service', ['web', 'cloud'], true).map((s) => s.id),
+    ).toEqual(['nacos']);
+    expect(
+      getApplicableInfraServices(metadata, 'starter-service', ['web', 'cloud'], false),
+    ).toEqual([]);
+
+    expect(
+      sanitizeInfraServices(['powerjob', 'nacos', 'minio', 'unknown'], metadata, 'fullstack', [], true),
+    ).toEqual(['minio', 'powerjob']);
+    expect(
+      sanitizeInfraServices(['minio', 'nacos'], metadata, 'starter-service', ['web', 'cloud'], true),
+    ).toEqual(['nacos']);
+    expect(
+      sanitizeInfraServices(['minio', 'powerjob'], metadata, 'fullstack', [], false),
+    ).toEqual([]);
+  });
+
+  it('validates --infra against dynamic metadata (unknown, mobile-app, nacos requires cloud, dockerCompose=false)', () => {
+    // Valid fullstack infra
+    const okFullstack = buildGenerateRequest(
+      parseCliArgs(['acme-erp', '--type', 'fullstack', '--infra', 'minio,powerjob', '--yes'], {}),
+      metadata,
+      'en',
+    ).request;
+    expect(okFullstack.infraServices).toEqual(['minio', 'powerjob']);
+    expect(validateGenerateRequest(okFullstack, metadata, 'en')).toEqual([]);
+
+    // Valid starter-service with cloud + nacos
+    const okNacos = buildGenerateRequest(
+      parseCliArgs(
+        ['order-svc', '--type', 'starter-service', '--starters', 'web,cloud', '--infra', 'nacos', '--yes'],
+        {},
+      ),
+      metadata,
+      'en',
+    ).request;
+    expect(okNacos.infraServices).toEqual(['nacos']);
+    expect(validateGenerateRequest(okNacos, metadata, 'en')).toEqual([]);
+
+    // Rejected: nacos without cloud starter
+    const missingCloud = buildGenerateRequest(
+      parseCliArgs(
+        ['order-svc', '--type', 'starter-service', '--starters', 'web,doc', '--infra', 'nacos', '--yes'],
+        {},
+      ),
+      metadata,
+      'en',
+    ).request;
+    expect(validateGenerateRequest(missingCloud, metadata, 'en')).toEqual([
+      expect.objectContaining({ field: 'infraServices', reason: 'notApplicable' }),
+    ]);
+
+    // Rejected: minio on starter-service (wrong projectType)
+    const wrongType = buildGenerateRequest(
+      parseCliArgs(
+        ['order-svc', '--type', 'starter-service', '--starters', 'web,cloud', '--infra', 'minio', '--yes'],
+        {},
+      ),
+      metadata,
+      'en',
+    ).request;
+    expect(validateGenerateRequest(wrongType, metadata, 'en')).toEqual([
+      expect.objectContaining({ field: 'infraServices', reason: 'notApplicable' }),
+    ]);
+
+    // Rejected: mobile-app unsupported
+    const mobileInfra = buildGenerateRequest(
+      parseCliArgs(['shop-app', '--type', 'mobile-app', '--infra', 'minio', '--yes'], {}),
+      metadata,
+      'en',
+    ).request;
+    expect(validateGenerateRequest(mobileInfra, metadata, 'en')).toEqual([
+      expect.objectContaining({ field: 'infraServices', reason: 'notApplicable' }),
+    ]);
+
+    // Rejected: dockerCompose=false with explicit --infra
+    const noComposeInfra = buildGenerateRequest(
+      parseCliArgs(['acme-erp', '--type', 'fullstack', '--infra', 'minio', '--no-docker-compose', '--yes'], {}),
+      metadata,
+      'en',
+    ).request;
+    expect(validateGenerateRequest(noComposeInfra, metadata, 'en')).toEqual([
+      expect.objectContaining({ field: 'infraServices', reason: 'notApplicable' }),
+    ]);
+
+    // Rejected: unknown infra service ID
+    const unknownInfra = buildGenerateRequest(
+      parseCliArgs(['acme-erp', '--type', 'fullstack', '--infra', 'kafka', '--yes'], {}),
+      metadata,
+      'en',
+    ).request;
+    expect(validateGenerateRequest(unknownInfra, metadata, 'en')).toEqual([
+      expect.objectContaining({ field: 'infraServices', reason: 'unknown' }),
+    ]);
+  });
+
+  it('sanitizes non-empty metadata defaults.infraServices cleanly on dockerCompose=false or incompatible types', () => {
+    const customMeta = loadCatalogMetadata({
+      defaults: {
+        ...metadata.defaults,
+        infraServices: ['minio', 'nacos'],
+      },
+    });
+
+    // Fullstack with dockerCompose=true keeps only applicable 'minio'
+    const fullstackBuilt = buildGenerateRequest(
+      parseCliArgs(['acme-erp', '--type', 'fullstack', '--yes'], {}),
+      customMeta,
+      'en',
+    ).request;
+    expect(fullstackBuilt.infraServices).toEqual(['minio']);
+    expect(validateGenerateRequest(fullstackBuilt, customMeta, 'en')).toEqual([]);
+
+    // Fullstack with --no-docker-compose drops defaults and omits infraServices cleanly
+    const noComposeBuilt = buildGenerateRequest(
+      parseCliArgs(['acme-erp', '--type', 'fullstack', '--no-docker-compose', '--yes'], {}),
+      customMeta,
+      'en',
+    ).request;
+    expect(noComposeBuilt.infraServices).toBeUndefined();
+    expect(validateGenerateRequest(noComposeBuilt, customMeta, 'en')).toEqual([]);
+
+    // Mobile-app drops defaults and omits infraServices cleanly
+    const mobileBuilt = buildGenerateRequest(
+      parseCliArgs(['shop-app', '--type', 'mobile-app', '--yes'], {}),
+      customMeta,
+      'en',
+    ).request;
+    expect(mobileBuilt.infraServices).toBeUndefined();
+    expect(validateGenerateRequest(mobileBuilt, customMeta, 'en')).toEqual([]);
+
+    // Explicit --infra "" overrides defaults and omits infraServices cleanly
+    const optOutBuilt = buildGenerateRequest(
+      parseCliArgs(['acme-erp', '--type', 'fullstack', '--infra', '', '--yes'], {}),
+      customMeta,
+      'en',
+    ).request;
+    expect(optOutBuilt.infraServices).toBeUndefined();
+    expect(validateGenerateRequest(optOutBuilt, customMeta, 'en')).toEqual([]);
+  });
+
+  it('dynamically accepts new infra services introduced by server metadata without hardcoding', () => {
+    const extendedMeta = loadCatalogMetadata({
+      infraServices: [
+        ...(metadata.infraServices ?? []),
+        {
+          id: 'rustfs',
+          default: false,
+          projectTypes: ['fullstack', 'backend'],
+          requiresStarters: [],
+          name: { zh: 'RustFS 对象存储', en: 'RustFS Object Storage' },
+          shortLabel: { zh: '对象存储', en: 'RustFS' },
+          badge: 'RustFS',
+          description: { zh: '本地 S3 兼容 RustFS', en: 'Local S3-compatible RustFS' },
+          consoleUrl: 'http://127.0.0.1:9001',
+          consoleNote: { zh: 'RustFS 控制台', en: 'RustFS console' },
+        },
+      ],
+    });
+
+    const built = buildGenerateRequest(
+      parseCliArgs(['acme-erp', '--type', 'backend', '--infra', 'rustfs', '--yes'], {}),
+      extendedMeta,
+      'en',
+    ).request;
+    expect(built.infraServices).toEqual(['rustfs']);
+    expect(validateGenerateRequest(built, extendedMeta, 'en')).toEqual([]);
   });
 });

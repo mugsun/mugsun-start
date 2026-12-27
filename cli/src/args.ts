@@ -285,6 +285,12 @@ export function parseCliArgs(
         result.starters = Array.from(new Set([...(result.starters ?? []), ...items]));
         break;
       }
+      case '--infra':
+      case '--infra-services': {
+        const items = splitCsvItems(takeValue(flag, inlineVal, idx));
+        result.infraServices = Array.from(new Set([...(result.infraServices ?? []), ...items]));
+        break;
+      }
       case '--include-app':
       case '--app':
         rejectInlineForBoolean();
@@ -409,7 +415,7 @@ Usage:
 
 Examples:
   create-mugsun
-  create-mugsun acme-erp --type fullstack --group-id com.acme --database postgresql --modules gis,ai --yes
+  create-mugsun acme-erp --type fullstack --group-id com.acme --database postgresql --modules gis,ai --infra minio,powerjob --yes
   create-mugsun order-svc --type starter-service --starters web,i18n,mybatis,doc --dry-run
 
 Project Options:
@@ -425,6 +431,7 @@ Project Options:
   -d, --database, --db <id>  Database dialect (postgresql|mysql|dameng|opengauss|kingbase|oracle|sqlserver)
   -m, --modules <list>       Comma-separated platform modules (e.g. gis,ai); repeatable
   -s, --starters <list>      Comma-separated mugsun-core starters; repeatable
+      --infra <list>         Comma-separated optional local container services (e.g. minio,powerjob); repeatable
       --backend-port <port>  Backend port override (if supported by server metadata)
       --frontend-port <port> Frontend port override (if supported by server metadata)
 
@@ -465,7 +472,7 @@ CLI Options:
 
 示例：
   create-mugsun
-  create-mugsun acme-erp --type fullstack --group-id com.acme --database postgresql --modules gis,ai --yes
+  create-mugsun acme-erp --type fullstack --group-id com.acme --database postgresql --modules gis,ai --infra minio,powerjob --yes
   create-mugsun order-svc --type starter-service --starters web,i18n,mybatis,doc --dry-run
 
 工程选项：
@@ -481,6 +488,7 @@ CLI Options:
   -d, --database, --db <id>  数据库方言（postgresql|mysql|dameng|opengauss|kingbase|oracle|sqlserver）
   -m, --modules <list>       可选平台模块，逗号分隔（如 gis,ai），支持多次传入
   -s, --starters <list>      mugsun-core Starter，逗号分隔，支持多次传入
+      --infra <list>         可选本地容器服务，逗号分隔（如 minio,powerjob），支持多次传入
       --backend-port <port>  后端端口（当服务端元数据支持时生效）
       --frontend-port <port> 前端端口（当服务端元数据支持时生效）
 

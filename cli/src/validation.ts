@@ -4,6 +4,7 @@ import type {
   AppOptions,
   GenerateRequest,
   Locale,
+  MetadataInfraService,
   MetadataProjectType,
   MetadataResponse,
   ParsedCliArgs,
@@ -134,6 +135,40 @@ export function supportsAppFields(pt: MetadataProjectType, includeApp: boolean):
   return pt.id === 'mobile-app';
 }
 
+export function getApplicableInfraServices(
+  metadata: MetadataResponse,
+  projectTypeId: string,
+  starters: string[] = [],
+  dockerCompose = true,
+): MetadataInfraService[] {
+  const pt = findProjectType(metadata, projectTypeId);
+  if (!pt || !pt.supportsInfraServices) return [];
+  if (pt.supportsDeliveryOptions && !dockerCompose) return [];
+  const all = metadata.infraServices ?? [];
+  return all.filter((spec) => {
+    if (!spec.projectTypes.includes(pt.id)) return false;
+    const reqStarters = spec.requiresStarters ?? [];
+    return reqStarters.every((s) => starters.includes(s));
+  });
+}
+
+export function sanitizeInfraServices(
+  ids: string[] | undefined,
+  metadata: MetadataResponse,
+  projectTypeId: string,
+  starters: string[] = [],
+  dockerCompose = true,
+): string[] {
+  if (!ids || ids.length === 0) return [];
+  const applicableIds = new Set(
+    getApplicableInfraServices(metadata, projectTypeId, starters, dockerCompose).map((s) => s.id),
+  );
+  const selected = new Set(ids.map((id) => id.trim()).filter((id) => id.length > 0));
+  return (metadata.infraServices ?? [])
+    .map((s) => s.id)
+    .filter((id) => applicableIds.has(id) && selected.has(id));
+}
+
 export function hasAnyAppFlag(args: ParsedCliArgs): boolean {
   return Boolean(
     args.appName !== undefined ||
@@ -252,6 +287,27 @@ export function buildGenerateRequest(
       dockerfile: args.dockerfile ?? defaults.deliveryOptions.dockerfile,
       githubCi: args.githubCi ?? defaults.deliveryOptions.githubCi,
     };
+  }
+
+  // Infra services: preserve explicit --infra values so validation catches unknown/inapplicable IDs;
+  // otherwise sanitize metadata defaults against active projectType, starters, and dockerCompose.
+  if (args.infraServices !== undefined) {
+    if (args.infraServices.length > 0) {
+      request.infraServices = [...args.infraServices];
+    }
+  } else {
+    const dockerComposeEnabled =
+      request.deliveryOptions?.dockerCompose ?? defaults.deliveryOptions.dockerCompose;
+    const defaultInfra = sanitizeInfraServices(
+      defaults.infraServices,
+      metadata,
+      projectType,
+      request.starters ?? [],
+      dockerComposeEnabled,
+    );
+    if (defaultInfra.length > 0) {
+      request.infraServices = defaultInfra;
+    }
   }
 
   // Forward optional port overrides only when server metadata advertises them.
@@ -625,6 +681,84 @@ export function validateGenerateRequest(
     }
   }
 
+  // infraServices
+  if (request.infraServices && request.infraServices.length > 0) {
+    const catalogInfra = metadata.infraServices ?? [];
+    const infraById = new Map(catalogInfra.map((item) => [item.id, item]));
+    if (!pt.supportsInfraServices) {
+      issues.push({
+        field: 'infraServices',
+        reason: 'notApplicable',
+        message: t(
+          locale,
+          `工程形态 "${pt.id}" 不支持 --infra 选项`,
+          `Project type "${pt.id}" does not support --infra`,
+        ),
+      });
+    } else {
+      let hasUnknown = false;
+      for (const id of request.infraServices) {
+        if (!infraById.has(id)) {
+          hasUnknown = true;
+          issues.push({
+            field: 'infraServices',
+            reason: 'unknown',
+            message: t(
+              locale,
+              `未知本地容器服务：${id}，可选值：${catalogInfra.map((s) => s.id).join(', ')}`,
+              `Unknown infra service: ${id}. Valid options: ${catalogInfra.map((s) => s.id).join(', ')}`,
+            ),
+          });
+        }
+      }
+      if (!hasUnknown) {
+        const dockerComposeEnabled =
+          request.deliveryOptions?.dockerCompose ?? metadata.defaults.deliveryOptions.dockerCompose;
+        if (pt.supportsDeliveryOptions && !dockerComposeEnabled) {
+          issues.push({
+            field: 'infraServices',
+            reason: 'notApplicable',
+            message: t(
+              locale,
+              '已关闭 Docker Compose（--no-docker-compose），无法启用 --infra 本地容器服务',
+              '--infra local container services require Docker Compose (remove --no-docker-compose)',
+            ),
+          });
+        } else {
+          const selectedStarters = request.starters ?? [];
+          for (const id of request.infraServices) {
+            const spec = infraById.get(id)!;
+            const typeAllowed = spec.projectTypes.includes(pt.id);
+            const missingStarters = (spec.requiresStarters ?? []).filter(
+              (reqStarter) => !selectedStarters.includes(reqStarter),
+            );
+            if (!typeAllowed) {
+              issues.push({
+                field: 'infraServices',
+                reason: 'notApplicable',
+                message: t(
+                  locale,
+                  `本地容器服务 "${id}" 不适用于工程形态 "${pt.id}"（仅支持：${spec.projectTypes.join(', ')}）`,
+                  `Infra service "${id}" is not applicable to projectType "${pt.id}" (supported: ${spec.projectTypes.join(', ')})`,
+                ),
+              });
+            } else if (missingStarters.length > 0) {
+              issues.push({
+                field: 'infraServices',
+                reason: 'notApplicable',
+                message: t(
+                  locale,
+                  `本地容器服务 "${id}" 需要同时启用 Starter：${missingStarters.join(', ')}`,
+                  `Infra service "${id}" requires starter(s): ${missingStarters.join(', ')}`,
+                ),
+              });
+            }
+          }
+        }
+      }
+    }
+  }
+
   // includeApp
   if (request.includeApp && !pt.supportsAppAddon) {
     issues.push({
@@ -754,6 +888,8 @@ export function computeWarnings(
   const db = metadata.databases.find((d) => d.id === request.database);
   const modules = request.modules ?? [];
   const starters = request.starters ?? [];
+  const infraServices = request.infraServices ?? [];
+  const artifactId = request.artifactId || metadata.defaults.artifactId;
 
   // 1. TRACK_UNSUPPORTED_DATABASE
   if (pt.supportsModules && modules.includes('track') && db && db.trackSupported === false) {
@@ -842,6 +978,41 @@ export function computeWarnings(
         },
       });
     }
+  }
+
+  // 7-9. Optional local container service guidance notices
+  if (infraServices.includes('powerjob')) {
+    warnings.push({
+      code: 'POWERJOB_APP_INIT_REQUIRED',
+      severity: 'info',
+      field: 'infraServices',
+      message: {
+        zh: `已编排 PowerJob 5（:7700）并仅在本地开发段开启 Worker 与延迟建连（不会阻塞启动）；请首次访问 http://127.0.0.1:7700 或在管理台「任务服务」登记应用名 ${artifactId}。`,
+        en: `PowerJob 5 (:7700) is included with local-dev Worker lazy connect enabled so startup never blocks; register app ${artifactId} at http://127.0.0.1:7700 or via Admin Job Servers.`,
+      },
+    });
+  }
+  if (infraServices.includes('minio')) {
+    warnings.push({
+      code: 'MINIO_ADMIN_ENABLE_REQUIRED',
+      severity: 'info',
+      field: 'infraServices',
+      message: {
+        zh: '已编排 RustFS 对象存储（S3 / MinIO 兼容，API :9000 / 控制台 :9001/rustfs/console/index.html）、自动建桶 mugsun 并预放行本地开发探测白名单；默认存储仍保留本地磁盘，请在管理台「存储配置」新增并启用切换上传。',
+        en: 'RustFS (S3 / MinIO-compatible on :9000, console :9001/rustfs/console/index.html) auto-creates bucket mugsun and whitelists local dev probe hosts; default storage stays local disk until enabled in Admin Storage Settings.',
+      },
+    });
+  }
+  if (infraServices.includes('observability')) {
+    warnings.push({
+      code: 'OBSERVABILITY_MEMORY_NOTICE',
+      severity: 'info',
+      field: 'infraServices',
+      message: {
+        zh: '已引入 5 容器可观测套件（Grafana :3000 / Prometheus / Tempo / Loki / Alloy，约占 1.5 GB 内存），scripts/init-env.sh 会自动生成 Grafana 口令；Prometheus 抓取应用指标需按 prometheus.yml 配置监控令牌。',
+        en: 'Includes the 5-container observability stack (~1.5 GB RAM; Grafana :3000 password generated by scripts/init-env.sh). Traces and logs work immediately; Prometheus app scraping requires a bearer token per prometheus.yml.',
+      },
+    });
   }
 
   return warnings;

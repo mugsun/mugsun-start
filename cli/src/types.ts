@@ -39,6 +39,7 @@ export interface MetadataProjectType {
   supportsAppOptions?: boolean;
   supportsBizPackage: boolean;
   supportsDeliveryOptions: boolean;
+  supportsInfraServices?: boolean;
   sourcesRequired?: string[];
   optionalSources?: string[];
   requirements?: string[];
@@ -118,6 +119,22 @@ export interface MetadataDeliveryOption {
   description: LocalizedText;
 }
 
+export interface MetadataInfraService {
+  id: string;
+  default?: boolean;
+  projectTypes: string[];
+  requiresStarters?: string[];
+  name: LocalizedText;
+  shortLabel?: LocalizedText;
+  badge?: string;
+  description: LocalizedText;
+  consoleUrl?: string;
+  consoleNote?: LocalizedText;
+  ports?: number[];
+  dockerImages?: string[];
+  ramHint?: string;
+}
+
 export interface MetadataFieldRule {
   pattern?: string;
   maxLength?: number;
@@ -140,6 +157,7 @@ export interface MetadataDefaults {
   database: string;
   modules: string[];
   starters: string[];
+  infraServices?: string[];
   includeApp: boolean;
   appOptions: AppOptions;
   deliveryOptions: DeliveryOptions;
@@ -169,6 +187,7 @@ export interface MetadataResponse {
     fields: MetadataAppOptionField[];
   };
   deliveryOptions: MetadataDeliveryOption[];
+  infraServices?: MetadataInfraService[];
   fields?: Record<string, MetadataFieldRule>;
   defaults: MetadataDefaults;
   docs?: Record<string, string>;
@@ -207,6 +226,7 @@ export interface GenerateRequest {
   database?: string;
   modules?: string[];
   starters?: string[];
+  infraServices?: string[];
   includeApp?: boolean;
   appOptions?: Partial<AppOptions>;
   deliveryOptions?: Partial<DeliveryOptions>;
@@ -235,6 +255,7 @@ export interface PreviewSummary {
   database?: string | null;
   modules?: string[];
   starters?: string[];
+  infraServices?: string[];
   includeApp?: boolean;
 }
 
@@ -302,6 +323,7 @@ export interface ParsedCliArgs {
   modules?: string[];
   starters?: string[];
   startersExplicit?: boolean;
+  infraServices?: string[];
   includeApp?: boolean;
   appName?: string;
   appSlug?: string;

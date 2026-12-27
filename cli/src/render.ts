@@ -76,7 +76,63 @@ export function formatWarnings(warnings: PreviewWarning[], locale: Locale): stri
   return lines;
 }
 
-export function renderDryRunOutput(preview: PreviewResponse, locale: Locale): string {
+export interface InfraConsoleEntry {
+  id: string;
+  label: string;
+  consoleUrl: string;
+  consoleNote: string;
+}
+
+export function resolveInfraConsoleEntries(
+  infraIds: string[] | undefined,
+  metadata: MetadataResponse,
+  locale: Locale,
+): InfraConsoleEntry[] {
+  if (!infraIds || infraIds.length === 0) return [];
+  const selected = new Set(infraIds);
+  const entries: InfraConsoleEntry[] = [];
+
+  for (const spec of metadata.infraServices ?? []) {
+    if (!selected.has(spec.id) || !spec.consoleUrl) continue;
+    const shortText = spec.shortLabel ? pickText(spec.shortLabel, locale) : '';
+    const label = spec.badge
+      ? shortText && shortText.toLowerCase() !== spec.badge.toLowerCase()
+        ? `${spec.badge} (${shortText})`
+        : spec.badge
+      : pickText(spec.name, locale);
+    entries.push({
+      id: spec.id,
+      label,
+      consoleUrl: spec.consoleUrl,
+      consoleNote: pickText(spec.consoleNote, locale),
+    });
+  }
+
+  return entries;
+}
+
+export function renderInfraConsoleSummary(
+  infraIds: string[] | undefined,
+  metadata: MetadataResponse,
+  locale: Locale,
+): string[] {
+  const entries = resolveInfraConsoleEntries(infraIds, metadata, locale);
+  if (entries.length === 0) return [];
+
+  const lines: string[] = [];
+  lines.push(pc.bold(t(locale, '本地容器服务入口：', 'Local service consoles:')));
+  for (const entry of entries) {
+    const noteSuffix = entry.consoleNote ? `  ${pc.dim(entry.consoleNote)}` : '';
+    lines.push(`  - ${pc.yellow(entry.label)}  ${pc.cyan(entry.consoleUrl)}${noteSuffix}`);
+  }
+  return lines;
+}
+
+export function renderDryRunOutput(
+  preview: PreviewResponse,
+  locale: Locale,
+  metadata?: MetadataResponse,
+): string {
   const out: string[] = [];
 
   out.push('');
@@ -114,6 +170,11 @@ export function renderDryRunOutput(preview: PreviewResponse, locale: Locale): st
       `${t(locale, '原始大小', 'Raw size')}: ${formatBytes(preview.summary.totalSizeBytes)}   ` +
       `${t(locale, '预计 ZIP', 'Est. ZIP')}: ${formatBytes(preview.summary.estimatedZipBytes)}`,
   );
+  if (preview.summary.infraServices && preview.summary.infraServices.length > 0) {
+    out.push(
+      `  ${t(locale, '本地容器服务', 'Infra services')}: ${preview.summary.infraServices.join(', ')}`,
+    );
+  }
 
   if (preview.warnings.length > 0) {
     out.push('');
@@ -130,6 +191,14 @@ export function renderDryRunOutput(preview: PreviewResponse, locale: Locale): st
     steps.forEach((step, idx) => {
       out.push(`  ${pc.green(`${idx + 1}.`)} ${step}`);
     });
+  }
+
+  if (metadata && preview.summary.infraServices && preview.summary.infraServices.length > 0) {
+    const consoleLines = renderInfraConsoleSummary(preview.summary.infraServices, metadata, locale);
+    if (consoleLines.length > 0) {
+      out.push('');
+      out.push(...consoleLines);
+    }
   }
 
   out.push('');
@@ -182,11 +251,11 @@ export function buildNextSteps(params: {
       adapted.unshift(displayCd);
     }
     if (adapted.length > 0) {
-      return adapted.slice(0, 4);
+      return adapted.slice(0, 5);
     }
   }
 
-  // Fallback tailored 3-step launch guide derived from projectType & database metadata
+  // Fallback tailored launch guide derived from projectType & database metadata
   const steps: string[] = [];
   if (displayCd) {
     steps.push(displayCd);
@@ -205,25 +274,36 @@ export function buildNextSteps(params: {
       ),
     );
   } else if (request.projectType === 'starter-service') {
+    if (
+      request.deliveryOptions?.dockerCompose !== false &&
+      request.infraServices &&
+      request.infraServices.length > 0
+    ) {
+      steps.push('./scripts/init-env.sh && docker compose up -d');
+    }
     steps.push('./mvnw test');
     steps.push('./mvnw spring-boot:run');
   } else if (request.projectType === 'backend') {
     if (db?.initScriptRequired && db.initCommandHint) {
       steps.push(pickText(db.initCommandHint, locale));
     } else if (request.deliveryOptions?.dockerCompose !== false) {
-      steps.push('docker compose up -d');
+      steps.push('./scripts/init-env.sh && docker compose up -d');
     }
-    steps.push('./mvnw -pl mugsun-boot-server -am spring-boot:run');
+    const envPrefix =
+      request.deliveryOptions?.dockerCompose !== false ? 'set -a && source .env && set +a && ' : '';
+    steps.push(`${envPrefix}./mvnw -pl mugsun-boot-server -am spring-boot:run`);
   } else {
     // fullstack or future extension
     if (db?.initScriptRequired && db.initCommandHint) {
       steps.push(pickText(db.initCommandHint, locale));
     } else if (request.deliveryOptions?.dockerCompose !== false) {
-      steps.push('docker compose up -d');
+      steps.push('./scripts/init-env.sh && docker compose up -d');
     }
-    steps.push('cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run');
+    const envPrefix =
+      request.deliveryOptions?.dockerCompose !== false ? 'set -a && source .env && set +a && ' : '';
+    steps.push(`${envPrefix}cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run`);
     steps.push('cd frontend && pnpm install && pnpm dev');
   }
 
-  return steps.slice(0, 4);
+  return steps.slice(0, 5);
 }

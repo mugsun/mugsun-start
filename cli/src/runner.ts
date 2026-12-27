@@ -12,11 +12,18 @@ import {
 import { detectLocale, t } from './i18n.js';
 import { runInteractiveWizard, UserCancelledError } from './prompts.js';
 import type { PromptWizardFn } from './prompts.js';
-import { buildNextSteps, formatBytes, formatWarnings, renderDryRunOutput } from './render.js';
+import {
+  buildNextSteps,
+  formatBytes,
+  formatWarnings,
+  renderDryRunOutput,
+  renderInfraConsoleSummary,
+} from './render.js';
 import type { GenerateRequest, Locale, MetadataResponse } from './types.js';
 import {
   buildGenerateRequest,
   computeWarnings,
+  sanitizeInfraServices,
   validateGenerateRequest,
 } from './validation.js';
 
@@ -139,10 +146,26 @@ export async function runCli(
       return 2;
     }
 
+    // Normalize validated infraServices to canonical catalog order, or omit cleanly when empty
+    if (request.infraServices !== undefined) {
+      const sanitizedInfra = sanitizeInfraServices(
+        request.infraServices,
+        metadata,
+        request.projectType,
+        request.starters ?? [],
+        request.deliveryOptions?.dockerCompose ?? metadata.defaults.deliveryOptions.dockerCompose,
+      );
+      if (sanitizedInfra.length > 0) {
+        request.infraServices = sanitizedInfra;
+      } else {
+        delete request.infraServices;
+      }
+    }
+
     // Dry-run mode: preview only, never touch filesystem
     if (args.dryRun) {
       const preview = await client.fetchPreview(request);
-      stdout(renderDryRunOutput(preview, locale));
+      stdout(renderDryRunOutput(preview, locale, metadata));
       return 0;
     }
 
@@ -215,6 +238,18 @@ export async function runCli(
       nextSteps.forEach((step, idx) => {
         stdout(`  ${pc.cyan(`${idx + 1}.`)} ${step}`);
       });
+    }
+
+    const activeInfra =
+      previewResult?.summary?.infraServices && previewResult.summary.infraServices.length > 0
+        ? previewResult.summary.infraServices
+        : request.infraServices;
+    const consoleLines = renderInfraConsoleSummary(activeInfra, metadata, locale);
+    if (consoleLines.length > 0) {
+      stdout('');
+      for (const line of consoleLines) {
+        stdout(line);
+      }
     }
     stdout('');
 

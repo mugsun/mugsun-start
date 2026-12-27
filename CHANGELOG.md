@@ -6,6 +6,9 @@
 
 ### Fixed
 
+- 修复生成的 PG/MySQL 初始化脚本挂载缺失与埋点库授权问题、清理多仓模式残留的
+  `backend/docker-compose.yml` 与 `docker/full/`，并补齐 `starter-service`
+  在 `lock`/`mq` 下的 Redis 编排及 `DB_NAME:-`/`DB_ROOT_PASSWORD` 配置。
 - 修复 `AppClientSlicer` 生成的移动端单测与自检：同步改写
   `tests/v3-features.test.mjs` 协议头与 `cleanDemo` 白名单样例、
   兼容 ZIP 无软链场景的 `doctor.mjs` 与全栈 `../backend/` 契约校验路径。
@@ -32,6 +35,13 @@
 
 ### Added
 
+- 升级 `catalog/catalog.json` 至 v1.1.0，在 `server/`、`web/` 与 `cli/`
+  全链路新增可选本地容器编排（`infraServices`：RustFS S3/MinIO 兼容、
+  PowerJob 5.1、可观测 5 件套、Mailpit、Nacos 3），支持 Studio 实时
+  Compose 差异预览、控制台入口表、CLI `--infra` 与 `!test & !prod` 隔离。
+- 新增幂等 `scripts/init-env.sh`（0755 / `.env` 0600）自动生成本地随机口令
+  与 32 字节 Base64 `NACOS_AUTH_TOKEN`，并在静态分片版本号混入
+  `BUNDLE_RULES_VERSION` 防止不可变缓存命中旧分片。
 - 新增 `IpRateLimitFilter` 单 IP 频次限流过滤器（Caffeine 有界缓存、IPv6
   `/64` 归并、动态生成 20 次/分与预览 60 次/分），保护动态回源接口并跳过
   静态分片与元数据端点。

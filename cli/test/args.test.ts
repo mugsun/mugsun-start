@@ -30,6 +30,10 @@ describe('parseCliArgs', () => {
         'gis,ai',
         '--modules',
         'track',
+        '--infra',
+        'minio,powerjob',
+        '--infra',
+        'mailpit,minio',
         '--include-app',
         '--app-name',
         'Acme Mobile',
@@ -78,6 +82,7 @@ describe('parseCliArgs', () => {
     expect(parsed.baseDir).toBe('acme-root');
     expect(parsed.database).toBe('mysql');
     expect(parsed.modules).toEqual(['gis', 'ai', 'track']);
+    expect(parsed.infraServices).toEqual(['minio', 'powerjob', 'mailpit']);
     expect(parsed.includeApp).toBe(true);
     expect(parsed.appName).toBe('Acme Mobile');
     expect(parsed.appSlug).toBe('acme-mobile');
@@ -156,10 +161,14 @@ describe('parseCliArgs', () => {
     ).toBe('http://flag:8090');
   });
 
-  it('allows explicit empty --starters "" to opt out of default starters', () => {
-    const parsed = parseCliArgs(['--type', 'starter-service', '--starters', ''], {});
+  it('allows explicit empty --starters "" and --infra "" and inline --infra=a,b', () => {
+    const parsed = parseCliArgs(['--type', 'starter-service', '--starters', '', '--infra', ''], {});
     expect(parsed.startersExplicit).toBe(true);
     expect(parsed.starters).toEqual([]);
+    expect(parsed.infraServices).toEqual([]);
+
+    const inline = parseCliArgs(['--infra=minio,powerjob', '--infra-services', 'observability'], {});
+    expect(inline.infraServices).toEqual(['minio', 'powerjob', 'observability']);
   });
 
   it('rejects conflicting alias values with exitCode 2', () => {
@@ -183,9 +192,11 @@ describe('parseCliArgs', () => {
     expect(() => parseCliArgs(['dir1', 'dir2'], {})).toThrowError(CliArgumentError);
   });
 
-  it('exposes version and bilingual help text', () => {
+  it('exposes version and bilingual help text including --infra', () => {
     expect(readCliVersion()).toMatch(/^\d+\.\d+\.\d+/);
     expect(formatHelp('zh')).toContain('--endpoint');
+    expect(formatHelp('zh')).toContain('--infra <list>');
     expect(formatHelp('en')).toContain('--dry-run');
+    expect(formatHelp('en')).toContain('--infra <list>');
   });
 });

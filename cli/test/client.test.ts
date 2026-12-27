@@ -42,6 +42,19 @@ describe('MugsunStartClient & error response parsing', () => {
     expect(formatted).toContain('[INVALID_PARAMETER]');
     expect(formatted).toContain('packageName (keyword)');
     expect(formatted).toContain('01J8X9Z2K4M6N8P0Q2R4S6T8V2');
+
+    const unknownInfraRes = new Response(
+      JSON.stringify({
+        code: 'UNKNOWN_INFRA_SERVICE',
+        message: 'Unknown infra service',
+        requestId: '01J8X9Z2K4M6N8P0Q2R4S6T8V3',
+        details: [{ field: 'infraServices', reason: 'unknown', message: 'Unknown infra service: kafka' }],
+      }),
+      { status: 400, headers: { 'Content-Type': 'application/json' } },
+    );
+    const unknownInfraErr = await parseErrorResponse(unknownInfraRes, 'en');
+    expect(unknownInfraErr.code).toBe('UNKNOWN_INFRA_SERVICE');
+    expect(unknownInfraErr.exitCode).toBe(2);
   });
 
   it('parses 429 RATE_LIMITED with Retry-After and exitCode 1', async () => {

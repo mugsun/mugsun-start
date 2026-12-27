@@ -20,6 +20,7 @@ interface StubHandlers {
   zipContentType?: string;
   zipBody?: Buffer | string;
   zipHeaders?: Record<string, string>;
+  onPreviewRequest?: (body: GenerateRequest, headers: Record<string, string | string[] | undefined>) => void;
   onZipRequest?: (body: GenerateRequest, headers: Record<string, string | string[] | undefined>) => void;
 }
 
@@ -64,6 +65,7 @@ async function startStubServer(handlers: StubHandlers = {}) {
 
       if (req.method === 'POST' && url === '/api/v1/preview') {
         const parsed = rawBody ? (JSON.parse(rawBody) as GenerateRequest) : { projectType: 'fullstack' };
+        handlers.onPreviewRequest?.(parsed, req.headers);
         const status = handlers.previewStatus ?? 200;
         res.statusCode = status;
         res.setHeader('Content-Type', 'application/json;charset=UTF-8');
@@ -113,6 +115,7 @@ async function startStubServer(handlers: StubHandlers = {}) {
             database: parsed.database,
             modules: parsed.modules,
             starters: parsed.starters,
+            infraServices: parsed.infraServices ?? [],
           },
           warnings:
             parsed.modules?.includes('track') && parsed.database === 'dameng'
@@ -512,5 +515,175 @@ describe('CLI end-to-end with local stub HTTP server', () => {
     expect(code).toBe(0);
     expect(capturedType).toBe('cloud');
     expect(existsSync(join(workDir, 'cloud-svc', 'pom.xml'))).toBe(true);
+  });
+
+  it('sends canonical infraServices in payload, omits when empty, and prints local console URL summary', async () => {
+    const workDir = await mkdtemp(join(tmpdir(), 'create-mugsun-infra-'));
+    cleanups.push(() => rm(workDir, { recursive: true, force: true }));
+
+    const capturedZipBodies: GenerateRequest[] = [];
+    const capturedPreviewBodies: GenerateRequest[] = [];
+    const stub = await startStubServer({
+      onZipRequest: (body) => capturedZipBodies.push(body),
+      onPreviewRequest: (body) => capturedPreviewBodies.push(body),
+    });
+    cleanups.push(() => stub.close());
+
+    // 1. Comma + repeatable --infra on fullstack
+    const stdoutInfra: string[] = [];
+    const code1 = await runCli(
+      [
+        'erp-infra',
+        '--endpoint',
+        stub.endpoint,
+        '--type',
+        'fullstack',
+        '--infra',
+        'powerjob,minio',
+        '--infra',
+        'mailpit',
+        '--lang',
+        'en',
+        '--yes',
+      ],
+      {
+        cwd: workDir,
+        isTTY: false,
+        stdout: (l) => stdoutInfra.push(l),
+        stderr: () => {},
+      },
+    );
+    expect(code1).toBe(0);
+    expect(capturedZipBodies[0]?.infraServices).toEqual(['minio', 'powerjob', 'mailpit']);
+    expect(capturedPreviewBodies[0]?.infraServices).toEqual(['minio', 'powerjob', 'mailpit']);
+
+    const out1 = stdoutInfra.join('\n');
+    expect(out1).toContain('Local service consoles:');
+    expect(out1).toContain('http://127.0.0.1:9001/rustfs/console/index.html');
+    expect(out1).toContain('http://127.0.0.1:7700');
+    expect(out1).toContain('http://127.0.0.1:8025');
+    expect(out1).toContain('RustFS · S3 (Object Storage)');
+    expect(out1).toContain('PowerJob');
+    expect(out1).not.toContain('PowerJob (PowerJob)');
+
+    // 2. Without --infra, infraServices is omitted cleanly and no console block is printed
+    const stdoutPlain: string[] = [];
+    const code2 = await runCli(
+      ['erp-plain', '--endpoint', stub.endpoint, '--type', 'fullstack', '--lang', 'en', '--yes'],
+      {
+        cwd: workDir,
+        isTTY: false,
+        stdout: (l) => stdoutPlain.push(l),
+        stderr: () => {},
+      },
+    );
+    expect(code2).toBe(0);
+    expect('infraServices' in (capturedZipBodies[1] ?? {})).toBe(false);
+    expect(stdoutPlain.join('\n')).not.toContain('Local service consoles:');
+
+    // 3. starter-service with cloud + nacos
+    const stdoutNacos: string[] = [];
+    const code3 = await runCli(
+      [
+        'cloud-svc',
+        '--endpoint',
+        stub.endpoint,
+        '--type',
+        'starter-service',
+        '--starters',
+        'web,cloud',
+        '--infra',
+        'nacos',
+        '--lang',
+        'zh',
+        '--yes',
+      ],
+      {
+        cwd: workDir,
+        isTTY: false,
+        stdout: (l) => stdoutNacos.push(l),
+        stderr: () => {},
+      },
+    );
+    expect(code3).toBe(0);
+    expect(capturedZipBodies[2]?.infraServices).toEqual(['nacos']);
+    expect(stdoutNacos.join('\n')).toContain('本地容器服务入口：');
+    expect(stdoutNacos.join('\n')).toContain('http://127.0.0.1:8849');
+  });
+
+  it('fails fast with exit 2 for invalid --infra combinations before contacting /starter.zip', async () => {
+    const workDir = await mkdtemp(join(tmpdir(), 'create-mugsun-infra-err-'));
+    cleanups.push(() => rm(workDir, { recursive: true, force: true }));
+
+    let zipCalls = 0;
+    const stub = await startStubServer({
+      onZipRequest: () => {
+        zipCalls += 1;
+      },
+    });
+    cleanups.push(() => stub.close());
+
+    const invalidRuns = [
+      ['svc-no-cloud', '--endpoint', stub.endpoint, '--type', 'starter-service', '--starters', 'web', '--infra', 'nacos', '--yes'],
+      ['mob-infra', '--endpoint', stub.endpoint, '--type', 'mobile-app', '--infra', 'minio', '--yes'],
+      ['no-compose-infra', '--endpoint', stub.endpoint, '--type', 'fullstack', '--infra', 'minio', '--no-docker-compose', '--yes'],
+      ['bad-infra', '--endpoint', stub.endpoint, '--type', 'fullstack', '--infra', 'unknown-box', '--yes'],
+    ];
+
+    for (const argv of invalidRuns) {
+      const stderrLines: string[] = [];
+      const code = await runCli(argv, {
+        cwd: workDir,
+        isTTY: false,
+        stdout: () => {},
+        stderr: (l) => stderrLines.push(l),
+      });
+      expect(code).toBe(2);
+      expect(stderrLines.join('\n')).toContain('infraServices');
+    }
+    expect(zipCalls).toBe(0);
+  });
+
+  it('includes infraServices and local consoles in --dry-run preview output', async () => {
+    const workDir = await mkdtemp(join(tmpdir(), 'create-mugsun-infra-dry-'));
+    cleanups.push(() => rm(workDir, { recursive: true, force: true }));
+
+    let previewPayload: GenerateRequest | undefined;
+    const stub = await startStubServer({
+      onPreviewRequest: (body) => {
+        previewPayload = body;
+      },
+    });
+    cleanups.push(() => stub.close());
+
+    const stdoutLines: string[] = [];
+    const code = await runCli(
+      [
+        'erp-dry',
+        '--endpoint',
+        stub.endpoint,
+        '--type',
+        'fullstack',
+        '--infra',
+        'minio,observability',
+        '--dry-run',
+        '--lang',
+        'en',
+        '--yes',
+      ],
+      {
+        cwd: workDir,
+        isTTY: false,
+        stdout: (l) => stdoutLines.push(l),
+        stderr: () => {},
+      },
+    );
+
+    expect(code).toBe(0);
+    expect(previewPayload?.infraServices).toEqual(['minio', 'observability']);
+    const out = stdoutLines.join('\n');
+    expect(out).toContain('Infra services: minio, observability');
+    expect(out).toContain('http://127.0.0.1:9001/rustfs/console/index.html');
+    expect(out).toContain('http://127.0.0.1:3000');
   });
 });

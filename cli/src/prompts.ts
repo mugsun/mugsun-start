@@ -16,7 +16,9 @@ import {
   deriveSlugFromTargetDir,
   findJavaKeywordInPackage,
   findProjectType,
+  getApplicableInfraServices,
   isProjectTypePlanned,
+  sanitizeInfraServices,
   supportsAppFields,
 } from './validation.js';
 import { formatWarnings } from './render.js';
@@ -553,6 +555,71 @@ export async function runInteractiveWizard(
     }
   }
 
+  // 8. Optional local container services (dynamically filtered by projectType, starters, and dockerCompose)
+  let infraServices: string[] | undefined;
+  const dockerComposeEnabled =
+    deliveryOptions?.dockerCompose ?? defaults.deliveryOptions.dockerCompose;
+  const applicableInfra = getApplicableInfraServices(
+    metadata,
+    pt.id,
+    starters ?? [],
+    dockerComposeEnabled,
+  );
+
+  if (args.infraServices !== undefined) {
+    infraServices = args.infraServices;
+  } else if (applicableInfra.length > 0) {
+    const initialInfra = sanitizeInfraServices(
+      defaults.infraServices,
+      metadata,
+      pt.id,
+      starters ?? [],
+      dockerComposeEnabled,
+    );
+    infraServices = unwrapPrompt(
+      await clack.multiselect({
+        message: t(
+          locale,
+          '选择可选本地容器服务（空格勾选，回车确认或跳过）',
+          'Select optional local container services (Space to toggle, Enter to confirm/skip)',
+        ),
+        required: false,
+        initialValues: initialInfra,
+        options: applicableInfra.map((svc) => {
+          const metaParts: string[] = [];
+          if (svc.ramHint) metaParts.push(svc.ramHint);
+          if (svc.consoleUrl) metaParts.push(svc.consoleUrl);
+          const desc = pickText(svc.description, locale);
+          const hint = metaParts.length > 0 ? `${metaParts.join(' · ')} — ${desc}` : desc;
+          return {
+            value: svc.id,
+            label: `${svc.id} — ${pickText(svc.name, locale)}`,
+            hint,
+          };
+        }),
+      }),
+      locale,
+    );
+  }
+
+  if (infraServices && infraServices.length > 0) {
+    const infraWarnings = computeWarnings(
+      {
+        projectType: pt.id,
+        artifactId,
+        database,
+        modules,
+        starters,
+        infraServices,
+        deliveryOptions,
+      },
+      metadata,
+    ).filter((w) => w.field === 'infraServices');
+    if (infraWarnings.length > 0) {
+      clack.log.info(formatWarnings(infraWarnings, locale).join('\n'));
+    }
+  }
+
   const baseDir = args.baseDir ?? artifactId;
   const targetDir =
     args.targetDir ??
@@ -589,6 +656,9 @@ export async function runInteractiveWizard(
   }
   if (pt.supportsStarters && starters) {
     request.starters = starters;
+  }
+  if (infraServices && infraServices.length > 0) {
+    request.infraServices = infraServices;
   }
   if (pt.supportsAppAddon) {
     request.includeApp = includeApp;
