@@ -32,6 +32,9 @@
 
 ### Added
 
+- 新增 `IpRateLimitFilter` 单 IP 频次限流过滤器（Caffeine 有界缓存、IPv6
+  `/64` 归并、动态生成 20 次/分与预览 60 次/分），保护动态回源接口并跳过
+  静态分片与元数据端点。
 - 新增 `GET /api/v1/bundles/{repo}/{rev}.zip` 不可变静态基础分片与
   `POST /api/v1/generate/overlay` 轻量增量补丁端点（gzip 压缩与 1 年强缓存），
   补齐 `docs/api-contract.md` 接口契约。
