@@ -799,7 +799,7 @@ public class BootPlatformSlicer {
 				  elif command -v python3 >/dev/null 2>&1; then
 				    python3 -c "import secrets; print(secrets.token_hex(${bytes}))"
 				  else
-				    LC_ALL=C tr -dc 'a-f0-9' </dev/urandom | head -c "$((bytes * 2))"
+				    od -An -tx1 -N "${bytes}" /dev/urandom | tr -d ' \\t\\r\\n'
 				    printf '\\n'
 				  fi
 				}
@@ -814,12 +814,14 @@ public class BootPlatformSlicer {
 				  fi
 				}
 
+				CR="$(printf '\\r')"
 				TMP_FILE="$(mktemp "${ENV_FILE}.tmp.XXXXXX")"
 				trap 'rm -f "${TMP_FILE}"' EXIT
 				FILLED=""
 				MUGSUN_REDIS_PW=""
 
 				while IFS= read -r line || [ -n "${line}" ]; do
+				  line="${line%"${CR}"}"
 				  case "${line}" in
 				    MUGSUN_API_KEY=)
 				      val="$(rand_hex 16)"
@@ -1189,13 +1191,51 @@ public class BootPlatformSlicer {
 		return sb.toString();
 	}
 
+	public static boolean isContainerizedDatabase(DatabaseSpec db) {
+		return db != null && ("postgresql".equals(db.id()) || "mysql".equals(db.id()));
+	}
+
+	public static String describeLocalInfraSummary(ResolvedGenerateRequest req, DatabaseSpec db) {
+		if (!req.deliveryOptions().dockerCompose()) {
+			return "未生成 Docker Compose（需自行准备数据库与 Redis）";
+		}
+		if (!req.infraServices().isEmpty()) {
+			String selected = String.join(", ", req.infraServices());
+			if (db != null && !isContainerizedDatabase(db)) {
+				return selected + " + Redis（" + db.name().zh() + " 需外部实例）";
+			}
+			return selected;
+		}
+		if (isContainerizedDatabase(db)) {
+			return "默认基础设施（" + db.name().zh() + " + Redis）";
+		}
+		String dbName = (db != null) ? db.name().zh() : "外部数据库";
+		return "仅 Redis（" + dbName + " 需外部实例）";
+	}
+
 	public static void appendInfraReadmeSection(StringBuilder sb, ResolvedGenerateRequest req, Catalog catalog) {
+		DatabaseSpec db = req.database();
 		sb.append("\n## 本地服务与第三方集成说明\n\n");
-		if (req.infraServices().isEmpty()) {
-			sb.append("- **当前 Docker Compose 服务**：仅包含默认数据库（PG/MySQL）与 Redis；")
+		if (!req.deliveryOptions().dockerCompose()) {
+			sb.append("- **当前未生成 Docker Compose 文件**：请自行准备数据库与 Redis 等外部基础设施；")
 				.append("对象存储默认使用本地磁盘，PowerJob Worker 默认关闭。\n");
 		}
+		else if (req.infraServices().isEmpty()) {
+			if (isContainerizedDatabase(db)) {
+				sb.append("- **当前 Docker Compose 服务**：仅包含默认数据库（").append(db.name().zh())
+					.append("）与 Redis；对象存储默认使用本地磁盘，PowerJob Worker 默认关闭。\n");
+			}
+			else {
+				String dbName = (db != null) ? db.name().zh() : "目标数据库";
+				sb.append("- **当前 Docker Compose 服务**：仅包含 Redis（").append(dbName)
+					.append(" 请准备外部实例并在 `.env` 配置连接信息）；对象存储默认使用本地磁盘，PowerJob Worker 默认关闭。\n");
+			}
+		}
 		else {
+			if (db != null && !isContainerizedDatabase(db)) {
+				sb.append("- **数据库说明**：Docker Compose 不内置 ").append(db.name().zh())
+					.append(" 容器，仅启动 Redis 与下表所选服务；请在 `.env` 中配置外部数据库地址与凭据。\n\n");
+			}
 			sb.append("| 本地容器服务 | 控制台 / 访问地址 | 说明 |\n");
 			sb.append("| --- | --- | --- |\n");
 			for (String id : req.infraServices()) {
@@ -1252,8 +1292,7 @@ public class BootPlatformSlicer {
 		sb.append("- **数据库方言**：").append(db != null ? db.name().zh() : "PostgreSQL").append('\n');
 		sb.append("- **已选可选模块**：").append(req.modules().isEmpty() ? "仅核心基座（core）"
 				: String.join(", ", req.modules())).append('\n');
-		sb.append("- **本地容器服务**：").append(req.infraServices().isEmpty() ? "默认基础设施（DB + Redis）"
-				: String.join(", ", req.infraServices())).append('\n');
+		sb.append("- **本地容器服务**：").append(describeLocalInfraSummary(req, db)).append('\n');
 		sb.append("- **底层框架版本**：`mugsun-boot` ").append(catalog.platform().bootVersion())
 			.append("（JDK ").append(catalog.platform().javaVersion())
 			.append(" / Spring Boot ").append(catalog.platform().springBootVersion()).append("）\n\n");
@@ -1262,7 +1301,8 @@ public class BootPlatformSlicer {
 			sb.append("./scripts/init-env.sh && docker compose up -d\n");
 		}
 		if (db != null && db.initScriptRequired()) {
-			sb.append("# 首次启动前请先执行方言基线初始化脚本\n./scripts/init-db.sh\n\n");
+			String initEnv = req.deliveryOptions().dockerCompose() ? "set -a && source .env && set +a && " : "";
+			sb.append("# 首次启动前请先执行方言基线初始化脚本\n").append(initEnv).append("./scripts/init-db.sh\n\n");
 		}
 		sb.append("./mvnw -B -pl ").append(bizArtifactId).append(",mugsun-boot-server -am test-compile\n");
 		sb.append("./mvnw -B -pl ").append(bizArtifactId).append(" test\n");

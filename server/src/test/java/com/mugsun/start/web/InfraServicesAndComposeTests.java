@@ -287,6 +287,9 @@ class InfraServicesAndComposeTests {
 
 		// 4. 真实执行 scripts/init-env.sh 验证幂等性、0600 权限与非空随机口令，并验证 docker compose config
 		assertThat(project.get("scripts/init-env.sh").executable()).isTrue();
+		assertThat(project.readText("scripts/init-env.sh"))
+			.contains("od -An -tx1")
+			.doesNotContain("tr -dc 'a-f0-9'");
 		materializeProject(project, workDir);
 		runBash(workDir, "bash", "-n", "scripts/init-env.sh");
 		runBash(workDir, "bash", "-n", "docker/postgres/00-init-db.sh");
@@ -322,6 +325,20 @@ class InfraServicesAndComposeTests {
 		Map<String, String> mirrored = parseEnv(envFile);
 		assertThat(mirrored.get("MUGSUN_REDIS_PASSWORD")).isEqualTo("custom-redis-secret-01");
 		assertThat(mirrored.get("REDIS_PASSWORD")).isEqualTo("custom-redis-secret-01");
+
+		// Windows CRLF 换行符（\r\n）的 .env.example 仍能准确填充全部空白密钥且不残留 \r
+		String crlfExample = Files.readString(workDir.resolve(".env.example"), StandardCharsets.UTF_8)
+			.replace("\r\n", "\n")
+			.replace("\n", "\r\n");
+		Files.writeString(workDir.resolve(".env.example"), crlfExample, StandardCharsets.UTF_8);
+		Files.delete(envFile);
+		runBash(workDir, "bash", "scripts/init-env.sh");
+		String rawCrlfOut = Files.readString(envFile, StandardCharsets.UTF_8);
+		assertThat(rawCrlfOut).doesNotContain("\r");
+		Map<String, String> crlfEnv = parseEnv(envFile);
+		assertThat(crlfEnv.get("MUGSUN_DB_PASSWORD")).hasSizeGreaterThanOrEqualTo(24);
+		assertThat(crlfEnv.get("MUGSUN_REDIS_PASSWORD")).hasSizeGreaterThanOrEqualTo(24);
+		assertThat(crlfEnv.get("REDIS_PASSWORD")).isEqualTo(crlfEnv.get("MUGSUN_REDIS_PASSWORD"));
 
 		// 若本机安装了 docker compose，直接实跑 docker compose config 验证生成 YAML（含 include）100% 合法
 		if (isDockerComposeAvailable()) {
@@ -430,6 +447,45 @@ class InfraServicesAndComposeTests {
 		VirtualProject mqProject = this.generatorService.generate(this.validator.validateAndResolve(mqReq));
 		assertThat(mqProject.readText("src/main/resources/application.yml")).contains("redis:");
 		assertThat(mqProject.readText("docker-compose.yml")).contains("redis:7-alpine");
+
+		// 3. 无本地容器需求且 dockerfile=false 时不输出失效的 build: . compose
+		GenerateRequest noDockerReq = new GenerateRequest();
+		noDockerReq.setProjectType("starter-service");
+		noDockerReq.setArtifactId("pure-web");
+		noDockerReq.setStarters(List.of("web"));
+		GenerateRequest.DeliveryOptions deliv = new GenerateRequest.DeliveryOptions();
+		deliv.setDockerCompose(true);
+		deliv.setDockerfile(false);
+		noDockerReq.setDeliveryOptions(deliv);
+		VirtualProject pureWeb = this.generatorService.generate(this.validator.validateAndResolve(noDockerReq));
+		assertThat(pureWeb.contains("Dockerfile")).isFalse();
+		assertThat(pureWeb.contains("docker-compose.yml")).isFalse();
+		assertThat(pureWeb.contains(".env.example")).isFalse();
+		assertThat(pureWeb.contains("scripts/init-env.sh")).isFalse();
+
+		// 4. 外部方言（如 dameng）与 dockerCompose=false 的 README 如实描述基础设施
+		GenerateRequest dmReq = new GenerateRequest();
+		dmReq.setProjectType("fullstack");
+		dmReq.setArtifactId("dm-suite");
+		dmReq.setDatabase("dameng");
+		VirtualProject dmProj = this.generatorService.generate(this.validator.validateAndResolve(dmReq));
+		assertThat(dmProj.readText("README.md"))
+			.contains("仅包含 Redis")
+			.contains("达梦 DM8")
+			.doesNotContain("默认基础设施（DB + Redis）")
+			.doesNotContain("仅包含默认数据库（PG/MySQL）与 Redis");
+
+		GenerateRequest noComposeReq = new GenerateRequest();
+		noComposeReq.setProjectType("backend");
+		noComposeReq.setArtifactId("no-compose-api");
+		noComposeReq.setDatabase("postgresql");
+		GenerateRequest.DeliveryOptions noCompDeliv = new GenerateRequest.DeliveryOptions();
+		noCompDeliv.setDockerCompose(false);
+		noComposeReq.setDeliveryOptions(noCompDeliv);
+		VirtualProject noCompProj = this.generatorService.generate(this.validator.validateAndResolve(noComposeReq));
+		assertThat(noCompProj.readText("README.md"))
+			.contains("未生成 Docker Compose")
+			.doesNotContain("默认基础设施（DB + Redis）");
 	}
 
 	private void assertOptionNotApplicable(String json) throws Exception {

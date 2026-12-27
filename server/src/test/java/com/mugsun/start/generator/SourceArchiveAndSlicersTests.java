@@ -716,7 +716,7 @@ class SourceArchiveAndSlicersTests {
 				"./scripts/init-env.sh && docker compose up -d",
 				"set -a && source .env && set +a && ./mvnw -pl mugsun-boot-server -am spring-boot:run");
 
-		// 3. backend + includeApp + opengauss: 含 init-db.sh 且带 cd backend 前缀
+		// 3. backend + includeApp + opengauss: 含子 shell init-db.sh（保持根工作目录不漂移）并如实说明外部数据库
 		GenerateRequest backAppRaw = new GenerateRequest();
 		backAppRaw.setProjectType("backend");
 		backAppRaw.setArtifactId("demo-gov");
@@ -726,9 +726,11 @@ class SourceArchiveAndSlicersTests {
 		assertThat(backAppProj.nextSteps().get("zh")).containsExactly(
 				"unzip demo-gov.zip && cd demo-gov",
 				"./scripts/init-env.sh && docker compose up -d",
-				"cd backend && ./scripts/init-db.sh",
+				"set -a && source .env && set +a && (cd backend && ./scripts/init-db.sh)",
 				"set -a && source .env && set +a && cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run");
 		assertThat(backAppProj.readText("README.md"))
+			.contains("(cd backend && ./scripts/init-db.sh)")
+			.contains("仅包含 Redis")
 			.contains("cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run");
 	}
 

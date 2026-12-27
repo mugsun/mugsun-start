@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import com.mugsun.start.config.WebConfig;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
@@ -35,7 +36,17 @@ public class ErrorResponses {
 	}
 
 	public Map<String, Object> body(ErrorCode code, List<FieldProblem> problems, Object[] args, String requestId) {
-		Locale locale = effectiveLocale();
+		return buildBody(effectiveLocale(), code, problems, args, requestId);
+	}
+
+	public Map<String, Object> body(HttpServletRequest request, ErrorCode code, List<FieldProblem> problems,
+			Object[] args, String requestId) {
+		Locale locale = (request != null) ? WebConfig.resolveAcceptLanguage(request) : effectiveLocale();
+		return buildBody(locale, code, problems, args, requestId);
+	}
+
+	private Map<String, Object> buildBody(Locale locale, ErrorCode code, List<FieldProblem> problems, Object[] args,
+			String requestId) {
 		List<FieldProblem> safeProblems = (problems == null) ? List.of() : problems;
 		List<Map<String, Object>> details = safeProblems.stream().map((p) -> detail(p, locale)).toList();
 
@@ -86,7 +97,7 @@ public class ErrorResponses {
 		}
 		String reqId = ensureRequestId(request);
 		builder.header(RequestIds.HEADER, reqId);
-		return builder.body(body(code, problems, args, reqId));
+		return builder.body(body(request, code, problems, args, reqId));
 	}
 
 	public static ErrorCode codeFor(int status) {
@@ -114,7 +125,7 @@ public class ErrorResponses {
 		}
 		String reqId = ensureRequestId(request);
 		builder.header(RequestIds.HEADER, reqId);
-		return builder.body(body(code, problems, args, reqId));
+		return builder.body(body(request, code, problems, args, reqId));
 	}
 
 	public static String requestId(HttpServletRequest request) {

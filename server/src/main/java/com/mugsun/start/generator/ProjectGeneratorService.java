@@ -222,7 +222,7 @@ public class ProjectGeneratorService {
 		sb.append("- **已选业务模块**：")
 			.append(req.modules().isEmpty() ? "仅核心基座（core）" : String.join(", ", req.modules())).append('\n');
 		sb.append("- **本地容器服务**：")
-			.append(req.infraServices().isEmpty() ? "默认基础设施（DB + Redis）" : String.join(", ", req.infraServices()))
+			.append(BootPlatformSlicer.describeLocalInfraSummary(req, db))
 			.append('\n');
 		sb.append("- **业务扩展包**：`").append(req.effectiveBizPackage()).append("`\n");
 		sb.append("\n## 快速启动\n\n```bash\n");
@@ -230,7 +230,8 @@ public class ProjectGeneratorService {
 			sb.append("./scripts/init-env.sh && docker compose up -d\n");
 		}
 		if (db != null && db.initScriptRequired()) {
-			sb.append("cd backend && ./scripts/init-db.sh && cd ..\n");
+			String initEnv = req.deliveryOptions().dockerCompose() ? "set -a && source .env && set +a && " : "";
+			sb.append(initEnv).append("(cd backend && ./scripts/init-db.sh)\n");
 		}
 		if (req.deliveryOptions().dockerCompose()) {
 			sb.append("set -a && source .env && set +a && cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run\n");
@@ -287,29 +288,32 @@ public class ProjectGeneratorService {
 				en.add("Run npm test to verify initialization and compliance checks");
 			}
 			case "backend" -> {
-				String cdBackend = req.includeApp() ? "cd backend && " : "";
+				boolean composite = req.includeApp();
+				String cdBackend = composite ? "cd backend && " : "";
+				String envPrefix = req.deliveryOptions().dockerCompose() ? "set -a && source .env && set +a && " : "";
 				if (req.deliveryOptions().dockerCompose()) {
 					zh.add("./scripts/init-env.sh && docker compose up -d");
 					en.add("./scripts/init-env.sh && docker compose up -d");
 				}
 				if (db != null && db.initScriptRequired()) {
-					zh.add(cdBackend + "./scripts/init-db.sh");
-					en.add(cdBackend + "./scripts/init-db.sh");
+					String initStep = envPrefix + (composite ? "(cd backend && ./scripts/init-db.sh)" : "./scripts/init-db.sh");
+					zh.add(initStep);
+					en.add(initStep);
 				}
-				String envPrefix = req.deliveryOptions().dockerCompose() ? "set -a && source .env && set +a && " : "";
 				zh.add(envPrefix + cdBackend + "./mvnw -pl mugsun-boot-server -am spring-boot:run");
 				en.add(envPrefix + cdBackend + "./mvnw -pl mugsun-boot-server -am spring-boot:run");
 			}
 			case "fullstack" -> {
+				String envPrefix = req.deliveryOptions().dockerCompose() ? "set -a && source .env && set +a && " : "";
 				if (req.deliveryOptions().dockerCompose()) {
 					zh.add("./scripts/init-env.sh && docker compose up -d");
 					en.add("./scripts/init-env.sh && docker compose up -d");
 				}
 				if (db != null && db.initScriptRequired()) {
-					zh.add("cd backend && ./scripts/init-db.sh");
-					en.add("cd backend && ./scripts/init-db.sh");
+					String initStep = envPrefix + "(cd backend && ./scripts/init-db.sh)";
+					zh.add(initStep);
+					en.add(initStep);
 				}
-				String envPrefix = req.deliveryOptions().dockerCompose() ? "set -a && source .env && set +a && " : "";
 				zh.add(envPrefix + "cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run");
 				en.add(envPrefix + "cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run");
 				zh.add("cd frontend && pnpm install && pnpm dev");

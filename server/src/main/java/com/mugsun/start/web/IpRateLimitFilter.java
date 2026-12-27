@@ -6,6 +6,7 @@ import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -24,6 +25,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UriUtils;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -42,9 +44,14 @@ public class IpRateLimitFilter extends OncePerRequestFilter {
 
 	public static final String DEFAULT_CLIENT_IP_HEADER = "X-Mugsun-Client-IP";
 
+	public static final String DEFAULT_TRUSTED_PROXIES =
+			"127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16";
+
 	private final boolean enabled;
 
 	private final String clientIpHeader;
+
+	private final List<CidrRange> trustedProxies;
 
 	private final long windowSeconds;
 
@@ -66,6 +73,7 @@ public class IpRateLimitFilter extends OncePerRequestFilter {
 	public IpRateLimitFilter(
 			@Value("${mugsun.start.rate-limit.enabled:true}") boolean enabled,
 			@Value("${mugsun.start.rate-limit.client-ip-header:" + DEFAULT_CLIENT_IP_HEADER + "}") String clientIpHeader,
+			@Value("${mugsun.start.rate-limit.trusted-proxies:" + DEFAULT_TRUSTED_PROXIES + "}") String trustedProxies,
 			@Value("${mugsun.start.rate-limit.window-seconds:60}") long windowSeconds,
 			@Value("${mugsun.start.rate-limit.generate-per-window:20}") int generateLimit,
 			@Value("${mugsun.start.rate-limit.preview-per-window:60}") int previewLimit,
@@ -73,21 +81,29 @@ public class IpRateLimitFilter extends OncePerRequestFilter {
 			@Value("${mugsun.start.rate-limit.max-tracked-ips:20000}") long maxTrackedIps,
 			ErrorResponses errorResponses,
 			JsonMapper jsonMapper) {
-		this(enabled, clientIpHeader, windowSeconds, generateLimit, previewLimit, previewFileLimit, maxTrackedIps,
-				errorResponses, jsonMapper, Clock.systemUTC());
+		this(enabled, clientIpHeader, trustedProxies, windowSeconds, generateLimit, previewLimit, previewFileLimit,
+				maxTrackedIps, errorResponses, jsonMapper, Clock.systemUTC());
 	}
 
 	IpRateLimitFilter(boolean enabled, String clientIpHeader, long windowSeconds, int generateLimit,
 			int previewLimit, long maxTrackedIps, ErrorResponses errorResponses, JsonMapper jsonMapper, Clock clock) {
-		this(enabled, clientIpHeader, windowSeconds, generateLimit, previewLimit, Math.max(previewLimit * 4, 240),
-				maxTrackedIps, errorResponses, jsonMapper, clock);
+		this(enabled, clientIpHeader, DEFAULT_TRUSTED_PROXIES, windowSeconds, generateLimit, previewLimit,
+				Math.max(previewLimit * 4, 240), maxTrackedIps, errorResponses, jsonMapper, clock);
 	}
 
 	IpRateLimitFilter(boolean enabled, String clientIpHeader, long windowSeconds, int generateLimit,
 			int previewLimit, int previewFileLimit, long maxTrackedIps, ErrorResponses errorResponses,
 			JsonMapper jsonMapper, Clock clock) {
+		this(enabled, clientIpHeader, DEFAULT_TRUSTED_PROXIES, windowSeconds, generateLimit, previewLimit,
+				previewFileLimit, maxTrackedIps, errorResponses, jsonMapper, clock);
+	}
+
+	IpRateLimitFilter(boolean enabled, String clientIpHeader, String trustedProxies, long windowSeconds,
+			int generateLimit, int previewLimit, int previewFileLimit, long maxTrackedIps,
+			ErrorResponses errorResponses, JsonMapper jsonMapper, Clock clock) {
 		this.enabled = enabled;
 		this.clientIpHeader = (clientIpHeader == null) ? "" : clientIpHeader.trim();
+		this.trustedProxies = parseTrustedProxies(trustedProxies);
 		this.windowSeconds = Math.max(1L, windowSeconds);
 		this.generateLimit = Math.max(1, generateLimit);
 		this.previewLimit = Math.max(1, previewLimit);
@@ -145,13 +161,14 @@ public class IpRateLimitFilter extends OncePerRequestFilter {
 		response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(retry));
 		response.setHeader(RequestIds.HEADER, reqId);
 		var payload = this.errorResponses.body(
-				ErrorCode.RATE_LIMITED, List.of(), new Object[] { Long.toString(retry) }, reqId);
+				request, ErrorCode.RATE_LIMITED, List.of(), new Object[] { Long.toString(retry) }, reqId);
 		response.getWriter().write(this.jsonMapper.writeValueAsString(payload));
 		response.getWriter().flush();
 	}
 
-	BucketSpec classify(String path) {
-		if (path == null || path.isEmpty()) {
+	BucketSpec classify(String rawPath) {
+		String path = normalizeRoutePath(rawPath);
+		if (path.isEmpty()) {
 			return null;
 		}
 		if ("/starter.zip".equals(path) || path.startsWith("/api/v1/generate/")) {
@@ -166,9 +183,62 @@ public class IpRateLimitFilter extends OncePerRequestFilter {
 		return null;
 	}
 
+	/**
+	 * 归一化路由路径：按路径段剥离矩阵参数（{@code ;...}）、执行 RFC 3986 百分号解码并消解
+	 * 重复斜杠与点段（{@code .} / {@code ..}），防止利用 Tomcat/Spring MVC 路径解析差异绕过或误分限流桶。
+	 */
+	static String normalizeRoutePath(String rawPath) {
+		if (rawPath == null || rawPath.isEmpty()) {
+			return "";
+		}
+		int queryIdx = rawPath.indexOf('?');
+		String pathOnly = (queryIdx >= 0) ? rawPath.substring(0, queryIdx) : rawPath;
+		List<String> segments = new ArrayList<>();
+		int start = 0;
+		int len = pathOnly.length();
+		while (start <= len) {
+			int slash = pathOnly.indexOf('/', start);
+			String rawSeg = (slash >= 0) ? pathOnly.substring(start, slash) : pathOnly.substring(start);
+			start = (slash >= 0) ? (slash + 1) : (len + 1);
+			if (rawSeg.isEmpty()) {
+				continue;
+			}
+			int semi = rawSeg.indexOf(';');
+			String noMatrix = (semi >= 0) ? rawSeg.substring(0, semi) : rawSeg;
+			if (noMatrix.isEmpty()) {
+				continue;
+			}
+			String decoded = decodeSegment(noMatrix);
+			if (decoded.isEmpty() || ".".equals(decoded)) {
+				continue;
+			}
+			if ("..".equals(decoded)) {
+				if (!segments.isEmpty()) {
+					segments.remove(segments.size() - 1);
+				}
+				continue;
+			}
+			segments.add(decoded);
+		}
+		return segments.isEmpty() ? "/" : "/" + String.join("/", segments);
+	}
+
+	private static String decodeSegment(String segment) {
+		if (segment.indexOf('%') < 0) {
+			return segment;
+		}
+		try {
+			return UriUtils.decode(segment, StandardCharsets.UTF_8);
+		}
+		catch (IllegalArgumentException ignored) {
+			return segment;
+		}
+	}
+
 	String resolveClientKey(HttpServletRequest request) {
+		String remoteAddr = request.getRemoteAddr();
 		String raw = null;
-		if (!this.clientIpHeader.isEmpty()) {
+		if (!this.clientIpHeader.isEmpty() && isTrustedProxy(remoteAddr)) {
 			String headerVal = request.getHeader(this.clientIpHeader);
 			if (headerVal != null && !headerVal.isBlank() && headerVal.length() <= 64) {
 				int comma = headerVal.indexOf(',');
@@ -176,9 +246,139 @@ public class IpRateLimitFilter extends OncePerRequestFilter {
 			}
 		}
 		if (raw == null || raw.isEmpty()) {
-			raw = request.getRemoteAddr();
+			raw = remoteAddr;
 		}
 		return normalizeIpKey(raw);
+	}
+
+	boolean isTrustedProxy(String remoteAddr) {
+		if (this.trustedProxies.isEmpty()) {
+			return false;
+		}
+		byte[] bytes = parseIpLiteralBytes(remoteAddr);
+		if (bytes == null) {
+			return false;
+		}
+		for (CidrRange range : this.trustedProxies) {
+			if (range.matches(bytes)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static List<CidrRange> parseTrustedProxies(String csv) {
+		if (csv == null || csv.isBlank()) {
+			return List.of();
+		}
+		List<CidrRange> ranges = new ArrayList<>();
+		for (String token : csv.split(",")) {
+			String trimmed = token.trim();
+			if (trimmed.isEmpty()) {
+				continue;
+			}
+			CidrRange parsed = CidrRange.parse(trimmed);
+			if (parsed != null) {
+				ranges.add(parsed);
+			}
+		}
+		return List.copyOf(ranges);
+	}
+
+	private static byte[] parseIpLiteralBytes(String raw) {
+		if (raw == null || raw.isBlank()) {
+			return null;
+		}
+		String s = raw.trim();
+		if (s.startsWith("[") && s.endsWith("]") && s.length() > 2) {
+			s = s.substring(1, s.length() - 1);
+		}
+		int zone = s.indexOf('%');
+		if (zone > 0) {
+			s = s.substring(0, zone);
+		}
+		if (!(isIpv4Literal(s) || (s.contains(":") && isIpv6Literal(s)))) {
+			return null;
+		}
+		try {
+			return InetAddress.getByName(s).getAddress();
+		}
+		catch (Exception ignored) {
+			return null;
+		}
+	}
+
+	private static boolean isIpv4Literal(String s) {
+		int dots = 0;
+		int partLen = 0;
+		int val = 0;
+		for (int i = 0; i < s.length(); i++) {
+			char c = s.charAt(i);
+			if (c == '.') {
+				if (partLen == 0 || val > 255) {
+					return false;
+				}
+				dots++;
+				partLen = 0;
+				val = 0;
+			}
+			else if (c >= '0' && c <= '9') {
+				partLen++;
+				if (partLen > 3) {
+					return false;
+				}
+				val = val * 10 + (c - '0');
+			}
+			else {
+				return false;
+			}
+		}
+		return dots == 3 && partLen > 0 && val <= 255;
+	}
+
+	private record CidrRange(byte[] network, int prefixLength) {
+
+		static CidrRange parse(String spec) {
+			int slash = spec.indexOf('/');
+			String ipPart = (slash >= 0) ? spec.substring(0, slash).trim() : spec;
+			byte[] bytes = parseIpLiteralBytes(ipPart);
+			if (bytes == null) {
+				return null;
+			}
+			int maxBits = bytes.length * 8;
+			int prefix = maxBits;
+			if (slash >= 0) {
+				try {
+					prefix = Integer.parseInt(spec.substring(slash + 1).trim());
+				}
+				catch (NumberFormatException ex) {
+					return null;
+				}
+				if (prefix < 0 || prefix > maxBits) {
+					return null;
+				}
+			}
+			return new CidrRange(bytes, prefix);
+		}
+
+		boolean matches(byte[] addr) {
+			if (addr.length != this.network.length) {
+				return false;
+			}
+			int fullBytes = this.prefixLength / 8;
+			for (int i = 0; i < fullBytes; i++) {
+				if (addr[i] != this.network[i]) {
+					return false;
+				}
+			}
+			int remBits = this.prefixLength % 8;
+			if (remBits > 0) {
+				int mask = (0xFF << (8 - remBits)) & 0xFF;
+				return (addr[fullBytes] & mask) == (this.network[fullBytes] & mask);
+			}
+			return true;
+		}
+
 	}
 
 	/** 归一化客户端地址：IPv6 归并到 /64 前缀防止同网段轮换绕过；不做任何 DNS 反查 */

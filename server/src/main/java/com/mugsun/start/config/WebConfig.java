@@ -3,6 +3,7 @@ package com.mugsun.start.config;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 
@@ -14,6 +15,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -105,8 +107,12 @@ public class WebConfig implements WebMvcConfigurer {
 			location = location + "/";
 		}
 		Resource indexResource = new FileSystemResource(indexHtml);
+		registry.addResourceHandler("/assets/**")
+			.addResourceLocations(location + "assets/")
+			.setCacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable());
 		registry.addResourceHandler("/**")
 			.addResourceLocations(location)
+			.setCacheControl(CacheControl.noCache())
 			.resourceChain(true)
 			.addResolver(new PathResourceResolver() {
 				@Override
@@ -146,31 +152,42 @@ public class WebConfig implements WebMvcConfigurer {
 				|| p.equals("healthz") || p.equals("error");
 	}
 
+	/**
+	 * 按请求头 {@code Accept-Language} 解析中英文语言，供 Spring MVC {@link LocaleResolver}
+	 * 与前置过滤器（如 {@link com.mugsun.start.web.IpRateLimitFilter}）复用，避免受 JVM 默认 Locale 影响。
+	 */
+	public static Locale resolveAcceptLanguage(HttpServletRequest request) {
+		if (request == null) {
+			return Locale.SIMPLIFIED_CHINESE;
+		}
+		String header = request.getHeader(HttpHeaders.ACCEPT_LANGUAGE);
+		if (header == null || header.isBlank()) {
+			return Locale.SIMPLIFIED_CHINESE;
+		}
+		try {
+			List<Locale.LanguageRange> ranges = Locale.LanguageRange.parse(header);
+			for (Locale.LanguageRange range : ranges) {
+				String tag = range.getRange().toLowerCase(Locale.ROOT);
+				if ("en".equals(tag) || tag.startsWith("en-")) {
+					return Locale.ENGLISH;
+				}
+				if ("zh".equals(tag) || tag.startsWith("zh-")) {
+					return Locale.SIMPLIFIED_CHINESE;
+				}
+			}
+		}
+		catch (IllegalArgumentException ignored) {
+			// 非法 Accept-Language 头时回落默认中文
+		}
+		return Locale.SIMPLIFIED_CHINESE;
+	}
+
 	@Bean
 	public LocaleResolver localeResolver() {
 		return new LocaleResolver() {
 			@Override
 			public Locale resolveLocale(HttpServletRequest request) {
-				String header = request.getHeader(HttpHeaders.ACCEPT_LANGUAGE);
-				if (header == null || header.isBlank()) {
-					return Locale.SIMPLIFIED_CHINESE;
-				}
-				try {
-					List<Locale.LanguageRange> ranges = Locale.LanguageRange.parse(header);
-					for (Locale.LanguageRange range : ranges) {
-						String tag = range.getRange().toLowerCase(Locale.ROOT);
-						if ("en".equals(tag) || tag.startsWith("en-")) {
-							return Locale.ENGLISH;
-						}
-						if ("zh".equals(tag) || tag.startsWith("zh-")) {
-							return Locale.SIMPLIFIED_CHINESE;
-						}
-					}
-				}
-				catch (IllegalArgumentException ignored) {
-					// 非法 Accept-Language 头时回落默认中文
-				}
-				return Locale.SIMPLIFIED_CHINESE;
+				return resolveAcceptLanguage(request);
 			}
 
 			@Override

@@ -102,7 +102,8 @@ public class StarterAppGenerator {
 		project.addKeyFile(testPath);
 
 		// 7. 交付选项（docker-compose / Dockerfile / GitHub CI）
-		if (req.deliveryOptions().dockerCompose()) {
+		boolean hasComposeTargets = hasLocalInfraContainers(req, db) || req.deliveryOptions().dockerfile();
+		if (req.deliveryOptions().dockerCompose() && hasComposeTargets) {
 			project.putText("docker-compose.yml", buildDockerCompose(req, db, hasMybatis, needsRedis, hasNacos));
 			project.putText(".env.example", buildEnvExample(req, db, hasMybatis, needsRedis, hasNacos));
 			project.putText("scripts/init-env.sh", BootPlatformSlicer.buildInitEnvScript(), true);

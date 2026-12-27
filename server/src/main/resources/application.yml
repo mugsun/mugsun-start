@@ -76,6 +76,7 @@ mugsun:
       generate-per-window: ${MUGSUN_START_RATE_LIMIT_GENERATE_PER_WINDOW:20}
       preview-per-window: ${MUGSUN_START_RATE_LIMIT_PREVIEW_PER_WINDOW:60}
       preview-file-per-window: ${MUGSUN_START_RATE_LIMIT_PREVIEW_FILE_PER_WINDOW:240}
+      trusted-proxies: ${MUGSUN_START_RATE_LIMIT_TRUSTED_PROXIES:127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
 
 logging:
   pattern:
