@@ -1,0 +1,242 @@
+import { resolve } from 'node:path';
+import pc from 'picocolors';
+import { CliArgumentError, formatHelp, parseCliArgs, readCliVersion } from './args.js';
+import { ApiClientError, formatApiError, MugsunStartClient } from './client.js';
+import type { FetchLike } from './client.js';
+import {
+  assertTargetDirReady,
+  extractZipSafely,
+  TargetDirectoryError,
+  ZipSecurityError,
+} from './extract.js';
+import { detectLocale, t } from './i18n.js';
+import { runInteractiveWizard, UserCancelledError } from './prompts.js';
+import type { PromptWizardFn } from './prompts.js';
+import { buildNextSteps, formatBytes, formatWarnings, renderDryRunOutput } from './render.js';
+import type { GenerateRequest, Locale, MetadataResponse } from './types.js';
+import {
+  buildGenerateRequest,
+  computeWarnings,
+  validateGenerateRequest,
+} from './validation.js';
+
+export interface RunCliOptions {
+  env?: NodeJS.ProcessEnv;
+  cwd?: string;
+  isTTY?: boolean;
+  stdout?: (line: string) => void;
+  stderr?: (line: string) => void;
+  fetchImpl?: FetchLike;
+  promptWizard?: PromptWizardFn;
+}
+
+function formatDegradedSourcesHint(
+  metadata: MetadataResponse,
+  locale: Locale,
+): string | undefined {
+  if (!metadata.sourcesReady) return undefined;
+  const unavailable = Object.entries(metadata.sourcesReady)
+    .filter(([, ready]) => ready === false)
+    .map(([name]) => name);
+  if (unavailable.length === 0) return undefined;
+  return t(
+    locale,
+    `提示：服务端部分源码快照未就绪（${unavailable.join(', ')}），starter-service 仍可正常生成。`,
+    `Notice: server sources not ready (${unavailable.join(', ')}); starter-service remains available.`,
+  );
+}
+
+export async function runCli(
+  argv: string[],
+  options: RunCliOptions = {},
+): Promise<number> {
+  const env = options.env ?? process.env;
+  const cwd = options.cwd ?? process.cwd();
+  const stdout = options.stdout ?? ((line: string) => console.log(line));
+  const stderr = options.stderr ?? ((line: string) => console.error(line));
+  const isTTY =
+    options.isTTY ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
+
+  let locale: Locale = detectLocale(undefined, env);
+
+  try {
+    const args = parseCliArgs(argv, env);
+    locale = detectLocale(args.lang, env);
+
+    if (args.help) {
+      stdout(formatHelp(locale));
+      return 0;
+    }
+
+    if (args.version) {
+      stdout(readCliVersion());
+      return 0;
+    }
+
+    const client = new MugsunStartClient({
+      endpoint: args.endpoint,
+      locale,
+      fetchImpl: options.fetchImpl,
+    });
+
+    // Fetch metadata + optional health status concurrently
+    const [metadata, health] = await Promise.all([
+      client.fetchMetadata(),
+      client.fetchHealth(),
+    ]);
+
+    if (health && health.status === 'DOWN') {
+      stderr(
+        pc.red(
+          t(
+            locale,
+            `生成服务 ${args.endpoint} 当前不可用（healthz status=DOWN）。`,
+            `Generator server ${args.endpoint} is currently DOWN.`,
+          ),
+        ),
+      );
+      return 1;
+    }
+
+    const degradedHint = formatDegradedSourcesHint(metadata, locale);
+    if (degradedHint) {
+      stderr(pc.yellow(degradedHint));
+    }
+
+    const interactive = !args.yes && isTTY;
+
+    let request: GenerateRequest;
+    let targetDirInput: string;
+    const notices: string[] = [];
+
+    if (interactive) {
+      const wizard = options.promptWizard ?? runInteractiveWizard;
+      const result = await wizard(args, metadata, locale);
+      request = result.request;
+      targetDirInput = result.targetDir;
+    } else {
+      const built = buildGenerateRequest(args, metadata, locale);
+      request = built.request;
+      targetDirInput = built.targetDir;
+      notices.push(...built.notices);
+    }
+
+    for (const notice of notices) {
+      stderr(pc.yellow(notice));
+    }
+
+    // Client-side metadata-driven validation (mirrors server rules, fails fast with exit 2)
+    const issues = validateGenerateRequest(request, metadata, locale);
+    if (issues.length > 0) {
+      stderr(
+        pc.red(
+          t(locale, '参数校验未通过：', 'Parameter validation failed:'),
+        ),
+      );
+      for (const issue of issues) {
+        stderr(pc.red(`  - ${issue.field} (${issue.reason}): ${issue.message}`));
+      }
+      return 2;
+    }
+
+    // Dry-run mode: preview only, never touch filesystem
+    if (args.dryRun) {
+      const preview = await client.fetchPreview(request);
+      stdout(renderDryRunOutput(preview, locale));
+      return 0;
+    }
+
+    // Fail-fast check on target directory before hitting /starter.zip
+    const resolvedTargetDir = await assertTargetDirReady(
+      resolve(cwd, targetDirInput),
+      args.force,
+      locale,
+    );
+
+    // Emit local conflict warnings in non-interactive mode (interactive mode already displayed them)
+    if (!interactive) {
+      const localWarnings = computeWarnings(request, metadata);
+      if (localWarnings.length > 0) {
+        for (const line of formatWarnings(localWarnings, locale)) {
+          stderr(line);
+        }
+      }
+    }
+
+    // Download ZIP archive first; then best-effort fetch preview for tailored nextSteps
+    // (sequential to avoid occupying two concurrent server semaphore slots at once).
+    const zipPayload = await client.downloadStarterZip(request);
+
+    const extracted = await extractZipSafely({
+      buffer: zipPayload.buffer,
+      targetDir: resolvedTargetDir,
+      force: args.force,
+      stripCommonRoot: true,
+      locale,
+    });
+
+    const previewResult = await client.fetchPreview(request).catch(() => undefined);
+
+    stdout('');
+    stdout(
+      pc.green(
+        pc.bold(
+          t(
+            locale,
+            `✓ 工程已生成至：${extracted.targetDir}`,
+            `✓ Project generated in: ${extracted.targetDir}`,
+          ),
+        ),
+      ),
+    );
+    stdout(
+      pc.dim(
+        t(
+          locale,
+          `  共解压 ${extracted.fileCount} 个文件（${formatBytes(extracted.totalBytes)}），恢复 ${extracted.executableCount} 个可执行脚本权限。`,
+          `  Extracted ${extracted.fileCount} files (${formatBytes(extracted.totalBytes)}), restored ${extracted.executableCount} executable permissions.`,
+        ),
+      ),
+    );
+
+    const serverSteps = previewResult?.nextSteps?.[locale] ?? previewResult?.nextSteps?.zh;
+    const nextSteps = buildNextSteps({
+      request,
+      metadata,
+      targetDir: extracted.targetDir,
+      cwd,
+      locale,
+      serverNextSteps: serverSteps,
+    });
+
+    if (nextSteps.length > 0) {
+      stdout('');
+      stdout(pc.bold(t(locale, '下一步（快速启动）：', 'Next steps:')));
+      nextSteps.forEach((step, idx) => {
+        stdout(`  ${pc.cyan(`${idx + 1}.`)} ${step}`);
+      });
+    }
+    stdout('');
+
+    return 0;
+  } catch (err) {
+    if (err instanceof UserCancelledError) {
+      return err.exitCode;
+    }
+    if (err instanceof CliArgumentError || err instanceof TargetDirectoryError) {
+      stderr(pc.red(err.message));
+      return err.exitCode;
+    }
+    if (err instanceof ApiClientError) {
+      stderr(pc.red(formatApiError(err, locale)));
+      return err.exitCode;
+    }
+    if (err instanceof ZipSecurityError) {
+      stderr(pc.red(`[ZIP_SECURITY:${err.reason}] ${err.message}`));
+      return err.exitCode;
+    }
+    const message = err instanceof Error ? err.message : String(err);
+    stderr(pc.red(message));
+    return 1;
+  }
+}

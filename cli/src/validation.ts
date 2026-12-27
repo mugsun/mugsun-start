@@ -1,0 +1,848 @@
+import { basename, resolve } from 'node:path';
+import { pickText, t } from './i18n.js';
+import type {
+  AppOptions,
+  GenerateRequest,
+  Locale,
+  MetadataProjectType,
+  MetadataResponse,
+  ParsedCliArgs,
+  PreviewWarning,
+  ValidationIssue,
+} from './types.js';
+
+/**
+ * Complete Java 21 keyword & literal set matching javax.lang.model.SourceVersion.isKeyword(s, RELEASE_21)
+ * plus boolean/null literals.
+ */
+export const JAVA_21_KEYWORDS = new Set<string>([
+  'abstract',
+  'assert',
+  'boolean',
+  'break',
+  'byte',
+  'case',
+  'catch',
+  'char',
+  'class',
+  'const',
+  'continue',
+  'default',
+  'do',
+  'double',
+  'else',
+  'enum',
+  'extends',
+  'final',
+  'finally',
+  'float',
+  'for',
+  'goto',
+  'if',
+  'implements',
+  'import',
+  'instanceof',
+  'int',
+  'interface',
+  'long',
+  'native',
+  'new',
+  'package',
+  'private',
+  'protected',
+  'public',
+  'return',
+  'short',
+  'static',
+  'strictfp',
+  'super',
+  'switch',
+  'synchronized',
+  'this',
+  'throw',
+  'throws',
+  'transient',
+  'try',
+  'void',
+  'volatile',
+  'while',
+  '_',
+  'true',
+  'false',
+  'null',
+]);
+
+const DEFAULT_PATTERNS = {
+  groupId: /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/,
+  artifactId: /^[a-z][a-z0-9-]*$/,
+  packageName: /^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)*$/,
+  bizPackage: /^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)*$/,
+  version: /^[A-Za-z0-9][A-Za-z0-9._-]{0,49}$/,
+  baseDir: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/,
+};
+
+const CONTROL_CHAR_RE = /[\r\n\0]/;
+
+export function isJavaKeyword(segment: string): boolean {
+  return JAVA_21_KEYWORDS.has(segment);
+}
+
+export function findJavaKeywordInPackage(pkg: string): string | undefined {
+  for (const seg of pkg.split('.')) {
+    if (isJavaKeyword(seg)) {
+      return seg;
+    }
+  }
+  return undefined;
+}
+
+export function derivePackageName(groupId: string, artifactId: string): string {
+  const normalizedArtifact = artifactId.replace(/-/g, '_').toLowerCase();
+  return `${groupId}.${normalizedArtifact}`;
+}
+
+export function deriveSlugFromTargetDir(targetDir: string | undefined): string | undefined {
+  if (!targetDir) return undefined;
+  const trimmed = targetDir.trim();
+  if (!trimmed || trimmed === '.' || trimmed === './') {
+    const cwdName = basename(resolve('.')).toLowerCase().replace(/[^a-z0-9-]/g, '-');
+    return /^[a-z][a-z0-9-]*$/.test(cwdName) ? cwdName : undefined;
+  }
+  const base = basename(trimmed);
+  if (/^[a-z][a-z0-9-]*$/.test(base)) {
+    return base;
+  }
+  return undefined;
+}
+
+export function findProjectType(
+  metadata: MetadataResponse,
+  typeId: string,
+): MetadataProjectType | undefined {
+  return metadata.projectTypes.find((pt) => pt.id === typeId);
+}
+
+export function isProjectTypePlanned(pt: MetadataProjectType): boolean {
+  return pt.comingSoon === true || pt.status === 'planned';
+}
+
+export function supportsAppFields(pt: MetadataProjectType, includeApp: boolean): boolean {
+  if (includeApp) return true;
+  if (pt.supportsAppOptions === true && !pt.supportsAppAddon) {
+    return true;
+  }
+  return pt.id === 'mobile-app';
+}
+
+export function hasAnyAppFlag(args: ParsedCliArgs): boolean {
+  return Boolean(
+    args.appName !== undefined ||
+      args.appSlug !== undefined ||
+      args.appAdapter !== undefined ||
+      args.appApiUrl !== undefined ||
+      args.wxAppId !== undefined ||
+      args.harmonyBundleName !== undefined ||
+      args.dcloudAppId !== undefined ||
+      args.companyName !== undefined ||
+      args.icpNumber !== undefined ||
+      args.contactEmail !== undefined ||
+      args.cleanDemo !== undefined,
+  );
+}
+
+export function buildGenerateRequest(
+  args: ParsedCliArgs,
+  metadata: MetadataResponse,
+  locale: Locale,
+): { request: GenerateRequest; targetDir: string; notices: string[] } {
+  const defaults = metadata.defaults;
+  const notices: string[] = [];
+
+  const defaultType =
+    metadata.projectTypes.find((pt) => pt.default && !isProjectTypePlanned(pt))?.id ||
+    defaults.projectType ||
+    'fullstack';
+
+  const projectType = args.projectType ?? defaultType;
+  const pt = findProjectType(metadata, projectType);
+  const isMobileOnly = pt ? Boolean(pt.supportsAppOptions && !pt.supportsAppAddon && !pt.supportsDatabase) : projectType === 'mobile-app';
+
+  const derivedSlug = deriveSlugFromTargetDir(args.targetDir);
+
+  const includeApp = args.includeApp ?? defaults.includeApp ?? false;
+  const appActive = pt ? supportsAppFields(pt, includeApp) : isMobileOnly || includeApp;
+
+  const defaultApp = defaults.appOptions;
+  const appSlug = args.appSlug ?? (isMobileOnly ? args.artifactId ?? derivedSlug : undefined) ?? defaultApp.appSlug;
+  const appName = args.appName ?? (isMobileOnly ? args.name : undefined) ?? defaultApp.appName;
+
+  const artifactId = isMobileOnly
+    ? (args.artifactId ?? appSlug)
+    : (args.artifactId ?? derivedSlug ?? defaults.artifactId);
+
+  const groupId = args.groupId ?? defaults.groupId;
+  const name = args.name ?? (isMobileOnly ? appName : artifactId);
+  const description = args.description ?? pickText(defaults.description, locale);
+  const version = args.versionStr ?? defaults.version;
+  const baseDir = args.baseDir ?? (isMobileOnly ? (args.artifactId ?? appSlug) : artifactId);
+  const packageName = args.packageName ?? derivePackageName(groupId, artifactId);
+  const bizPackage = args.bizPackage ?? defaults.bizPackage ?? '';
+
+  const request: GenerateRequest = {
+    projectType,
+    artifactId,
+    name,
+    description,
+    baseDir,
+  };
+
+  if (!isMobileOnly) {
+    request.groupId = groupId;
+    request.version = version;
+    request.packageName = packageName;
+  }
+
+  if (pt?.supportsBizPackage || args.bizPackage !== undefined) {
+    request.bizPackage = bizPackage;
+  }
+
+  if (pt?.supportsDatabase || args.database !== undefined) {
+    request.database = args.database ?? defaults.database;
+  }
+
+  if (pt?.supportsModules || args.modules !== undefined) {
+    request.modules = args.modules ?? [...(defaults.modules ?? [])];
+  }
+
+  if (pt?.supportsStarters || args.startersExplicit) {
+    request.starters = args.startersExplicit
+      ? [...(args.starters ?? [])]
+      : [...(defaults.starters ?? [])];
+  }
+
+  if (pt?.supportsAppAddon || args.includeApp !== undefined) {
+    request.includeApp = includeApp;
+  }
+
+  if (appActive || hasAnyAppFlag(args)) {
+    const appOptions: AppOptions = {
+      appName,
+      appSlug,
+      adapter: args.appAdapter ?? defaultApp.adapter,
+      apiBaseUrl: args.appApiUrl ?? defaultApp.apiBaseUrl,
+      wxAppId: args.wxAppId ?? defaultApp.wxAppId,
+      harmonyBundleName: args.harmonyBundleName ?? defaultApp.harmonyBundleName,
+      dcloudAppId: args.dcloudAppId ?? defaultApp.dcloudAppId,
+      companyName: args.companyName ?? defaultApp.companyName,
+      icpNumber: args.icpNumber ?? defaultApp.icpNumber,
+      contactEmail: args.contactEmail ?? defaultApp.contactEmail,
+      cleanDemo: args.cleanDemo ?? defaultApp.cleanDemo,
+    };
+    request.appOptions = appOptions;
+  }
+
+  if (
+    pt?.supportsDeliveryOptions ||
+    args.dockerCompose !== undefined ||
+    args.dockerfile !== undefined ||
+    args.githubCi !== undefined
+  ) {
+    request.deliveryOptions = {
+      dockerCompose: args.dockerCompose ?? defaults.deliveryOptions.dockerCompose,
+      dockerfile: args.dockerfile ?? defaults.deliveryOptions.dockerfile,
+      githubCi: args.githubCi ?? defaults.deliveryOptions.githubCi,
+    };
+  }
+
+  // Forward optional port overrides only when server metadata advertises them.
+  const supportsBackendPort = Boolean(
+    (metadata.fields && 'backendPort' in metadata.fields) ||
+      defaults.backendPort !== undefined,
+  );
+  const supportsFrontendPort = Boolean(
+    (metadata.fields && 'frontendPort' in metadata.fields) ||
+      defaults.frontendPort !== undefined,
+  );
+
+  if (args.backendPort !== undefined) {
+    if (supportsBackendPort) {
+      request.backendPort = args.backendPort;
+    } else {
+      notices.push(
+        t(
+          locale,
+          `当前服务端元数据未开放 --backend-port 覆盖（已忽略 ${args.backendPort}，生成后可在配置文件调整）。`,
+          `Server metadata does not expose --backend-port override (ignored ${args.backendPort}; adjust in generated config).`,
+        ),
+      );
+    }
+  }
+  if (args.frontendPort !== undefined) {
+    if (supportsFrontendPort) {
+      request.frontendPort = args.frontendPort;
+    } else {
+      notices.push(
+        t(
+          locale,
+          `当前服务端元数据未开放 --frontend-port 覆盖（已忽略 ${args.frontendPort}，生成后可在 .env 调整）。`,
+          `Server metadata does not expose --frontend-port override (ignored ${args.frontendPort}; adjust in generated .env).`,
+        ),
+      );
+    }
+  }
+
+  const targetDir = args.targetDir ?? baseDir;
+  return { request, targetDir, notices };
+}
+
+function compilePattern(pattern: string | null | undefined, fallback: RegExp): RegExp {
+  if (!pattern) return fallback;
+  try {
+    return new RegExp(pattern);
+  } catch {
+    return fallback;
+  }
+}
+
+function validateUrlNoCredentials(value: string): boolean {
+  try {
+    const u = new URL(value);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+    if (u.username || u.password) return false;
+    if (/\s/.test(value)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function validateGenerateRequest(
+  request: GenerateRequest,
+  metadata: MetadataResponse,
+  locale: Locale,
+): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const fields = metadata.fields ?? {};
+
+  const pt = findProjectType(metadata, request.projectType);
+  if (!pt) {
+    issues.push({
+      field: 'projectType',
+      reason: 'unsupported',
+      message: t(
+        locale,
+        `不支持的工程形态：${request.projectType}`,
+        `Unsupported projectType: ${request.projectType}`,
+      ),
+    });
+    return issues;
+  }
+  if (isProjectTypePlanned(pt)) {
+    issues.push({
+      field: 'projectType',
+      reason: 'comingSoon',
+      message: t(
+        locale,
+        `工程形态 "${request.projectType}" 尚在规划中（comingSoon），暂不可生成`,
+        `Project type "${request.projectType}" is planned (comingSoon) and not yet available`,
+      ),
+    });
+    return issues;
+  }
+
+  const isMobileOnly = Boolean(pt.supportsAppOptions && !pt.supportsAppAddon && !pt.supportsDatabase);
+
+  // groupId
+  if (!isMobileOnly) {
+    const gRule = fields.groupId;
+    const groupId = request.groupId ?? '';
+    const gPattern = compilePattern(gRule?.pattern, DEFAULT_PATTERNS.groupId);
+    const gMax = gRule?.maxLength ?? 100;
+    if (!groupId) {
+      issues.push({
+        field: 'groupId',
+        reason: 'required',
+        message: t(locale, 'groupId 不能为空', 'groupId is required'),
+      });
+    } else if (groupId.length > gMax) {
+      issues.push({
+        field: 'groupId',
+        reason: 'maxLength',
+        message: t(locale, `groupId 长度不能超过 ${gMax}`, `groupId must be at most ${gMax} characters`),
+      });
+    } else if (!gPattern.test(groupId)) {
+      issues.push({
+        field: 'groupId',
+        reason: 'pattern',
+        message: t(locale, `groupId 格式不正确：${groupId}`, `Invalid groupId format: ${groupId}`),
+      });
+    }
+  }
+
+  // artifactId
+  if (!isMobileOnly) {
+    const aRule = fields.artifactId;
+    const artifactId = request.artifactId ?? '';
+    const aPattern = compilePattern(aRule?.pattern, DEFAULT_PATTERNS.artifactId);
+    const aMax = aRule?.maxLength ?? 50;
+    if (!artifactId) {
+      issues.push({
+        field: 'artifactId',
+        reason: 'required',
+        message: t(locale, 'artifactId 不能为空', 'artifactId is required'),
+      });
+    } else if (artifactId.length > aMax) {
+      issues.push({
+        field: 'artifactId',
+        reason: 'maxLength',
+        message: t(locale, `artifactId 长度不能超过 ${aMax}`, `artifactId must be at most ${aMax} characters`),
+      });
+    } else if (!aPattern.test(artifactId)) {
+      issues.push({
+        field: 'artifactId',
+        reason: 'pattern',
+        message: t(locale, `artifactId 格式不正确：${artifactId}`, `Invalid artifactId format: ${artifactId}`),
+      });
+    }
+  }
+
+  // name
+  const name = request.name ?? '';
+  const nameMax = fields.name?.maxLength ?? 50;
+  if (!name.trim()) {
+    issues.push({
+      field: 'name',
+      reason: 'required',
+      message: t(locale, '项目名称不能为空', 'name is required'),
+    });
+  } else if (name.length > nameMax) {
+    issues.push({
+      field: 'name',
+      reason: 'maxLength',
+      message: t(locale, `项目名称长度不能超过 ${nameMax}`, `name must be at most ${nameMax} characters`),
+    });
+  } else if (CONTROL_CHAR_RE.test(name)) {
+    issues.push({
+      field: 'name',
+      reason: 'invalid',
+      message: t(locale, '项目名称不能包含控制字符', 'name must not contain control characters'),
+    });
+  }
+
+  // description
+  if (request.description) {
+    const descMax = fields.description?.maxLength ?? 200;
+    if (request.description.length > descMax) {
+      issues.push({
+        field: 'description',
+        reason: 'maxLength',
+        message: t(locale, `项目简介长度不能超过 ${descMax}`, `description must be at most ${descMax} characters`),
+      });
+    } else if (CONTROL_CHAR_RE.test(request.description)) {
+      issues.push({
+        field: 'description',
+        reason: 'invalid',
+        message: t(locale, '项目简介不能包含控制字符', 'description must not contain control characters'),
+      });
+    }
+  }
+
+  // version
+  if (!isMobileOnly && request.version) {
+    const vPattern = compilePattern(fields.version?.pattern, DEFAULT_PATTERNS.version);
+    if (!vPattern.test(request.version)) {
+      issues.push({
+        field: 'version',
+        reason: 'pattern',
+        message: t(locale, `版本号格式不正确：${request.version}`, `Invalid version format: ${request.version}`),
+      });
+    }
+  }
+
+  // baseDir
+  if (request.baseDir) {
+    const bPattern = compilePattern(fields.baseDir?.pattern, DEFAULT_PATTERNS.baseDir);
+    if (
+      request.baseDir.includes('..') ||
+      request.baseDir.includes('/') ||
+      request.baseDir.includes('\\') ||
+      request.baseDir.includes('\0') ||
+      request.baseDir.startsWith('.') ||
+      !bPattern.test(request.baseDir)
+    ) {
+      issues.push({
+        field: 'baseDir',
+        reason: 'invalidPath',
+        message: t(
+          locale,
+          `baseDir 非法（禁止包含 .. / \\ 空字节或以 . 开头）：${request.baseDir}`,
+          `Invalid baseDir (must not contain .., /, \\, NUL, or leading dot): ${request.baseDir}`,
+        ),
+      });
+    }
+  }
+
+  // packageName (Java 21 keyword check)
+  if (!isMobileOnly && request.packageName) {
+    const pRule = fields.packageName;
+    const pPattern = compilePattern(pRule?.pattern, DEFAULT_PATTERNS.packageName);
+    const pMax = pRule?.maxLength ?? 120;
+    if (request.packageName.length > pMax) {
+      issues.push({
+        field: 'packageName',
+        reason: 'maxLength',
+        message: t(locale, `packageName 长度不能超过 ${pMax}`, `packageName must be at most ${pMax} characters`),
+      });
+    } else if (!pPattern.test(request.packageName)) {
+      issues.push({
+        field: 'packageName',
+        reason: 'pattern',
+        message: t(locale, `packageName 格式不正确：${request.packageName}`, `Invalid packageName: ${request.packageName}`),
+      });
+    } else {
+      const kw = findJavaKeywordInPackage(request.packageName);
+      if (kw) {
+        issues.push({
+          field: 'packageName',
+          reason: 'keyword',
+          message: t(
+            locale,
+            `包名不能包含 Java 关键字：${kw}`,
+            `packageName must not contain Java keyword: ${kw}`,
+          ),
+        });
+      }
+    }
+  }
+
+  // bizPackage
+  if (request.bizPackage) {
+    const bpRule = fields.bizPackage;
+    const bpPattern = compilePattern(bpRule?.pattern, DEFAULT_PATTERNS.bizPackage);
+    const bpMax = bpRule?.maxLength ?? 120;
+    if (request.bizPackage.length > bpMax) {
+      issues.push({
+        field: 'bizPackage',
+        reason: 'maxLength',
+        message: t(locale, `bizPackage 长度不能超过 ${bpMax}`, `bizPackage must be at most ${bpMax} characters`),
+      });
+    } else if (!bpPattern.test(request.bizPackage)) {
+      issues.push({
+        field: 'bizPackage',
+        reason: 'pattern',
+        message: t(locale, `bizPackage 格式不正确：${request.bizPackage}`, `Invalid bizPackage: ${request.bizPackage}`),
+      });
+    } else {
+      const kw = findJavaKeywordInPackage(request.bizPackage);
+      if (kw) {
+        issues.push({
+          field: 'bizPackage',
+          reason: 'keyword',
+          message: t(
+            locale,
+            `业务扩展包名不能包含 Java 关键字：${kw}`,
+            `bizPackage must not contain Java keyword: ${kw}`,
+          ),
+        });
+      }
+    }
+  }
+
+  // database
+  if (pt.supportsDatabase) {
+    const db = request.database;
+    const validDbs = new Set(metadata.databases.map((d) => d.id));
+    if (!db || !validDbs.has(db)) {
+      issues.push({
+        field: 'database',
+        reason: 'unsupported',
+        message: t(
+          locale,
+          `不支持的数据库方言：${db ?? '(空)'}，可选值：${[...validDbs].join(', ')}`,
+          `Unsupported database dialect: ${db ?? '(empty)'}. Valid options: ${[...validDbs].join(', ')}`,
+        ),
+      });
+    }
+  }
+
+  // modules
+  if (request.modules && request.modules.length > 0) {
+    if (!pt.supportsModules) {
+      issues.push({
+        field: 'modules',
+        reason: 'notApplicable',
+        message: t(
+          locale,
+          `工程形态 "${pt.id}" 不支持 --modules 选项`,
+          `Project type "${pt.id}" does not support --modules`,
+        ),
+      });
+    } else {
+      const validModules = new Set(metadata.modules.map((m) => m.id));
+      for (const m of request.modules) {
+        if (!validModules.has(m)) {
+          issues.push({
+            field: 'modules',
+            reason: 'unknown',
+            message: t(
+              locale,
+              `未知模块：${m}，可选值：${[...validModules].join(', ')}`,
+              `Unknown module: ${m}. Valid options: ${[...validModules].join(', ')}`,
+            ),
+          });
+        }
+      }
+    }
+  }
+
+  // starters
+  if (request.starters && request.starters.length > 0) {
+    if (!pt.supportsStarters) {
+      issues.push({
+        field: 'starters',
+        reason: 'notApplicable',
+        message: t(
+          locale,
+          `工程形态 "${pt.id}" 不支持 --starters 选项`,
+          `Project type "${pt.id}" does not support --starters`,
+        ),
+      });
+    } else {
+      const validStarters = new Set(metadata.starters.map((s) => s.id));
+      for (const s of request.starters) {
+        if (!validStarters.has(s)) {
+          issues.push({
+            field: 'starters',
+            reason: 'unknown',
+            message: t(
+              locale,
+              `未知 Starter：${s}，可选值：${[...validStarters].join(', ')}`,
+              `Unknown starter: ${s}. Valid options: ${[...validStarters].join(', ')}`,
+            ),
+          });
+        }
+      }
+    }
+  }
+
+  // includeApp
+  if (request.includeApp && !pt.supportsAppAddon) {
+    issues.push({
+      field: 'includeApp',
+      reason: 'notApplicable',
+      message: t(
+        locale,
+        `工程形态 "${pt.id}" 不支持附带 mugsun-app（--include-app）`,
+        `Project type "${pt.id}" does not support --include-app`,
+      ),
+    });
+  }
+
+  // appOptions
+  if (supportsAppFields(pt, Boolean(request.includeApp))) {
+    const appOpts = request.appOptions ?? {};
+    const appFields = metadata.appOptions?.fields ?? [];
+    for (const f of appFields) {
+      if (f.type === 'boolean') continue;
+      const rawVal = appOpts[f.id as keyof AppOptions];
+      const val = typeof rawVal === 'string' ? rawVal : '';
+      const fieldPath = `appOptions.${f.id}`;
+
+      if (f.required && !val.trim()) {
+        issues.push({
+          field: fieldPath,
+          reason: 'required',
+          message: t(
+            locale,
+            `${pickText(f.name, locale)} 不能为空`,
+            `${pickText(f.name, locale)} is required`,
+          ),
+        });
+        continue;
+      }
+
+      if (!val) continue;
+
+      if (f.maxLength && val.length > f.maxLength) {
+        issues.push({
+          field: fieldPath,
+          reason: 'maxLength',
+          message: t(
+            locale,
+            `${fieldPath} 长度不能超过 ${f.maxLength}`,
+            `${fieldPath} must be at most ${f.maxLength} characters`,
+          ),
+        });
+        continue;
+      }
+
+      if (f.type === 'enum' && f.values && f.values.length > 0) {
+        const allowed = new Set(f.values.map((v) => v.id));
+        if (!allowed.has(val)) {
+          issues.push({
+            field: fieldPath,
+            reason: 'unsupported',
+            message: t(
+              locale,
+              `不支持的 ${fieldPath}：${val}（可选：${[...allowed].join(', ')}）`,
+              `Unsupported ${fieldPath}: ${val} (allowed: ${[...allowed].join(', ')})`,
+            ),
+          });
+        }
+        continue;
+      }
+
+      if (f.id === 'apiBaseUrl') {
+        if (!validateUrlNoCredentials(val)) {
+          issues.push({
+            field: fieldPath,
+            reason: 'pattern',
+            message: t(
+              locale,
+              `apiBaseUrl 必须是合法的 http:// 或 https:// 地址且不含内嵌凭据：${val}`,
+              `apiBaseUrl must be a valid http:// or https:// URL without embedded credentials: ${val}`,
+            ),
+          });
+        }
+        continue;
+      }
+
+      if (f.pattern) {
+        const re = compilePattern(f.pattern, /.*/);
+        if (!re.test(val)) {
+          issues.push({
+            field: fieldPath,
+            reason: 'pattern',
+            message: t(
+              locale,
+              `${fieldPath} 格式不正确：${val}`,
+              `Invalid format for ${fieldPath}: ${val}`,
+            ),
+          });
+          continue;
+        }
+      }
+
+      if (f.forbiddenPrefix && val.toLowerCase().startsWith(f.forbiddenPrefix.toLowerCase())) {
+        issues.push({
+          field: fieldPath,
+          reason: 'forbiddenPrefix',
+          message: t(
+            locale,
+            `${fieldPath} 禁止以 "${f.forbiddenPrefix}" 开头`,
+            `${fieldPath} must not start with "${f.forbiddenPrefix}"`,
+          ),
+        });
+      }
+    }
+  }
+
+  return issues;
+}
+
+/**
+ * Compute non-blocking conflict and guidance warnings purely from server metadata.
+ */
+export function computeWarnings(
+  request: GenerateRequest,
+  metadata: MetadataResponse,
+): PreviewWarning[] {
+  const warnings: PreviewWarning[] = [];
+  const pt = findProjectType(metadata, request.projectType);
+  if (!pt) return warnings;
+
+  const db = metadata.databases.find((d) => d.id === request.database);
+  const modules = request.modules ?? [];
+  const starters = request.starters ?? [];
+
+  // 1. TRACK_UNSUPPORTED_DATABASE
+  if (pt.supportsModules && modules.includes('track') && db && db.trackSupported === false) {
+    warnings.push({
+      code: 'TRACK_UNSUPPORTED_DATABASE',
+      severity: 'warning',
+      field: 'modules',
+      message: {
+        zh: `所选数据库方言（${db.name.zh}）不原生支持埋点库：生成器将保留 mugsun-boot-track 并默认置 MUGSUN_TRACK_ENABLED=false，可后续通过 TRACK_JDBC_URL 指向独立 PostgreSQL/MySQL。`,
+        en: `Selected database (${db.name.en}) does not natively support Track DB: mugsun-boot-track is kept with MUGSUN_TRACK_ENABLED=false by default; point TRACK_JDBC_URL to a dedicated PostgreSQL/MySQL instance if needed.`,
+      },
+    });
+  }
+
+  // 2. FLYWAY_MANUAL_INIT_REQUIRED
+  if (pt.supportsModules && db && db.initScriptRequired) {
+    const hintZh = db.initCommandHint?.zh ? ` ${db.initCommandHint.zh}` : '';
+    const hintEn = db.initCommandHint?.en ? ` ${db.initCommandHint.en}` : '';
+    warnings.push({
+      code: 'FLYWAY_MANUAL_INIT_REQUIRED',
+      severity: 'warning',
+      field: 'database',
+      message: {
+        zh: `${db.name.zh} 已自动设置 spring.flyway.enabled=false，首次启动前须手工导入基线 SQL。${hintZh}`,
+        en: `${db.name.en} sets spring.flyway.enabled=false by default; initialize the baseline SQL manually before first start.${hintEn}`,
+      },
+    });
+  }
+
+  // 3. DIALECT_EXTENSION_FALLBACK
+  if (
+    pt.supportsModules &&
+    db &&
+    db.id !== 'postgresql' &&
+    (modules.includes('gis') || modules.includes('ai'))
+  ) {
+    warnings.push({
+      code: 'DIALECT_EXTENSION_FALLBACK',
+      severity: 'info',
+      field: 'database',
+      message: {
+        zh: `非 PostgreSQL 方言（${db.name.zh}）不含 PostGIS / pgvector 扩展：GIS 空间查询与 AI 知识库向量检索将自动回落至应用层实现。`,
+        en: `Non-PostgreSQL dialect (${db.name.en}) lacks PostGIS / pgvector extensions: GIS spatial queries and AI vector RAG will fall back to in-app implementations.`,
+      },
+    });
+  }
+
+  // 4-6. Starter service guidance warnings (metadata-driven via requiresDatabase/Redis/Nacos)
+  if (pt.supportsStarters && starters.length > 0) {
+    const selectedStarterMeta = starters
+      .map((id) => metadata.starters.find((s) => s.id === id))
+      .filter((s): s is NonNullable<typeof s> => Boolean(s));
+
+    if (selectedStarterMeta.some((s) => s.requiresDatabase)) {
+      warnings.push({
+        code: 'STARTER_DATABASE_TEST_H2',
+        severity: 'info',
+        field: 'starters',
+        message: {
+          zh: '已选 Starter 依赖数据源：生成器会自动引入测试期 H2 内存库与 application-test.yml，确保离线 mvn test 绿灯。',
+          en: 'Selected starters require a DataSource: generator adds test-scoped H2 and application-test.yml so offline mvn test passes.',
+        },
+      });
+    }
+
+    if (selectedStarterMeta.some((s) => s.requiresRedis)) {
+      warnings.push({
+        code: 'STARTER_REDIS_DEV_FALLBACK',
+        severity: 'info',
+        field: 'starters',
+        message: {
+          zh: '已选缓存 Starter（cache）：测试配置已自动开启 dev-fallback-mode=mock 与 @ActiveProfiles("test")，无 Redis 也可通过测试。',
+          en: 'Cache starter selected: test profile sets dev-fallback-mode=mock with @ActiveProfiles("test") so tests pass without Redis.',
+        },
+      });
+    }
+
+    if (selectedStarterMeta.some((s) => s.requiresNacos)) {
+      warnings.push({
+        code: 'STARTER_CLOUD_OFFLINE_TEST',
+        severity: 'info',
+        field: 'starters',
+        message: {
+          zh: '已选云原生 Starter（cloud）：测试配置已自动关闭 Nacos 服务发现与 Sentinel，确保离线 mvn test 通过。',
+          en: 'Cloud starter selected: test profile disables Nacos discovery and Sentinel for offline mvn test.',
+        },
+      });
+    }
+  }
+
+  return warnings;
+}
