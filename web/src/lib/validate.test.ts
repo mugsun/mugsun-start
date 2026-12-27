@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { buildMockMetadata } from '@/api/mock'
-import { checkAppOptionField, checkField, derivePackage, isReservedSegment, isValidSafeHttpUrl } from './validate'
+import {
+  checkAppOptionField,
+  checkField,
+  derivePackage,
+  hasClientValidationErrors,
+  isReservedSegment,
+  isValidSafeHttpUrl
+} from './validate'
 
 const meta = buildMockMetadata()
 
@@ -52,5 +59,41 @@ describe('validate', () => {
     expect(isValidSafeHttpUrl('ftp://api.acme.com')).toBe(false)
     expect(checkAppOptionField('dev@acme.com', field('contactEmail'))).toBeNull()
     expect(checkAppOptionField('not-an-email', field('contactEmail'))).toBe('pattern')
+  })
+
+  it('detects client-side validation errors before firing debounced auto-preview requests', () => {
+    const baseReq = {
+      projectType: 'fullstack',
+      groupId: 'com.example',
+      artifactId: 'mugsun-demo',
+      name: 'mugsun-demo',
+      baseDir: 'mugsun-demo',
+      version: '1.0.0-SNAPSHOT',
+      database: 'postgresql'
+    }
+    expect(hasClientValidationErrors(baseReq, meta)).toBe(false)
+    expect(hasClientValidationErrors({ ...baseReq, groupId: '123.invalid..group' }, meta)).toBe(true)
+    expect(hasClientValidationErrors({ ...baseReq, bizPackage: 'com.class.app' }, meta)).toBe(true)
+    expect(hasClientValidationErrors({ ...baseReq, baseDir: '../escape' }, meta)).toBe(true)
+    expect(
+      hasClientValidationErrors(
+        {
+          ...baseReq,
+          includeApp: true,
+          appOptions: { ...meta.defaults.appOptions, harmonyBundleName: 'com.example.bad' }
+        },
+        meta
+      )
+    ).toBe(true)
+    expect(
+      hasClientValidationErrors(
+        {
+          projectType: 'mobile-app',
+          baseDir: 'acme-app',
+          appOptions: { ...meta.defaults.appOptions, appSlug: 'acme-app' }
+        },
+        meta
+      )
+    ).toBe(false)
   })
 })

@@ -1,4 +1,4 @@
-import type { AppOptionFieldMeta, FieldSpec } from '@/api'
+import type { AppOptionFieldMeta, FieldSpec, GenerateRequest, Metadata } from '@/api'
 
 /**
  * 与后端一致：javax.lang.model.SourceVersion.isKeyword(s, RELEASE_21)。
@@ -103,4 +103,44 @@ export function checkAppOptionField(value: string | boolean, meta: AppOptionFiel
  */
 export function derivePackage(group: string, artifact: string): string {
   return [group, artifact].filter(Boolean).join('.').replace(/-/g, '_').toLowerCase()
+}
+
+/**
+ * 客户端快速预检：用于防抖自动预览前判断表单是否已存在前端已知的格式/关键字错误，
+ * 避免用户在输入非法坐标（如 123.invalid..group 或 com.class.app）时向服务端发出注定 400 的预览请求。
+ */
+export function hasClientValidationErrors(req: GenerateRequest, meta: Metadata | null): boolean {
+  if (!meta) return false
+  const ty = meta.projectTypes.find((t) => t.id === req.projectType)
+  if (!ty || ty.comingSoon || ty.status !== 'active') return true
+
+  const f = meta.fields
+  const mobileOnly = !ty.supportsDatabase && !ty.supportsModules && !ty.supportsStarters && ty.supportsAppOptions
+
+  if (!mobileOnly) {
+    if (checkField(req.groupId ?? '', f.groupId) !== null) return true
+    if (checkField(req.artifactId ?? '', f.artifactId) !== null) return true
+    if (checkField((req.name ?? '').trim(), { ...f.name, required: true }, { forbidControlChars: true }) !== null) return true
+    if (checkField(req.version ?? '', f.version) !== null) return true
+    if (ty.supportsStarters) {
+      if (checkField(req.packageName ?? '', { ...f.packageName, required: true }, { javaPackage: true }) !== null) return true
+    }
+    if (ty.supportsBizPackage && req.bizPackage) {
+      if (checkField(req.bizPackage, f.bizPackage, { javaPackage: true }) !== null) return true
+    }
+  }
+
+  if (checkField(req.baseDir ?? '', f.baseDir, { forbidDotDot: true }) !== null) return true
+  if (checkField(req.description ?? '', f.description, { forbidControlChars: true }) !== null) return true
+
+  const checkApp = mobileOnly || (ty.supportsAppAddon && Boolean(req.includeApp))
+  if (checkApp && req.appOptions) {
+    for (const af of meta.appOptions.fields) {
+      if (af.type === 'boolean') continue
+      const val = req.appOptions[af.id]
+      if (checkAppOptionField(typeof val === 'string' ? val : '', af) !== null) return true
+    }
+  }
+
+  return false
 }

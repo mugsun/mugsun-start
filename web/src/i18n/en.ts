@@ -8,31 +8,85 @@ const en: typeof zh = {
     github: 'GitHub repository',
     menu: 'Menu',
     darkLabel: 'Dark mode',
-    mockTag: 'Mock Mode'
+    mockTag: 'Mock'
   },
-  title: 'Create a Mugsun project',
-  subtitle: 'Pick a project type, database dialect, and components—explore generated files live and download a ready-to-run archive.',
+  title: 'Create your Mugsun project',
+  subtitle: 'Pick a template, download, and run locally in a few commands.',
   offline: 'You are offline. Preview and generation will resume once the connection is restored.',
-  sourcesNotReady: 'Upstream source snapshot(s) ({sources}) are not ready on the server; standalone starter-service remains available.',
+  sourcesNotReady: 'Upstream source snapshot(s) ({sources}) are not ready on the server; Lightweight Service remains available.',
+  footerBaseline: 'Mugsun {core} · Spring Boot {boot} · JDK {java}',
+  presets: {
+    label: 'Quick start',
+    recommended: 'Recommended',
+    'quickstart-pg': {
+      title: 'Local Quickstart',
+      desc: 'Full-stack · PostgreSQL'
+    },
+    'enterprise-mysql': {
+      title: 'MySQL Enterprise',
+      desc: 'Full-stack · MySQL 8'
+    },
+    'xinchuang-dm': {
+      title: 'Dameng Full-Stack',
+      desc: 'Full-stack · Dameng DM8'
+    },
+    'lightweight-api': {
+      title: 'Lightweight API',
+      desc: 'API only · Core Starters'
+    }
+  },
+  step: {
+    s1: 'What are you building?',
+    s2: 'Name your project & pick a database',
+    s2Mobile: 'Basic app settings',
+    s3: 'Optional add-ons',
+    s3Hint: 'All optional—works great without any',
+    s3Starters: 'Choose Starters',
+    s3Mobile: 'Identifiers & store compliance'
+  },
   type: {
-    title: 'Project type',
-    plannedPrefix: 'Planned',
+    title: 'What are you building?',
+    plannedStrip: 'Microservices (mugsun-cloud) coming soon',
+    plannedToggle: 'Details',
+    plannedCollapse: 'Hide details',
     plannedCapabilities: 'Planned capabilities',
-    badgeBootPc: 'Boot + PC',
-    badgeBoot: 'mugsun-boot',
-    badgeStarters: 'mugsun-core Starters',
-    badgeApp: 'uni-app x Cross-Platform',
-    badgeDb7: '7 Dialects',
-    badgeAppAddon: 'Optional Mobile'
+    copy: {
+      fullstack: {
+        title: 'Full-Stack Admin',
+        desc: 'Admin UI + Java backend, ready to run out of the box'
+      },
+      backend: {
+        title: 'Backend Only',
+        desc: 'Full Java backend without the admin UI, for custom frontends'
+      },
+      'starter-service': {
+        title: 'Lightweight Service',
+        desc: 'Minimal Spring Boot 4 service with only the starters you pick'
+      },
+      'mobile-app': {
+        title: 'Cross-Platform App',
+        desc: 'One uni-app x codebase for iOS, Android, HarmonyOS, Mini Apps & H5'
+      }
+    }
   },
   info: {
     title: 'Project configuration',
     meta: 'Project identity & coordinates',
-    database: 'Database dialect',
-    delivery: 'Delivery & CI add-ons',
+    database: 'Database',
+    delivery: 'Included DevOps files',
     mobileDir: 'Project folder & notes'
   },
   form: {
+    projectNameLabel: 'Project name',
+    projectNamePlaceholder: 'e.g. my-erp or shop-admin',
+    autoSummary: 'Folder {dir} · {group}:{artifact}',
+    autoSummaryStarter: 'Folder {dir} · Package {pkg}',
+    autoSummaryDeliveryAll: 'Docker & CI included',
+    autoSummaryDeliveryNone: 'No Docker/CI',
+    slugFallbackHint: 'Using {artifact} for folder & artifact ID',
+    customizedBadge: 'Customized',
+    expandAdvanced: 'Customize coordinates & advanced',
+    collapseAdvanced: 'Hide advanced',
     group: 'Group ID',
     artifact: 'Artifact ID',
     name: 'Project name',
@@ -40,17 +94,24 @@ const en: typeof zh = {
     packageName: 'Base package',
     bizPackage: 'Business package (optional)',
     bizPackagePlaceholder: 'e.g. com.acme.erp (leave blank to skip)',
-    bizPackageHint: 'Keeps framework packages intact and generates a dedicated <artifactId>-biz extension module with auto-scan.',
+    bizPackageHint: 'Keeps core packages intact and adds an auto-scanned biz extension module.',
     version: 'Version',
     description: 'Description',
     restore: 'Restore auto',
-    defaultPort: 'Default port',
-    flywayAuto: 'Auto Flyway migration',
-    flywayManual: 'Manual CLI DB init',
-    trackOk: 'Supports Track DB',
-    trackSeparate: 'Track needs PG/MySQL',
-    jdbcPreview: 'JDBC template',
-    initHint: 'Init command hint',
+    delivery: {
+      dockerCompose: {
+        name: 'Docker Compose',
+        desc: 'Start local database & Redis with one command'
+      },
+      dockerfile: {
+        name: 'Multi-stage Dockerfile',
+        desc: 'Production JDK 21 image build definition'
+      },
+      githubCi: {
+        name: 'GitHub Actions CI',
+        desc: 'Run automated build and checks on push'
+      }
+    },
     err: {
       groupRequired: 'Enter a Group ID.',
       group: 'Group ID must contain lowercase letters, digits, underscores and dots, starting with a lowercase letter (max 100 chars).',
@@ -67,40 +128,100 @@ const en: typeof zh = {
       controlChars: 'Control characters or line breaks are not allowed.'
     }
   },
+  db: {
+    label: 'Database',
+    recommended: 'Recommended',
+    moreToggle: 'More databases ({n})',
+    moreCollapse: 'Show fewer databases',
+    initHintLabel: 'Initial schema command',
+    names: {
+      postgresql: 'PostgreSQL 16',
+      mysql: 'MySQL 8.4',
+      dameng: 'Dameng DM8',
+      opengauss: 'openGauss 6',
+      kingbase: 'KingbaseES 9',
+      oracle: 'Oracle 23c',
+      sqlserver: 'SQL Server 2022'
+    },
+    desc: {
+      postgresql: 'Ready out of the box; native GIS & AI vector support',
+      mysql: 'Popular relational DB with one-command Docker setup',
+      dameng: 'Domestic Xinchuang DB with auto-migration',
+      opengauss: 'Domestic DB; requires one-time CLI schema import',
+      kingbase: 'Domestic DB (PG mode); requires CLI schema import',
+      oracle: 'Oracle 19c–23c with auto-migration',
+      sqlserver: 'SQL Server 2022 with auto-migration'
+    }
+  },
   modules: {
-    title: 'Capabilities & components',
-    showAll: 'Show all ({n})',
-    showLess: 'Show less',
-    alwaysOn: 'Included core platform',
-    optional: 'Optional business modules',
-    included: 'Included',
+    title: 'Optional add-ons',
+    alwaysOnPrefix: 'Included by default: ',
+    alwaysOnDetails: 'Details',
+    alwaysOnCollapse: 'Hide details',
     docs: 'Docs',
     docsAria: '{name} documentation (opens in a new window)',
     loadError: 'Failed to load catalog metadata. Check your connection and try again.',
-    retry: 'Retry'
+    retry: 'Retry',
+    copy: {
+      gis: {
+        title: 'GIS Maps',
+        desc: '2D/3D map layers, spatial queries, and vector tiles'
+      },
+      track: {
+        title: 'Analytics & Replay',
+        desc: 'Page analytics, error tracking, and session replay'
+      },
+      ai: {
+        title: 'AI Assistant',
+        desc: 'Multi-LLM gateway, RAG knowledge base, and SQL Q&A'
+      }
+    },
+    alwaysOnShort: {
+      'core-rbac': 'Auth & Multi-Tenant',
+      'core-security': 'Security',
+      'core-workflow': 'Workflow',
+      'core-lowcode': 'Codegen',
+      'core-open': 'Open API',
+      'core-ops': 'Storage'
+    }
   },
   starters: {
-    title: 'mugsun-core Starters',
-    subtitle: 'Cherry-pick starters backed by Maven Central com.mugsun:mugsun-bom:{version}',
+    title: 'Choose Starters',
+    subtitle: 'Backed by mugsun-bom {version}',
     selectedCount: '{n} selected',
-    resetDefault: 'Reset recommended',
-    clearAll: 'Clear all (minimal)',
-    tagDb: 'Needs DB (H2 in tests)',
-    tagRedis: 'Needs Redis (mock in tests)',
-    tagNacos: 'Needs Nacos (offline in tests)',
-    tagWeb: 'Requires Web',
-    tagTestScope: 'test scope',
-    tagDefaultOff: 'Off by default',
+    resetDefault: 'Reset',
+    clearAll: 'Clear',
+    tagDbShort: 'Needs DB',
+    tagDbTip: 'Requires a database (H2 in-memory used in tests)',
+    tagRedisShort: 'Needs Redis',
+    tagRedisTip: 'Requires Redis (mocked in tests)',
+    tagNacosShort: 'Needs Nacos',
+    tagNacosTip: 'Requires Nacos (offline mode in tests)',
+    tagTestShort: 'Test only',
+    tagTestTip: 'Added with Maven test scope',
     emptyHint: 'With no starters selected, only mugsun-core-tool and spring-boot-starter are included.'
   },
   app: {
-    addonTitle: 'Include mugsun-app mobile client',
-    addonDesc: 'Generates a pre-initialized uni-app x client inside mobile/ wired to your backend adapter.',
-    sectionMain: 'Mobile app settings (mugsun-app)',
-    sectionCompliance: 'App store & compliance (optional)',
-    expandCompliance: 'Show store compliance & advanced',
-    collapseCompliance: 'Hide store compliance',
-    modifiesFiles: 'Files updated automatically',
+    addonTitle: 'Include Mobile App (mugsun-app)',
+    addonDesc: 'Generates a ready-to-connect uni-app x client in mobile/ for App, HarmonyOS, Mini Apps & H5',
+    sectionMain: 'Basic app settings',
+    appNameLabel: 'App name',
+    appNamePlaceholder: 'e.g. My App',
+    appAutoSummary: 'Slug {slug} · Folder {dir}',
+    adapterLabel: 'Backend connection',
+    adapterShort: {
+      'mugsun-boot': 'Mugsun Backend',
+      rest: 'Generic REST API',
+      mock: 'Offline Mock Data'
+    },
+    apiUrlLabel: 'Production API URL',
+    apiUrlMockHint: 'Optional while using offline mock data',
+    expandMobileAdvanced: 'App slug, Mini Program, HarmonyOS & compliance',
+    collapseMobileAdvanced: 'Hide identifiers & compliance',
+    expandAddonAdvanced: 'Mini Program, HarmonyOS & store compliance',
+    collapseAddonAdvanced: 'Hide store compliance',
+    groupIdentity: 'Identifiers & Folder',
+    groupCompliance: 'Platform & Store Compliance (optional)',
     harmonyGuardHint: 'At least 3 reverse-domain segments (e.g. com.acme.shop); com.example.* is forbidden.',
     err: {
       appNameRequired: 'Enter an app display name.',
@@ -118,10 +239,34 @@ const en: typeof zh = {
       contactEmail: 'Enter a valid email address.'
     }
   },
-  warnings: {
-    title: 'Configuration & dialect notices',
-    warningTag: 'Warning',
-    infoTag: 'Note'
+  panel: {
+    filesSize: '{n} files · ~{size}',
+    calculating: 'Calculating…',
+    downloadBtn: 'Download Project (.zip)',
+    exploreBtn: 'Explore Code',
+    shareBtn: 'Share',
+    cliBtn: 'CLI / Guide',
+    runTitle: 'Run locally in {n} steps',
+    copyAll: 'Copy all',
+    copyStep: 'Copy command',
+    reqPrefix: 'Requires: ',
+    readmeHint: 'Local URLs and initial login live in README.md (no passwords shown here).',
+    keyFilesTitle: 'Inspect key files',
+    viewAllFiles: 'All {n} files →',
+    viewFilesFallback: 'Explore files →',
+    summaryWithApp: '+Mobile',
+    summaryStarters: '{n} starters'
+  },
+  warn: {
+    regionLabel: 'Configuration notices',
+    trackDb: '{db} cannot host the analytics store directly. Uncheck Analytics unless you plan to attach a separate PG/MySQL instance.',
+    actionRemoveTrack: 'Remove Analytics',
+    manualInit: '{db} requires a one-time CLI schema import before first run (included in README).',
+    actionViewInit: 'View init command',
+    fallbackInfo: '{db} lacks PostGIS/pgvector; {mods} will run in app-level fallback mode automatically.',
+    starterH2: 'Test-scoped H2 is added automatically so offline ./mvnw test passes.',
+    starterRedis: 'Redis is required in production; tests automatically use an in-memory mock.',
+    starterCloud: 'Connects to Nacos at runtime; test profile disables discovery for offline tests.'
   },
   cooldown: {
     downloadIn: 'Download ZIP ({s}s)',
@@ -131,28 +276,25 @@ const en: typeof zh = {
   },
   preview: {
     title: 'Project structure preview',
-    exploreBtn: 'Explore files',
-    keyFilesLabel: 'Key generated files (click to inspect)',
-    files: '{n} files · est. ZIP {size}',
+    files: '{n} files · ~{size}',
     empty: 'No files to preview',
     updated: 'Project structure updated, {n} files',
     truncated: 'Some directories only display item counts due to size.',
-    stale: 'Preview update failed; showing the previous result.',
+    stale: 'Preview refresh failed; showing previous result.',
     invalid: 'Fix the highlighted fields to refresh the preview.',
     unsupported: 'The request contains an unsupported option. Refresh and try again.',
     templateUnavailable: 'Upstream source snapshots required for this project type are not ready.',
     error: 'Could not load project preview. Try again later.',
     requestId: 'Error ID: {id}',
-    clickHint: 'Click any text file to inspect its generated source code',
     binaryTag: 'Binary',
     keyTag: 'Key'
   },
   explore: {
-    title: 'Explore · Generated file preview',
+    title: 'Explore Generated Code',
     searchPlaceholder: 'Filter file paths…',
     treeTab: 'Files',
     codeTab: 'Code',
-    selectPrompt: 'Select any text file from the tree or key files bar to inspect generated code.',
+    selectPrompt: 'Select any text file from the tree or quick files bar to inspect generated code.',
     copyCode: 'Copy code',
     copied: 'Code copied',
     truncatedBanner: 'This file is {size}, exceeding the 256 KiB single-file preview cap. Download the ZIP to view the full file.',
@@ -162,19 +304,19 @@ const en: typeof zh = {
     lines: '{n} lines'
   },
   bar: {
-    summaryFullstack: '{type} · {db} · {mods} modules{app}',
-    summaryStarter: '{type} · {db} · {starters} starters · {pkg}',
-    summaryMobile: '{type} · {slug} · {adapter}',
-    summaryWithApp: ' · +mobile',
+    summaryFullstack: '{type} · {db}{extras}',
+    summaryStarter: '{type} · {db} · {starters} starters',
+    summaryMobile: '{type} · {slug}',
+    summaryWithApp: ' · +Mobile',
     explore: 'Explore',
     share: 'Share',
     shared: 'Shareable link copied',
-    cliGuide: 'CLI / Commands',
+    cliGuide: 'CLI / Guide',
     download: 'Download ZIP',
     generating: 'Generating…',
     shortcut: 'Shortcut: {key} + Enter',
     slow: 'Generation is taking longer than usual…',
-    guide: 'Getting started',
+    guide: 'Guide',
     disabledLoading: 'Waiting for catalog metadata to load',
     disabledMeta: 'Unavailable because metadata failed to load',
     disabledSource: 'Required upstream source snapshot is unavailable',
@@ -194,18 +336,20 @@ const en: typeof zh = {
     failed: 'Generation failed. Try again later. (Error ID: {id})'
   },
   drawer: {
-    title: 'Getting started & CLI delivery',
-    downloadedBanner: 'Your ZIP archive download has started. Follow these steps to get running.',
+    title: 'Getting Started & CLI',
+    downloadedBanner: 'Download started—unzip and follow these {n} steps to launch.',
     env: 'Requirements',
-    nextSteps: '3-step quick start',
-    copyAllSteps: 'Copy all steps',
-    cliTitle: 'Reproduce with CLI (npx create-mugsun)',
-    curlTitle: 'Download via cURL',
+    nextSteps: 'Run locally in {n} steps',
+    copyAllSteps: 'Copy all',
+    tabCli: 'CLI Command',
+    tabCurl: 'cURL Download',
+    cliHint: 'Scaffold and extract this exact setup from your terminal:',
+    curlHint: 'Fetch the ZIP archive directly via curl:',
     copy: 'Copy',
     copied: 'Copied',
-    warningsTitle: 'Dialect & configuration notes',
-    access: 'URLs & security note',
-    accessText: 'See the "Quick Start" section in the generated README.md for local URLs and initial login setup. Passwords are never shown here.',
+    warningsTitle: 'Configuration notes',
+    access: 'URLs & login',
+    accessText: 'See README.md in the generated project for local URLs and initial login setup. Passwords are never shown here.',
     docs: 'Read Mugsun documentation'
   }
 }

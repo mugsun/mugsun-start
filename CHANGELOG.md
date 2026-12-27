@@ -6,6 +6,8 @@
 
 ### Changed
 
+- 重塑 `web/` 新手友好工作台并去除 AI 模板感：新增 4 组快捷预设、精简
+  配置表、冲突一键化解、下载后可复制运行步骤与浅层展开 Explore 预览。
 - 更新中英文 README，补充正式公网入口 `https://start.mugsun.com`、在线
   `curl` 下载及默认直连线上的 CLI 用法示例。
 
@@ -29,5 +31,7 @@
 
 ### Fixed
 
+- 修正 `fullstack` 与 `backend` 生成的 `nextSteps` 及根 `README.md` 启动
+  指引，由 `test-compile` 改为直接可运行的 `spring-boot:run` 命令。
 - 将测试用 `mugsun.crypto.api-key` 占位符改为低熵全零 32 位 hex，避免触发
   gitleaks 误报，并修正 `repo-checks` 扫描脚本错误报告输出。

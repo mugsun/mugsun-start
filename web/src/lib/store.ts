@@ -19,6 +19,7 @@ import { i18n } from '@/i18n'
 import { createCooldown, COOLDOWN_DEFAULT_S } from './cooldown'
 import { computeInstantWarnings, mergeWarnings } from './warnings'
 import { buildCliCommand, buildCurlCommand, buildNextSteps } from './commands'
+import { slugifyIdentifier } from './slugify'
 
 const locale = () => String(i18n.global.locale.value)
 
@@ -89,10 +90,22 @@ export const form = reactive<WizardFormState>({
 
 /** 手动改过之后不再自动联动 */
 export const manual = reactive({
+  artifactId: false,
   name: false,
   baseDir: false,
   packageName: false,
-  description: false
+  description: false,
+  appSlug: false
+})
+
+/** 当用户输入纯中文等无法提取英文 slug 的项目名时，记录已回退沿用现有合法 artifactId */
+export const nameSlugFallback = ref(false)
+
+/** 渐进披露折叠区状态（URL 还原、校验报错或服务端报错时自动展开） */
+export const uiState = reactive({
+  advancedConfig: false,
+  mobileAdvanced: false,
+  addonAdvanced: false
 })
 
 /** 服务端 INVALID_PARAMETER 的 details，按表单键（含 appOptions.*）显示在字段下方 */
@@ -135,6 +148,25 @@ export const docsLinks = computed(
       gettingStarted: 'https://docs.mugsun.com/guide/getting-started'
     }
 )
+
+/** 判断高级配置中是否有非默认自定义项（用于摘要微标与 URL 还原自动展开） */
+export const hasCustomAdvancedConfig = computed(() => {
+  const d = metadata.value?.defaults
+  if (!d) return false
+  const autoPkg = derivePackage(form.groupId, form.artifactId)
+  return (
+    form.groupId !== d.groupId ||
+    manual.artifactId ||
+    (form.baseDir !== '' && form.baseDir !== form.artifactId) ||
+    (currentTypeMeta.value?.supportsStarters && form.packageName !== autoPkg) ||
+    form.bizPackage.trim() !== '' ||
+    (form.version !== '' && form.version !== d.version) ||
+    manual.description ||
+    !form.deliveryOptions.dockerCompose ||
+    !form.deliveryOptions.dockerfile ||
+    !form.deliveryOptions.githubCi
+  )
+})
 
 /** 检查当前所选形态依赖的上游源码是否就绪 */
 export const missingSources = computed<string[]>(() => {
@@ -215,6 +247,59 @@ for (const k of appClearKeys) {
   )
 }
 
+/**
+ * 新手友好的「项目名称」主输入框联动：
+ * - 英文/数字/连字符/空格/下划线自动 slugify 写入 artifactId（连带同步 baseDir & packageName）；
+ * - 纯中文等无法提取英文标识的输入保持现有合法 artifactId 并打开柔和提示。
+ */
+export function onProjectNameInput(val: string) {
+  form.name = val
+  manual.name = true
+  if (manual.artifactId) {
+    nameSlugFallback.value = false
+    return
+  }
+  const slug = slugifyIdentifier(val, 1, fields.value.artifactId?.maxLength ?? 50)
+  if (slug) {
+    form.artifactId = slug
+    nameSlugFallback.value = false
+  } else {
+    nameSlugFallback.value = val.trim().length > 0
+  }
+}
+
+export function onArtifactIdInput() {
+  manual.artifactId = true
+  nameSlugFallback.value = false
+}
+
+export function restoreArtifactId() {
+  manual.artifactId = false
+  const slug = slugifyIdentifier(form.name, 1, fields.value.artifactId?.maxLength ?? 50)
+  if (slug) {
+    form.artifactId = slug
+    nameSlugFallback.value = false
+  } else if (metadata.value) {
+    form.artifactId = metadata.value.defaults.artifactId
+    nameSlugFallback.value = form.name.trim().length > 0
+  }
+}
+
+/** 移动端应用名称自动推导 appSlug（未手动修改 appSlug 时） */
+export function onAppNameInput(val: string) {
+  form.appOptions.appName = val
+  if (manual.appSlug) return
+  const slug = slugifyIdentifier(val, 2, 50)
+  if (slug) form.appOptions.appSlug = slug
+}
+
+export function restoreAppSlug() {
+  manual.appSlug = false
+  const slug = slugifyIdentifier(form.appOptions.appName, 2, 50)
+  if (slug) form.appOptions.appSlug = slug
+  else if (metadata.value) form.appOptions.appSlug = metadata.value.defaults.appOptions.appSlug
+}
+
 export function restorePackage() {
   manual.packageName = false
   form.packageName = derivePackage(form.groupId, form.artifactId)
@@ -227,7 +312,12 @@ export function restoreBaseDir() {
 
 export function restoreName() {
   manual.name = false
+  nameSlugFallback.value = false
   form.name = form.artifactId
+}
+
+export function removeModule(id: string) {
+  form.modules = form.modules.filter((m) => m !== id)
 }
 
 export function resetDefaultStarters() {
@@ -249,12 +339,18 @@ export function applyQuery(search: string) {
 function applyParsedShare(m: Metadata, search: string) {
   const q = fromQuery(search, m)
   if (Object.keys(q).length === 0) return
+  const d = m.defaults
   if (q.projectType) form.projectType = q.projectType
   if (q.groupId !== undefined) form.groupId = q.groupId
   if (q.artifactId !== undefined) form.artifactId = q.artifactId
   if (q.name !== undefined) {
     form.name = q.name
     manual.name = q.name !== form.artifactId
+    const slug = slugifyIdentifier(q.name, 1, m.fields.artifactId?.maxLength ?? 50)
+    if (q.artifactId !== undefined && slug !== q.artifactId) {
+      manual.artifactId = slug !== null
+      nameSlugFallback.value = slug === null && q.name.trim().length > 0
+    }
   }
   if (q.baseDir !== undefined) {
     form.baseDir = q.baseDir
@@ -275,8 +371,48 @@ function applyParsedShare(m: Metadata, search: string) {
   if (q.modules !== undefined) form.modules = [...q.modules]
   if (q.starters !== undefined) form.starters = [...q.starters]
   if (q.includeApp !== undefined) form.includeApp = q.includeApp
-  if (q.appOptions) Object.assign(form.appOptions, q.appOptions)
+  if (q.appOptions) {
+    Object.assign(form.appOptions, q.appOptions)
+    if (q.appOptions.appSlug !== undefined && q.appOptions.appSlug !== d.appOptions.appSlug) {
+      manual.appSlug = true
+    }
+  }
   if (q.deliveryOptions) Object.assign(form.deliveryOptions, q.deliveryOptions)
+
+  // 若分享链接带入折叠区内的非默认参数，自动展开对应面板以便用户一眼核对
+  const hasNonDefaultAdvanced =
+    (q.groupId !== undefined && q.groupId !== d.groupId) ||
+    Boolean(q.bizPackage) ||
+    (q.version !== undefined && q.version !== d.version) ||
+    manual.baseDir ||
+    manual.packageName ||
+    manual.description ||
+    q.deliveryOptions?.dockerCompose === false ||
+    q.deliveryOptions?.dockerfile === false ||
+    q.deliveryOptions?.githubCi === false
+  if (hasNonDefaultAdvanced && form.projectType !== 'mobile-app') {
+    uiState.advancedConfig = true
+  }
+
+  const hasAppAdvanced = Boolean(
+    q.appOptions &&
+      (q.appOptions.wxAppId ||
+        q.appOptions.harmonyBundleName ||
+        q.appOptions.dcloudAppId ||
+        q.appOptions.companyName ||
+        q.appOptions.icpNumber ||
+        q.appOptions.contactEmail ||
+        q.appOptions.cleanDemo)
+  )
+  const hasMobileIdentityOverride = Boolean(
+    (q.appOptions?.appSlug && q.appOptions.appSlug !== d.appOptions.appSlug) || manual.baseDir || manual.description
+  )
+  if (form.projectType === 'mobile-app' && (hasAppAdvanced || hasMobileIdentityOverride)) {
+    uiState.mobileAdvanced = true
+  }
+  if (form.projectType !== 'mobile-app' && form.includeApp && (hasAppAdvanced || (q.appOptions?.adapter && q.appOptions.adapter !== d.appOptions.adapter))) {
+    uiState.addonAdvanced = true
+  }
 }
 
 function hydrateDefaultsFromMetadata(m: Metadata) {
@@ -297,7 +433,8 @@ function hydrateDefaultsFromMetadata(m: Metadata) {
   form.includeApp = d.includeApp
   Object.assign(form.appOptions, d.appOptions)
   Object.assign(form.deliveryOptions, d.deliveryOptions)
-  Object.assign(manual, { name: false, baseDir: false, packageName: false, description: false })
+  Object.assign(manual, { artifactId: false, name: false, baseDir: false, packageName: false, description: false, appSlug: false })
+  nameSlugFallback.value = false
 }
 
 /* ---------- metadata 加载（只采用最新一次，取消旧请求） ---------- */
@@ -548,7 +685,9 @@ export function __resetForTest() {
   previewFileData.value = null
   previewFileError.value = null
   previewFileState.value = 'idle'
-  Object.assign(manual, { name: false, baseDir: false, packageName: false, description: false })
+  nameSlugFallback.value = false
+  Object.assign(uiState, { advancedConfig: false, mobileAdvanced: false, addonAdvanced: false })
+  Object.assign(manual, { artifactId: false, name: false, baseDir: false, packageName: false, description: false, appSlug: false })
   Object.assign(form, {
     projectType: '',
     groupId: '',

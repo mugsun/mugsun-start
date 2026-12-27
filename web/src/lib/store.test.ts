@@ -17,16 +17,23 @@ import {
   loadMetadata,
   loadPreview,
   loadPreviewFile,
+  manual,
   metaState,
+  nameSlugFallback,
+  onArtifactIdInput,
   onDownloadRateLimited,
+  onProjectNameInput,
   plannedProjectTypes,
   preview,
   previewCooldown,
   previewFileData,
   previewFilePath,
   previewFileState,
+  removeModule,
+  restoreArtifactId,
   serverErrors,
-  toRequest
+  toRequest,
+  uiState
 } from './store'
 
 afterEach(() => {
@@ -137,5 +144,45 @@ describe('store', () => {
     expect(effectiveCliCommand.value).toContain('--type mobile-app')
     expect(effectiveCurlCommand.value).toContain('type=mobile-app')
     expect(activeWarnings.value).toEqual([])
+  })
+
+  it('auto-slugifies project name, falls back cleanly on Chinese names, respects manual artifactId, and supports removeModule', async () => {
+    await loadMetadata()
+    onProjectNameInput('Order Center')
+    await nextTick()
+    expect(form.artifactId).toBe('order-center')
+    expect(form.baseDir).toBe('order-center')
+    expect(form.packageName).toBe('com.example.order_center')
+    expect(nameSlugFallback.value).toBe(false)
+
+    // Pure Chinese keeps existing valid slug and toggles fallback hint
+    onProjectNameInput('订单中心')
+    await nextTick()
+    expect(form.name).toBe('订单中心')
+    expect(form.artifactId).toBe('order-center')
+    expect(nameSlugFallback.value).toBe(true)
+
+    // Manual artifactId locks linkage until restored
+    form.artifactId = 'custom-id'
+    onArtifactIdInput()
+    onProjectNameInput('New Portal')
+    await nextTick()
+    expect(form.artifactId).toBe('custom-id')
+    expect(manual.artifactId).toBe(true)
+    restoreArtifactId()
+    expect(form.artifactId).toBe('new-portal')
+    expect(manual.artifactId).toBe(false)
+
+    // One-click removeModule removes track cleanly
+    form.modules = ['gis', 'track', 'ai']
+    removeModule('track')
+    expect(form.modules).toEqual(['gis', 'ai'])
+  })
+
+  it('auto-expands advanced panels when share URL restores non-default coordinates or mobile compliance fields', async () => {
+    applyQuery('?type=backend&groupId=com.acme&bizPackage=com.acme.erp&includeApp=true&harmonyBundleName=com.acme.erp')
+    await loadMetadata()
+    expect(uiState.advancedConfig).toBe(true)
+    expect(uiState.addonAdvanced).toBe(true)
   })
 })

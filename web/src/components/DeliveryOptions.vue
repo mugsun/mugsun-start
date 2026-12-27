@@ -5,36 +5,48 @@ import { loc } from '@/lib/l10n'
 
 defineProps<{ options: DeliveryOptionMeta[] }>()
 const model = defineModel<DeliveryOptionsRequest>({ required: true })
-const { locale } = useI18n()
+const { t, te, locale } = useI18n()
+
+function optName(opt: DeliveryOptionMeta): string {
+  const key = `form.delivery.${opt.id}.name`
+  return te(key) ? t(key) : loc(opt.name, locale.value)
+}
+
+function optDesc(opt: DeliveryOptionMeta): string {
+  const key = `form.delivery.${opt.id}.desc`
+  return te(key) ? t(key) : loc(opt.description, locale.value)
+}
 </script>
 
 <template>
   <div class="delivery-list">
-    <label v-for="opt in options" :key="opt.id" class="delivery-item" :class="{ on: model[opt.id] }">
-      <div class="delivery-text">
-        <span class="dn">{{ loc(opt.name, locale) }}</span>
-        <span class="dd">{{ loc(opt.description, locale) }}</span>
-      </div>
-      <el-switch v-model="model[opt.id]" :aria-label="loc(opt.name, locale)" />
-    </label>
+    <el-checkbox
+      v-for="opt in options"
+      :key="opt.id"
+      v-model="model[opt.id]"
+      class="delivery-check"
+      :data-delivery-id="opt.id"
+    >
+      <span class="dc-body">
+        <span class="dn">{{ optName(opt) }}</span>
+        <span class="dd">{{ optDesc(opt) }}</span>
+      </span>
+    </el-checkbox>
   </div>
 </template>
 
 <style scoped>
-.delivery-list { display: flex; flex-direction: column; gap: 8px; }
-.delivery-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--card-bg);
-  border: 1px solid var(--el-border-color-lighter);
-  cursor: pointer;
+.delivery-list { display: flex; flex-direction: column; gap: 6px; }
+.delivery-check.el-checkbox {
+  height: auto;
+  margin: 0;
+  padding: 4px 0;
+  align-items: flex-start;
+  white-space: normal;
 }
-.delivery-item.on { border-color: var(--el-color-primary-light-5); }
-.delivery-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.dn { font-size: 13px; font-weight: 600; color: var(--el-text-color-primary); }
-.dd { font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.45; }
+.delivery-check :deep(.el-checkbox__input) { margin-top: 2px; }
+.delivery-check :deep(.el-checkbox__label) { padding-left: 8px; white-space: normal; line-height: 1.4; }
+.dc-body { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
+.dn { font-size: 13px; font-weight: 500; color: var(--text-primary); }
+.dd { font-size: 12px; color: var(--text-secondary); font-weight: 400; }
 </style>
