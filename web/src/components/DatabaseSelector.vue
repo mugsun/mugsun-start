@@ -219,8 +219,8 @@ async function copyInitHint(text: string) {
 }
 
 .primary-grid {
-  grid-template-columns: minmax(0, 1.22fr) minmax(0, 0.92fr) minmax(0, 0.86fr);
-  gap: 7px;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr) minmax(0, 1.00fr);
+  gap: 6px;
 }
 
 .secondary-grid {
@@ -232,7 +232,7 @@ async function copyInitHint(text: string) {
   width: 100%;
   height: auto;
   margin: 0;
-  padding: 8px 9px;
+  padding: 8px 7px;
   border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--bg);

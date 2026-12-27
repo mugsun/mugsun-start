@@ -551,6 +551,149 @@ async function copyText(val: string) {
   min-width: 180px;
 }
 
+/* 窄容器（StartDrawer 540px 与 <640px 移动端）：收拢为 2 行堆叠细线清单，说明占满整行绝不挤成细条 */
+.run-panel.compact .ep-table-wrap {
+  overflow-x: visible;
+}
+
+.run-panel.compact .ep-table thead {
+  display: none;
+}
+
+.run-panel.compact .ep-table,
+.run-panel.compact .ep-table tbody {
+  display: block;
+  width: 100%;
+}
+
+.run-panel.compact .ep-table tbody tr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px 10px;
+  padding: 9px 11px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.run-panel.compact .ep-table tbody tr:last-child {
+  border-bottom: 0;
+}
+
+.run-panel.compact .ep-table td {
+  display: block;
+  padding: 0;
+  border: 0;
+}
+
+.run-panel.compact .ep-svc {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.run-panel.compact .ep-url-cell {
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+}
+
+.run-panel.compact .ep-url-wrap {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.run-panel.compact .ep-url {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.run-panel.compact .ep-copy {
+  flex: none;
+}
+
+.run-panel.compact .ep-note {
+  flex: 1 0 100%;
+  width: 100%;
+  min-width: 0;
+  line-height: 1.5;
+}
+
+@media (max-width: 639px) {
+  .run-panel:not(.compact) {
+    padding: 16px 14px;
+  }
+
+  .ep-table-wrap {
+    overflow-x: visible;
+  }
+
+  .ep-table thead {
+    display: none;
+  }
+
+  .ep-table,
+  .ep-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .ep-table tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 3px 10px;
+    padding: 9px 11px;
+    border-bottom: 1px solid var(--border-soft);
+  }
+
+  .ep-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .ep-table td {
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+
+  .ep-svc {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .ep-url-cell {
+    flex: 0 1 auto;
+    max-width: 100%;
+    min-width: 0;
+    white-space: normal;
+  }
+
+  .ep-url-wrap {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .ep-url {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .ep-copy {
+    flex: none;
+  }
+
+  .ep-note {
+    flex: 1 0 100%;
+    width: 100%;
+    min-width: 0;
+    line-height: 1.5;
+  }
+}
+
 .readme-hint {
   margin: 0;
   font-size: 12px;

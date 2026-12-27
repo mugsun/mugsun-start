@@ -127,7 +127,7 @@ const en: typeof zh = {
       sqlserver: 'SQL Server 2022'
     },
     shortDesc: {
-      postgresql: 'Recommended · Full',
+      postgresql: 'Full-featured',
       mysql: 'Standard 8.0+',
       dameng: 'Xinchuang DB',
       opengauss: 'Xinchuang · gsql',

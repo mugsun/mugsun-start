@@ -983,6 +983,11 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
               `    depends_on:`,
               `      minio:`,
               `        condition: service_healthy`,
+              `    entrypoint: ["/bin/sh", "-c"]`,
+              `    command:`,
+              `      - |`,
+              `        code="$$(printf 'user = "%s:%s"\\n' "$$MUGSUN_MINIO_ROOT_USER" "$$MUGSUN_MINIO_ROOT_PASSWORD" | curl -sS -o /dev/null -w '%{http_code}' -K - -X PUT --aws-sigv4 'aws:amz:us-east-1:s3' "http://minio:9000/$$MUGSUN_MINIO_BUCKET")"`,
+              `        [ "$$code" = "200" ] || [ "$$code" = "409" ]`,
               `    restart: "no"`
             ]
           : []),

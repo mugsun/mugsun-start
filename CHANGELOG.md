@@ -6,6 +6,16 @@
 
 ### Fixed
 
+- 修复生成工程首启崩溃：`scripts/init-env.sh` 提前以当前用户创建 `logs` 目录防
+  Docker 挂卷 `root` 属主冲突，并将 `MUGSUN_REDIS_PASSWORD` 镜像至
+  `REDIS_PASSWORD` 与 `REDIS_DB=3` 以兼容 JetCache 早期启动鉴权。
+- 加固 RustFS `minio-init` 凭证传递：改为 `curl -K -` 标准输入传入以移除
+  `--user` 命令行暴露，并在 `.gitleaksignore` 登记历史模板误报指纹。
+- 注册 `CorsFilter`（`HIGHEST_PRECEDENCE + 5`）前置包裹 `IpRateLimitFilter`，
+  确保跨域 429 短路响应携带 CORS 与 `Retry-After` 头，并为
+  `/api/v1/preview/file` 拆分 240 次/分独立限流桶。
+- 修复 `StartDrawer` 与 `<640px` 移动端服务入口表挤压换行（改为两行堆叠布局），
+  并调整 `DatabaseSelector` 英文列宽消除 `1280×800` 卡片截断。
 - 修复生成的 PG/MySQL 初始化脚本挂载缺失与埋点库授权问题、清理多仓模式残留的
   `backend/docker-compose.yml` 与 `docker/full/`，并补齐 `starter-service`
   在 `lock`/`mq` 下的 Redis 编排及 `DB_NAME:-`/`DB_ROOT_PASSWORD` 配置。

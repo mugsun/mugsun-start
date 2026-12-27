@@ -231,7 +231,8 @@ await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name
   await page.locator('[data-key-file="mobile/config/env.ts"]').click()
   await page.waitForFunction(() => document.querySelector('[data-testid="studio-code-view"]')?.textContent?.includes('PROD_CONFIG'))
 
-  // Web Worker 本地秒拼 ZIP 下载 + StartDrawer 准确横幅
+  // 勾选 RustFS 本地容器再下载，核验 Web Worker 本地秒拼 ZIP + StartDrawer 2 行堆叠控制台（说明列绝不被挤扁）
+  await page.locator('[data-infra-id="minio"]').click()
   const [download] = await Promise.all([
     page.waitForEvent('download', { timeout: 5000 }),
     page.locator('[data-testid="bar-download-btn"]').click()
@@ -239,6 +240,15 @@ await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name
   await page.waitForSelector('[data-testid="drawer-downloaded-banner"]', { timeout: 5000 })
   const dlBanner = await page.locator('[data-testid="drawer-downloaded-banner"]').innerText()
   check(dlBanner.includes('本地秒拼完成') && dlBanner.includes('.zip'), `1440 zh: StartDrawer confirms local splice (${dlBanner})`)
+  const drawerEp = await page.evaluate(() => {
+    const root = document.querySelector('[data-testid="start-drawer-content"] [data-testid="local-endpoints-table"]')
+    if (!root) return { count: 0, minNoteW: 0, copyClipped: true }
+    const rootRect = root.getBoundingClientRect()
+    const notes = [...root.querySelectorAll('.ep-note')].map((el) => Math.round(el.getBoundingClientRect().width))
+    const copyClipped = [...root.querySelectorAll('.ep-copy')].some((el) => el.getBoundingClientRect().right > rootRect.right + 1)
+    return { count: notes.length, minNoteW: Math.min(...notes), copyClipped }
+  })
+  check(drawerEp.count >= 3 && drawerEp.minNoteW >= 200 && !drawerEp.copyClipped, `1440 zh: StartDrawer stacked consoles readable (minNoteW=${drawerEp.minNoteW}px, copyClipped=${drawerEp.copyClipped})`)
   const dlPath = await download.path()
   const dlBytes = dlPath ? new Uint8Array(readFileSync(dlPath)) : new Uint8Array(0)
   const unzipped = dlBytes.byteLength > 22 ? unzipSync(dlBytes) : {}
@@ -249,6 +259,7 @@ await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name
   )
   await page.keyboard.press('Escape')
   await page.waitForSelector('[data-testid="drawer-downloaded-banner"]', { state: 'hidden' })
+  await page.locator('[data-infra-id="minio"]').click()
 
   // 切换 starter-service：搜索、分类过滤、未选 MyBatis 弱化数据库提示、且 1440×900 外层不泄漏滚动高度
   await page.locator('[data-project-type="starter-service"]').click()
@@ -318,6 +329,26 @@ await withPage({ width: 1280, height: 800, locale: 'zh-CN', theme: 'light', name
   check(m.railW >= 390 && m.railW <= 420 && m.studioW >= 850, `1280x800: crisp fluid split (${m.railW}px / ${m.studioW}px)`)
 })
 
+// 2b. 笔记本 1280×800（英文 + 亮色）：3 张主推数据库卡片与 4 枚容器药丸零截断
+await withPage({ width: 1280, height: 800, locale: 'en', theme: 'light', name: 'laptop-1280x800-en' }, async (page) => {
+  await page.goto(BASE)
+  await page.waitForSelector('[data-db-id="dameng"]')
+  const trunc = await page.evaluate(() => {
+    const dbTrunc = [...document.querySelectorAll('.primary-grid .db-opt')].flatMap((card) =>
+      [...card.querySelectorAll('.db-name-text, .db-opt-sub')]
+        .filter((el) => el.scrollWidth > el.clientWidth + 1)
+        .map((el) => el.textContent?.trim())
+    )
+    const infraTrunc = [...document.querySelectorAll('[data-infra-id] .pill-label')]
+      .filter((el) => el.scrollWidth > el.clientWidth + 1)
+      .map((el) => el.textContent?.trim())
+    return { dbTrunc, infraTrunc, overflow: document.documentElement.scrollWidth > window.innerWidth + 1 }
+  })
+  check(!trunc.overflow, '1280x800 en: no horizontal overflow')
+  check(trunc.dbTrunc.length === 0, `1280x800 en: zero DB card text truncation (${JSON.stringify(trunc.dbTrunc)})`)
+  check(trunc.infraTrunc.length === 0, `1280x800 en: zero infra pill truncation (${JSON.stringify(trunc.infraTrunc)})`)
+})
+
 // 3. 桌面 1440×900 英文 + 暗黑模式 + 分享 URL 自动展开还原
 await withPage({ width: 1440, height: 900, locale: 'en', theme: 'dark', name: 'desktop-1440-en-dark-share' }, async (page) => {
   await page.goto(`${BASE}/?type=backend&database=opengauss&modules=gis,track&bizPackage=com.acme.erp&includeApp=true&appSlug=acme-mob&harmonyBundleName=com.acme.mob`)
@@ -353,7 +384,8 @@ await withPage({ width: 390, height: 844, locale: 'zh-CN', theme: 'light', name:
   check(m.barH <= 62, `390 zh: slim <=58px bottom dock (${m.barH}px)`)
   check(Math.abs(m.shareW - m.dlW) <= 1 && m.sameRow && m.shareW > 150, `390 zh: balanced equal-width dock buttons (${m.shareW.toFixed(1)}px)`)
 
-  // 切换到「预览与启动」Tab，核验代码画布、全宽标签行不被挤压、零溢出
+  // 勾选 RustFS 本地容器再切到「预览与启动」，核验代码画布、全宽标签行、以及 390px 启动步骤控制台零溢出
+  await page.locator('[data-infra-id="minio"]').click()
   await page.locator('[data-testid="mobile-tab-studio"]').click()
   await page.waitForSelector('[data-testid="studio-code-view"]')
   const mobileStudio = await page.evaluate(() => {
@@ -367,6 +399,24 @@ await withPage({ width: 390, height: 844, locale: 'zh-CN', theme: 'light', name:
   })
   check(!mobileStudio.overflow, '390 zh: preview & run pane fits viewport with 0 overflow')
   check(mobileStudio.tabsW >= 360 && mobileStudio.stackedBelow, `390 zh: full-width file tabs un-squeezed above actions (${mobileStudio.tabsW}px, stacked=${mobileStudio.stackedBelow})`)
+
+  await page.locator('[data-testid="tab-run-steps"]').click()
+  await page.waitForSelector('[data-testid="local-endpoints-table"]')
+  const mobileEp = await page.evaluate(() => {
+    const notes = [...document.querySelectorAll('[data-testid="local-endpoints-table"] .ep-note')].map((el) => Math.round(el.getBoundingClientRect().width))
+    const copyMaxRight = Math.max(
+      0,
+      ...[...document.querySelectorAll('[data-testid="local-endpoints-table"] .ep-copy')].map((el) => Math.round(el.getBoundingClientRect().right))
+    )
+    return {
+      overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+      minNoteW: notes.length ? Math.min(...notes) : 0,
+      copyMaxRight
+    }
+  })
+  check(!mobileEp.overflow, '390 zh: Run Steps console table has 0 horizontal overflow')
+  check(mobileEp.minNoteW >= 200, `390 zh: Run Steps console note spans full width (${mobileEp.minNoteW}px >= 200px)`)
+  check(mobileEp.copyMaxRight <= 390, `390 zh: Run Steps URL copy buttons stay inside viewport (maxRight=${mobileEp.copyMaxRight}px <= 390px)`)
 })
 
 // 5. 下载 429 冷却（?mock=download-429）：桌面 1440 + 移动 390
