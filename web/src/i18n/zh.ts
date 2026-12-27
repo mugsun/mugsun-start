@@ -7,6 +7,7 @@ export default {
     menu: '菜单',
     mockTag: 'Mock',
     presetPrefix: '预设',
+    presetTrigger: '预设：{name}',
     presetCustom: '自定义配置',
     share: '分享',
     downloadBtn: '下载工程 ZIP'
@@ -39,7 +40,7 @@ export default {
     plannedBadge: '微服务套件 · 规划中',
     plannedTitle: '微服务套件（mugsun-cloud）',
     plannedNote: '微服务业务插件与网关/Nacos 编排脚手架正在规划中，待插件构件开放后将在生成器直接支持。',
-    plannedCapabilities: '规划能力',
+    plannedCapabilitiesLabel: '规划能力：',
     copy: {
       fullstack: {
         title: '全栈平台',

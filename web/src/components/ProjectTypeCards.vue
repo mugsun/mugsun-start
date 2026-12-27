@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { onClickOutside, useEventListener } from '@vueuse/core'
 import { ArrowDown, ArrowUp } from '@element-plus/icons-vue'
 import type { FutureExtensionMeta, ProjectTypeMeta } from '@/api'
 import { metadata } from '@/lib/store'
@@ -16,6 +17,23 @@ const props = defineProps<{
 const model = defineModel<string>({ required: true })
 const { t, te, locale } = useI18n()
 const showPlannedDetail = ref(false)
+const plannedTriggerRef = ref<HTMLButtonElement | null>(null)
+const plannedDetailRef = ref<HTMLElement | null>(null)
+
+onClickOutside(
+  plannedDetailRef,
+  () => {
+    showPlannedDetail.value = false
+  },
+  { ignore: [plannedTriggerRef] }
+)
+
+useEventListener(window, 'keydown', (e: KeyboardEvent) => {
+  if (e.key === 'Escape' && showPlannedDetail.value) {
+    showPlannedDetail.value = false
+    plannedTriggerRef.value?.focus()
+  }
+})
 
 function displayTitle(ty: ProjectTypeMeta): string {
   const key = `type.copy.${ty.id}.title`
@@ -81,6 +99,7 @@ const plannedItems = computed(() =>
       <p v-if="activeType" class="rail-caption">{{ displayDesc(activeType) }}</p>
       <button
         v-if="plannedItems.length"
+        ref="plannedTriggerRef"
         type="button"
         class="planned-strip"
         data-testid="toggle-planned"
@@ -95,7 +114,12 @@ const plannedItems = computed(() =>
       </button>
     </div>
 
-    <div v-if="showPlannedDetail && plannedItems.length" class="planned-detail" data-testid="planned-detail">
+    <div
+      v-if="showPlannedDetail && plannedItems.length"
+      ref="plannedDetailRef"
+      class="planned-detail"
+      data-testid="planned-detail"
+    >
       <div v-for="item in plannedItems" :key="item.id" class="planned-row">
         <div class="planned-title">
           <strong>{{ item.name }}</strong>
@@ -103,7 +127,7 @@ const plannedItems = computed(() =>
         </div>
         <p class="planned-note">{{ item.note }}</p>
         <p v-if="item.ext?.plannedCapabilities?.length" class="planned-caps">
-          <span>{{ t('type.plannedCapabilities') }}：</span>
+          <span>{{ t('type.plannedCapabilitiesLabel') }}</span>
           <code>{{ item.ext.plannedCapabilities.join(' · ') }}</code>
         </p>
       </div>

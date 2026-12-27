@@ -416,7 +416,7 @@ defineExpose({ validateAll, focusFirstServerError })
 @media (max-width: 420px) {
   .coord-row {
     grid-template-columns: 1fr;
-    gap: 0;
+    gap: 10px;
   }
 }
 
@@ -472,6 +472,7 @@ defineExpose({ validateAll, focusFirstServerError })
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  text-align: left;
   font-family: var(--sans);
   font-size: 12px;
   color: var(--text-2);
@@ -489,11 +490,16 @@ defineExpose({ validateAll, focusFirstServerError })
   align-items: center;
   gap: 4px;
   font-weight: 500;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .custom-dot {
   color: var(--brand-accent);
   font-weight: 500;
+  flex: none;
 }
 
 .fold-meta {
@@ -504,6 +510,8 @@ defineExpose({ validateAll, focusFirstServerError })
   font-size: 12px;
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex: none;
 }
 
 .adv-panel {

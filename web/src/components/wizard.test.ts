@@ -174,6 +174,12 @@ describe('Studio Vue components', () => {
     await nextTick()
     expect(footWrapper.find('[data-testid="builtin-enabled-infra"]').text()).toContain('RustFS')
     expect(footWrapper.find('[data-testid="builtin-enabled-infra"]').text()).toContain('PowerJob')
+
+    // Escape closes BuiltInFooter sheet cleanly
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    expect(footWrapper.find('[data-testid="always-on-detail"]').exists()).toBe(false)
+    footWrapper.unmount()
   })
 
   it('InfraServiceSelector renders 2x2 pills, surfaces Nacos on starter+cloud, collapses cleanly on dockerCompose=false, and hides on mobile-app', async () => {
@@ -227,6 +233,13 @@ describe('Studio Vue components', () => {
     await searchInput.setValue('mybatis')
     expect(wrapper.findAll('[data-starter-id]')).toHaveLength(1)
     expect(wrapper.find('[data-starter-id="mybatis"]').exists()).toBe(true)
+
+    await wrapper.find('.info-btn').trigger('click')
+    expect(wrapper.find('.starter-detail').exists()).toBe(true)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    expect(wrapper.find('.starter-detail').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('StudioCanvas renders pinned CLI bar, curated tabs, friendly amber warning with 1-click fix, and prose-safe Run Steps', async () => {
@@ -306,6 +319,16 @@ describe('Studio Vue components', () => {
     expect(epTable.find('[data-endpoint-id="powerjob"]').text()).toContain('http://127.0.0.1:7700')
     expect(epTable.find('[data-endpoint-id="mailpit"]').exists()).toBe(false)
 
+    // Switch to starter-service with openGauss and NO DB starter: hides manual SQL init command until mybatis is selected
+    form.projectType = 'starter-service'
+    form.database = 'opengauss'
+    form.starters = ['web']
+    await nextTick()
+    expect(wrapper.find('[data-testid="run-init-cmd"]').exists()).toBe(false)
+    form.starters = ['web', 'mybatis']
+    await nextTick()
+    expect(wrapper.find('[data-testid="run-init-cmd"]').exists()).toBe(true)
+
     // Switch to Run Steps tab on mobile-app: shell steps get $ prompt & copy btn, HBuilderX prose renders cleanly outside $ box
     form.projectType = 'mobile-app'
     await nextTick()
@@ -315,6 +338,41 @@ describe('Studio Vue components', () => {
     expect(stepsBlock.findAll('[data-testid="prose-step"]')).toHaveLength(1)
     expect(stepsBlock.find('[data-testid="prose-step"]').text()).not.toContain('$ ')
     expect(stepsBlock.find('.readme-hint').exists()).toBe(false)
+  })
+
+  it('localizes EN Preset & Planned detail with zero CJK colons and dismisses planned detail on Escape', async () => {
+    await loadMetadata()
+    const prevLocale = i18n.global.locale.value
+    try {
+      i18n.global.locale.value = 'en'
+      await nextTick()
+      const presetWrapper = mount(QuickPresets, { global: { plugins: [ElementPlus, i18n] } })
+      expect(presetWrapper.find('[data-testid="preset-trigger"]').text()).toContain('Preset: Quickstart PG')
+      expect(presetWrapper.find('[data-testid="preset-trigger"]').text()).not.toContain('：')
+      presetWrapper.unmount()
+
+      const typeWrapper = mount(ProjectTypeCards, {
+        props: {
+          types: meta.projectTypes.filter((t) => !t.comingSoon),
+          plannedTypes: meta.projectTypes.filter((t) => t.comingSoon),
+          futureExtensions: meta.futureExtensions,
+          loading: false,
+          modelValue: 'fullstack'
+        },
+        global: { plugins: [ElementPlus, i18n] }
+      })
+      await typeWrapper.find('[data-testid="toggle-planned"]').trigger('click')
+      const detail = typeWrapper.find('[data-testid="planned-detail"]')
+      expect(detail.exists()).toBe(true)
+      expect(detail.text()).toContain('Planned capabilities:')
+      expect(detail.text()).not.toContain('：')
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      await nextTick()
+      expect(typeWrapper.find('[data-testid="planned-detail"]').exists()).toBe(false)
+      typeWrapper.unmount()
+    } finally {
+      i18n.global.locale.value = prevLocale
+    }
   })
 
   it('store previewFile state captures truncated file response cleanly', async () => {

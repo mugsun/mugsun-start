@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useEventListener } from '@vueuse/core'
 import { Search, InfoFilled } from '@element-plus/icons-vue'
 import { form, starterCategories, starters, resetDefaultStarters, clearStarters } from '@/lib/store'
 import { loc } from '@/lib/l10n'
@@ -57,6 +58,12 @@ function toggleStarter(id: string) {
 function toggleInfo(id: string) {
   expandedInfoId.value = expandedInfoId.value === id ? null : id
 }
+
+useEventListener(window, 'keydown', (e: KeyboardEvent) => {
+  if (e.key === 'Escape' && expandedInfoId.value) {
+    expandedInfoId.value = null
+  }
+})
 </script>
 
 <template>
@@ -388,8 +395,8 @@ function toggleInfo(id: string) {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #ffffff;
-  transition: transform 0.15s;
+  background: var(--switch-thumb-off);
+  transition: transform 0.15s, background-color 0.15s;
 }
 
 .switch.on {
@@ -398,6 +405,7 @@ function toggleInfo(id: string) {
 
 .switch.on::after {
   transform: translateX(14px);
+  background: #ffffff;
 }
 
 .starter-detail {

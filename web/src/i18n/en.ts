@@ -9,6 +9,7 @@ const en: typeof zh = {
     menu: 'Menu',
     mockTag: 'Mock',
     presetPrefix: 'Preset',
+    presetTrigger: 'Preset: {name}',
     presetCustom: 'Custom',
     share: 'Share',
     downloadBtn: 'Download ZIP'
@@ -41,11 +42,11 @@ const en: typeof zh = {
     plannedBadge: 'Microservices · Planned',
     plannedTitle: 'Microservices Suite (mugsun-cloud)',
     plannedNote: 'Microservice business plugins and Gateway/Nacos scaffolding are planned and will be available once plugin artifacts are published.',
-    plannedCapabilities: 'Planned capabilities',
+    plannedCapabilitiesLabel: 'Planned capabilities: ',
     copy: {
       fullstack: {
         title: 'Full-Stack',
-        desc: 'Complete mugsun-boot + mugsun-pc platform with trimmable add-on modules'
+        desc: 'mugsun-boot + mugsun-pc platform with optional modules'
       },
       backend: {
         title: 'Backend',
@@ -67,7 +68,7 @@ const en: typeof zh = {
     projectNamePlaceholder: 'e.g. my-erp or shop-admin',
     slugFallbackHint: 'Artifact ID uses {artifact}',
     customizedBadge: 'Custom',
-    advancedToggle: 'Advanced coordinates & DevOps',
+    advancedToggle: 'Advanced & DevOps',
     group: 'Group ID',
     artifact: 'Artifact ID',
     baseDir: 'Directory name',
@@ -139,7 +140,7 @@ const en: typeof zh = {
   modules: {
     sectionTitle: 'Add-on Modules & Mobile',
     selectedRatio: '{n} / {total} on',
-    builtInSummary: '{n} core modules built in ({names}…)',
+    builtInSummary: '{n} built-in modules ({names}…)',
     builtInDetail: 'Details',
     builtInCollapse: 'Hide',
     docs: 'Docs',
@@ -188,7 +189,7 @@ const en: typeof zh = {
     pillShort: {
       minio: 'Storage',
       powerjob: 'Jobs',
-      observability: 'Tracing',
+      observability: 'Observe',
       mailpit: 'Mail',
       nacos: 'Registry'
     }

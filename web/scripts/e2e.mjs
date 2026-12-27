@@ -172,7 +172,15 @@ await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name
   const backendIdx = treeOrder.indexOf('backend')
   const githubIdx = treeOrder.indexOf('.github')
   check(backendIdx !== -1 && (githubIdx === -1 || backendIdx < githubIdx), `1440 zh: file tree sorts primary dirs above dotfiles (backend=${backendIdx}, .github=${githubIdx})`)
-  await page.locator('[data-testid="open-explore-btn"]').click()
+  // 目录树 Escape 键盘收起：聚焦搜索框有内容时先清关键词，再按 Escape 关闭目录树
+  const treeSearch = page.locator('[data-testid="tree-search-input"]')
+  await treeSearch.fill('pom')
+  await page.keyboard.press('Escape')
+  check((await treeSearch.inputValue()) === '', '1440 zh: Escape clears focused FileTree search first')
+  check(await page.locator('[data-testid="studio-file-tree"]').isVisible(), '1440 zh: FileTree stays open after clearing search query')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('[data-testid="studio-file-tree"]', { state: 'detached' })
+  check(true, '1440 zh: second Escape closes FileTreePanel cleanly')
 
   // 启动步骤 Tab 验证
   await page.locator('[data-testid="tab-run-steps"]').click()
@@ -212,10 +220,12 @@ await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name
   await page.locator('[data-testid="fix-track-db-btn"]').click()
   await trackWarn.waitFor({ state: 'detached' })
 
-  // 左侧吸底内置 6 项核心能力展开
+  // 左侧吸底内置 6 项核心能力展开 + Escape 键收起
   await page.locator('[data-testid="toggle-always-on"]').click()
   check((await page.locator('#always-on-detail li').count()) === 6, '1440 zh: sticky footer expands 6 core built-in modules')
-  await page.locator('[data-testid="toggle-always-on"]').click()
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('[data-testid="always-on-detail"]', { state: 'detached' })
+  check(true, '1440 zh: Escape dismisses BuiltInFooter sheet')
 
   // 附带移动端 + 鸿蒙包名 com.example.* 校验 + mobile/config/env.ts 动态预览
   await page.locator('[data-testid="include-app-toggle"]').click()
@@ -261,13 +271,22 @@ await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name
   await page.waitForSelector('[data-testid="drawer-downloaded-banner"]', { state: 'hidden' })
   await page.locator('[data-infra-id="minio"]').click()
 
-  // 切换 starter-service：搜索、分类过滤、未选 MyBatis 弱化数据库提示、且 1440×900 外层不泄漏滚动高度
+  // 切换 starter-service：搜索、分类过滤、未选 MyBatis 弱化数据库提示、不误显首次建表命令、且 1440×900 外层不泄漏滚动高度
   await page.locator('[data-project-type="starter-service"]').click()
   await page.waitForSelector('[data-starter-id="mybatis"]')
   check((await page.locator('[data-starter-id]').count()) === 16, '1440 zh: starter-service renders 16 starters')
   const starterScrollH = await page.evaluate(() => document.documentElement.scrollHeight)
   check(starterScrollH <= 900, `1440 zh: starter-service locks outer scrollHeight <= 900 (${starterScrollH}px)`)
   check(await page.locator('[data-testid="db-dim-note"]').isVisible(), '1440 zh: DB section gently dimmed when MyBatis unchecked')
+  // 即使选了 openGauss，未勾选 DB Starter 时启动步骤也不显示「首次建表命令」
+  await page.locator('[data-testid="toggle-more-dbs"]').click()
+  await page.locator('[data-db-id="opengauss"]').click()
+  await page.locator('[data-testid="tab-run-steps"]').click()
+  await page.waitForSelector('[data-testid="run-steps-block"]')
+  check((await page.locator('[data-testid="run-init-cmd"]').count()) === 0, '1440 zh: starter-service without DB starter hides manual SQL initCommand')
+  await page.locator('[data-key-file="pom.xml"]').click()
+  await page.waitForSelector('[data-testid="studio-code-view"]')
+  await page.locator('[data-db-id="postgresql"]').click()
   await page.locator('[data-testid="starter-search-input"]').fill('mybatis')
   check((await page.locator('[data-starter-id]').count()) === 1, '1440 zh: starter search filters cleanly')
   await page.locator('[data-starter-id="mybatis"]').click()
@@ -329,11 +348,13 @@ await withPage({ width: 1280, height: 800, locale: 'zh-CN', theme: 'light', name
   check(m.railW >= 390 && m.railW <= 420 && m.studioW >= 850, `1280x800: crisp fluid split (${m.railW}px / ${m.studioW}px)`)
 })
 
-// 2b. 笔记本 1280×800（英文 + 亮色）：3 张主推数据库卡片与 4 枚容器药丸零截断
+// 2b. 笔记本 1280×800（英文 + 亮色）：3 张主推数据库卡片、4 枚容器药丸零截断、单行 fold-row、零中文全角冒号
 await withPage({ width: 1280, height: 800, locale: 'en', theme: 'light', name: 'laptop-1280x800-en' }, async (page) => {
   await page.goto(BASE)
   await page.waitForSelector('[data-db-id="dameng"]')
-  const trunc = await page.evaluate(() => {
+  await page.locator('[data-testid="toggle-planned"]').click()
+  await page.waitForSelector('[data-testid="planned-detail"]')
+  const enCheck = await page.evaluate(() => {
     const dbTrunc = [...document.querySelectorAll('.primary-grid .db-opt')].flatMap((card) =>
       [...card.querySelectorAll('.db-name-text, .db-opt-sub')]
         .filter((el) => el.scrollWidth > el.clientWidth + 1)
@@ -342,11 +363,31 @@ await withPage({ width: 1280, height: 800, locale: 'en', theme: 'light', name: '
     const infraTrunc = [...document.querySelectorAll('[data-infra-id] .pill-label')]
       .filter((el) => el.scrollWidth > el.clientWidth + 1)
       .map((el) => el.textContent?.trim())
-    return { dbTrunc, infraTrunc, overflow: document.documentElement.scrollWidth > window.innerWidth + 1 }
+    const fold = document.querySelector('[data-testid="toggle-advanced-config"]')?.getBoundingClientRect()
+    const presetText = document.querySelector('[data-testid="preset-trigger"]')?.textContent?.trim() ?? ''
+    const plannedText = document.querySelector('[data-testid="planned-detail"]')?.textContent?.trim() ?? ''
+    const hasCjkColon = presetText.includes('：') || plannedText.includes('：')
+    const footText = document.querySelector('[data-testid="toggle-always-on"] .foot-text')
+    const footClipped = footText ? footText.scrollWidth > footText.clientWidth + 1 : false
+    return {
+      dbTrunc,
+      infraTrunc,
+      foldH: fold ? Math.round(fold.height) : 999,
+      hasCjkColon,
+      presetText,
+      footClipped,
+      overflow: document.documentElement.scrollWidth > window.innerWidth + 1
+    }
   })
-  check(!trunc.overflow, '1280x800 en: no horizontal overflow')
-  check(trunc.dbTrunc.length === 0, `1280x800 en: zero DB card text truncation (${JSON.stringify(trunc.dbTrunc)})`)
-  check(trunc.infraTrunc.length === 0, `1280x800 en: zero infra pill truncation (${JSON.stringify(trunc.infraTrunc)})`)
+  check(!enCheck.overflow, '1280x800 en: no horizontal overflow')
+  check(enCheck.dbTrunc.length === 0, `1280x800 en: zero DB card text truncation (${JSON.stringify(enCheck.dbTrunc)})`)
+  check(enCheck.infraTrunc.length === 0, `1280x800 en: zero infra pill truncation (${JSON.stringify(enCheck.infraTrunc)})`)
+  check(enCheck.foldH <= 40, `1280x800 en: fold-row stays crisp single-line (${enCheck.foldH}px <= 40px)`)
+  check(!enCheck.hasCjkColon && enCheck.presetText.includes('Preset:'), `1280x800 en: zero CJK full-width colon (${enCheck.presetText})`)
+  check(!enCheck.footClipped, '1280x800 en: BuiltInFooter summary fits without mid-word clipping')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('[data-testid="planned-detail"]', { state: 'detached' })
+  check(true, '1280x800 en: Escape dismisses planned-detail cleanly')
 })
 
 // 3. 桌面 1440×900 英文 + 暗黑模式 + 分享 URL 自动展开还原
@@ -372,15 +413,19 @@ await withPage({ width: 390, height: 844, locale: 'zh-CN', theme: 'light', name:
     const bar = document.querySelector('.bar')?.getBoundingClientRect()
     const share = document.querySelector('[data-testid="bar-share-btn"]')?.getBoundingClientRect()
     const dl = document.querySelector('[data-testid="bar-download-btn"]')?.getBoundingClientRect()
+    const coordItems = [...document.querySelectorAll('.coord-row .coord-item')].map((el) => el.getBoundingClientRect())
+    const coordGap = coordItems.length >= 2 ? Math.round(coordItems[1].top - coordItems[0].bottom) : 0
     return {
       overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
       barH: bar ? Math.round(bar.height) : 999,
       shareW: share ? share.width : 0,
       dlW: dl ? dl.width : 0,
-      sameRow: share && dl ? Math.abs(share.y - dl.y) <= 1 : false
+      sameRow: share && dl ? Math.abs(share.y - dl.y) <= 1 : false,
+      coordGap
     }
   })
   check(!m.overflow, '390 zh: no horizontal overflow')
+  check(m.coordGap >= 10, `390 zh: stacked .coord-row has >=10px gap (${m.coordGap}px)`)
   check(m.barH <= 62, `390 zh: slim <=58px bottom dock (${m.barH}px)`)
   check(Math.abs(m.shareW - m.dlW) <= 1 && m.sameRow && m.shareW > 150, `390 zh: balanced equal-width dock buttons (${m.shareW.toFixed(1)}px)`)
 

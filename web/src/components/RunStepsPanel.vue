@@ -11,7 +11,8 @@ import {
   effectiveNextSteps,
   form,
   infraServicesMeta,
-  isMobileOnly
+  isMobileOnly,
+  starters
 } from '@/lib/store'
 import { loc } from '@/lib/l10n'
 import { parseRunStep } from '@/lib/slugify'
@@ -34,6 +35,12 @@ const hasCopyableSteps = computed(() => steps.value.some((s) => s.copyable))
 const initCommand = computed(() => {
   const db = currentDatabaseMeta.value
   if (!currentTypeMeta.value?.supportsDatabase) return ''
+  if (
+    currentTypeMeta.value.supportsStarters &&
+    !starters.value.some((s) => s.requiresDatabase && form.starters.includes(s.id))
+  ) {
+    return ''
+  }
   return db?.initScriptRequired && db.initCommandHint ? loc(db.initCommandHint, locale.value) : ''
 })
 
@@ -151,7 +158,7 @@ async function copyText(val: string) {
         <!-- 可执行 Shell 命令：单行横向滚动、永不 break-all 断参数、$ 提示符不可选中 -->
         <div v-if="step.copyable" class="step-shell-wrap">
           <div class="shell-box">
-            <div class="shell-scroll">
+            <div class="shell-scroll" tabindex="0">
               <code class="cmd-text"><span class="cmd-prompt" aria-hidden="true">$ </span>{{ step.command }}</code>
             </div>
             <button
@@ -178,7 +185,7 @@ async function copyText(val: string) {
       </li>
     </ol>
 
-    <div v-if="initCommand" class="init-block">
+    <div v-if="initCommand" class="init-block" data-testid="run-init-cmd">
       <div class="init-head">
         <span class="init-label">{{ t('db.initHintLabel') }}</span>
         <button type="button" class="copy-all-btn" @click="copyText(initCommand)">
@@ -187,7 +194,7 @@ async function copyText(val: string) {
         </button>
       </div>
       <div class="shell-box">
-        <div class="shell-scroll">
+        <div class="shell-scroll" tabindex="0">
           <code class="cmd-text">{{ initCommand }}</code>
         </div>
       </div>
@@ -369,6 +376,15 @@ async function copyText(val: string) {
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: thin;
+  padding-right: 12px;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 12px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 calc(100% - 12px), transparent 100%);
+}
+
+.shell-scroll:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 .cmd-text {

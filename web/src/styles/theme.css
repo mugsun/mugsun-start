@@ -14,6 +14,10 @@
   --bg-rail: #f7f8fa;
   --bg-subtle: #fafafb;
   --bg-muted: #ebedf2;
+  --bg-popover: #ffffff;
+  --shadow-popover: 0 8px 24px rgba(15, 23, 42, 0.08);
+  --shadow-sheet-up: 0 -6px 18px rgba(15, 23, 42, 0.06);
+  --switch-thumb-off: #ffffff;
 
   /* 1px 工程发丝线 */
   --border: #e4e7ec;
@@ -111,6 +115,10 @@ html.dark:root {
   --bg-rail: #0f1219;
   --bg-subtle: #131722;
   --bg-muted: #1b2030;
+  --bg-popover: #151924;
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.48);
+  --shadow-sheet-up: 0 -8px 20px rgba(0, 0, 0, 0.35);
+  --switch-thumb-off: #94a3b8;
 
   --border: rgba(255, 255, 255, 0.10);
   --border-soft: rgba(255, 255, 255, 0.06);
@@ -360,12 +368,12 @@ html.dark .el-button--primary.is-text {
   color: var(--syn-pun);
 }
 
-/* 下拉菜单与抽屉：克制发丝边、零重投影 */
+/* 下拉菜单：清晰浮层层级（仅用于浮动菜单，表单与卡片保持零投影） */
 .el-dropdown__popper.el-popper,
 .el-popper.is-light {
-  border: 1px solid var(--border);
-  box-shadow: none;
-  background: var(--bg);
+  border: 1px solid var(--border-input);
+  box-shadow: var(--shadow-popover);
+  background: var(--bg-popover);
 }
 
 .el-drawer {

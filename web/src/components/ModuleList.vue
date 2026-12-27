@@ -226,8 +226,8 @@ defineExpose({ validateAddon, focusFirstAddonServerError })
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #ffffff;
-  transition: transform 0.15s;
+  background: var(--switch-thumb-off);
+  transition: transform 0.15s, background-color 0.15s;
 }
 
 .switch.on {
@@ -236,6 +236,7 @@ defineExpose({ validateAddon, focusFirstAddonServerError })
 
 .switch.on::after {
   transform: translateX(14px);
+  background: #ffffff;
 }
 
 .addon-body {

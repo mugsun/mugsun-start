@@ -1,6 +1,13 @@
 # mugsun-start-web
 
-Mugsun 项目脚手架生成器向导前端（Vue 3 + TypeScript + Element Plus + Vite）。
+Mugsun 项目脚手架生成器前端 — **实时产物双屏工作室（Live-Artifact Split Studio）**（Vue 3 + TypeScript + Element Plus + highlight.js + Web Worker ZIP 秒拼 + Vite）。
+
+## 核心特性
+
+- 左侧检查器栏（工程形态、坐标、7 方言单基线、扩展模块 / 16 Starters / 跨端移动、可选本地容器服务）与右侧实时产物工作室联动
+- 实时语法高亮源码预览、变更行 Diff 高亮、精选文件标签、目录树、启动步骤与 3 列本地服务控制台入口
+- 浏览器 Web Worker 零重压缩基础包 + 增量覆写秒拼下载（自动降级预检直下 / 流式下载）
+- 亮/暗双主题、中英文双语、完整键盘无障碍与移动端响应式布局
 
 ## 开发与构建
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { onClickOutside, useEventListener } from '@vueuse/core'
 import { ArrowDown, ArrowRight } from '@element-plus/icons-vue'
 import {
   alwaysOnModules,
@@ -15,6 +16,19 @@ import type { AlwaysOnModuleMeta } from '@/api'
 
 const { t, te, locale } = useI18n()
 const open = ref(false)
+const rootRef = ref<HTMLElement | null>(null)
+const triggerRef = ref<HTMLButtonElement | null>(null)
+
+onClickOutside(rootRef, () => {
+  open.value = false
+})
+
+useEventListener(window, 'keydown', (e: KeyboardEvent) => {
+  if (e.key === 'Escape' && open.value) {
+    open.value = false
+    triggerRef.value?.focus()
+  }
+})
 
 const showBuiltIn = computed(() => Boolean(currentTypeMeta.value?.supportsModules && alwaysOnModules.value.length))
 
@@ -38,12 +52,13 @@ const enabledContainerNames = computed(() => {
     .join('、')
 })
 
-const previewNames = computed(() =>
-  alwaysOnModules.value
-    .slice(0, 4)
+const previewNames = computed(() => {
+  const count = locale.value.toLowerCase().startsWith('zh') ? 4 : 3
+  return alwaysOnModules.value
+    .slice(0, count)
     .map((d) => shortName(d))
     .join(' · ')
-)
+})
 
 const baselineText = computed(() => {
   const p = metadata.value?.platform
@@ -54,7 +69,7 @@ const baselineText = computed(() => {
 </script>
 
 <template>
-  <footer class="rail-foot">
+  <footer ref="rootRef" class="rail-foot">
     <template v-if="showBuiltIn">
       <div v-if="open" id="always-on-detail" class="builtin-panel" data-testid="always-on-detail">
         <ul class="builtin-list">
@@ -78,6 +93,7 @@ const baselineText = computed(() => {
       </div>
 
       <button
+        ref="triggerRef"
         type="button"
         class="foot-trigger"
         data-testid="toggle-always-on"
@@ -152,8 +168,10 @@ const baselineText = computed(() => {
   max-height: 260px;
   overflow-y: auto;
   padding: 12px 20px;
+  border-top: 1px solid var(--border-input);
   border-bottom: 1px solid var(--border-soft);
   background: var(--bg);
+  box-shadow: var(--shadow-sheet-up);
 }
 
 .builtin-list {

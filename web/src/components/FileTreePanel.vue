@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useEventListener } from '@vueuse/core'
 import type { TreeInstance } from 'element-plus'
 import { Close, Document, Folder, FolderOpened, Search } from '@element-plus/icons-vue'
 import { sortPreviewTree } from '@/lib/treeSort'
@@ -20,6 +21,26 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const filterText = ref('')
 const treeRef = ref<TreeInstance>()
+const treeHeadRef = ref<HTMLElement | null>(null)
+
+function hasOpenOverlay(): boolean {
+  if (document.querySelector('[data-testid="preset-menu"], [data-testid="always-on-detail"], [data-testid="planned-detail"]')) {
+    return true
+  }
+  return Array.from(document.querySelectorAll<HTMLElement>('.el-overlay')).some(
+    (el) => el.style.display !== 'none' && getComputedStyle(el).display !== 'none'
+  )
+}
+
+useEventListener(window, 'keydown', (e: KeyboardEvent) => {
+  if (e.key !== 'Escape' || hasOpenOverlay()) return
+  const active = document.activeElement
+  if (active && treeHeadRef.value?.contains(active) && filterText.value !== '') {
+    filterText.value = ''
+    return
+  }
+  emit('close')
+})
 
 const sortedTree = computed(() => sortPreviewTree(props.tree))
 
@@ -95,7 +116,7 @@ function onNodeClick(data: PreviewNode) {
 
 <template>
   <aside class="tree-pane" data-testid="studio-file-tree" :aria-label="t('studio.treeBtn')">
-    <div class="tree-head">
+    <div ref="treeHeadRef" class="tree-head">
       <el-input
         v-model="filterText"
         size="small"

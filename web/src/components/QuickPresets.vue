@@ -11,6 +11,7 @@ defineProps<{ compact?: boolean }>()
 const { t } = useI18n()
 const open = ref(false)
 const rootRef = ref<HTMLElement | null>(null)
+const triggerRef = ref<HTMLButtonElement | null>(null)
 
 const presets = computed(() => availablePresets(metadata.value))
 const activePreset = computed(() => presets.value.find((p) => matchesPreset(p, form, metadata.value)) ?? null)
@@ -34,13 +35,17 @@ onClickOutside(rootRef, () => {
 })
 
 useEventListener(window, 'keydown', (e: KeyboardEvent) => {
-  if (e.key === 'Escape' && open.value) open.value = false
+  if (e.key === 'Escape' && open.value) {
+    open.value = false
+    triggerRef.value?.focus()
+  }
 })
 </script>
 
 <template>
   <div v-if="presets.length" ref="rootRef" class="preset-dd">
     <button
+      ref="triggerRef"
       type="button"
       class="preset-trigger"
       data-testid="preset-trigger"
@@ -50,7 +55,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
     >
       <span class="dot" :class="{ active: Boolean(activePreset) }" aria-hidden="true" />
       <span class="trigger-label">
-        <template v-if="!compact">{{ t('header.presetPrefix') }}：{{ triggerText }}</template>
+        <template v-if="!compact">{{ t('header.presetTrigger', { name: triggerText }) }}</template>
         <template v-else>{{ t('header.presetPrefix') }}</template>
       </span>
       <el-icon class="chev" :class="{ rotated: open }" :size="12" aria-hidden="true"><ArrowDown /></el-icon>
@@ -146,8 +151,9 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   width: 268px;
   padding: 4px;
   border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--bg);
+  border: 1px solid var(--border-input);
+  background: var(--bg-popover);
+  box-shadow: var(--shadow-popover);
   display: flex;
   flex-direction: column;
   gap: 2px;
