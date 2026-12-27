@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, reactive, computed, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ArrowDown, ArrowRight } from '@element-plus/icons-vue'
 import type { FormInstance, FormRules, FormItemProp } from 'element-plus'
 import {
   form,
@@ -49,19 +48,20 @@ const coordPreview = computed(() => {
   return derivePackage(form.groupId, form.artifactId)
 })
 
-const foldMeta = computed(() => {
-  const parts: string[] = []
-  if (supportsDelivery.value) {
-    const d = form.deliveryOptions
-    if (d.dockerCompose || d.dockerfile) {
-      const n = d.dockerCompose ? effectiveInfraServices.value.length : 0
-      parts.push(n > 0 ? `Docker (+${n})` : 'Docker')
-    }
-    if (d.githubCi) parts.push('CI')
+const deliverySummary = computed(() => {
+  if (!supportsDelivery.value) {
+    return (form.version || '1.0.0').replace(/-SNAPSHOT$/i, '')
   }
-  const ver = (form.version || '1.0.0').replace(/-SNAPSHOT$/i, '')
-  parts.push(ver)
-  return parts.join(' · ')
+  const d = form.deliveryOptions
+  const items: string[] = []
+  if (d.dockerCompose) {
+    const n = effectiveInfraServices.value.length
+    items.push(n > 0 ? `Docker Compose (+${n})` : 'Docker Compose')
+  }
+  if (d.dockerfile) items.push('Dockerfile')
+  if (d.githubCi) items.push('GitHub CI')
+  if (!items.length) return t('form.deliveryNone')
+  return t('form.deliveryIncluded', { items: items.join(' · ') })
 })
 
 const makeRule = (f: TopFieldName) => ({
@@ -124,13 +124,7 @@ const aria = (p: TopFieldName) => ({
 })
 
 async function ensureExpandedForField(field: string) {
-  if (isMobileOnly.value) {
-    if (!uiState.mobileAdvanced) {
-      uiState.mobileAdvanced = true
-      await nextTick()
-    }
-    return
-  }
+  if (isMobileOnly.value) return
   if (ADVANCED_FIELDS.has(field) && !uiState.advancedConfig) {
     uiState.advancedConfig = true
     await nextTick()
@@ -182,17 +176,20 @@ defineExpose({ validateAll, focusFirstServerError })
     @validate="onValidate"
   >
     <template v-if="!isMobileOnly">
-      <div class="group-head">
-        <h2 class="group-title">{{ t('form.sectionTitle') }}</h2>
-        <span class="group-meta" :title="coordPreview">{{ coordPreview }}</span>
+      <div class="sec-head">
+        <span class="sec-label">
+          <span class="sec-num" aria-hidden="true">02</span>
+          <h2 class="sec-title">{{ t('form.sectionTitle') }}</h2>
+        </span>
+        <span class="sec-meta" :title="coordPreview">{{ coordPreview }}</span>
       </div>
 
-      <!-- 紧凑双列：项目名称 + Group ID -->
+      <!-- 建筑底线双列输入：项目名称 + Group ID -->
       <div class="coord-row">
         <el-form-item :label="t('form.projectNameLabel')" prop="name" :error="serverErrors.name" class="coord-item">
           <el-input
             id="f-name"
-            class="mono-input"
+            class="mono-input is-primary"
             :model-value="form.name"
             :placeholder="t('form.projectNamePlaceholder')"
             v-bind="aria('name')"
@@ -218,37 +215,32 @@ defineExpose({ validateAll, focusFirstServerError })
         {{ t('form.slugFallbackHint', { artifact: form.artifactId }) }}
       </div>
 
-      <!-- 折叠触发条：高级坐标与交付配置 -->
-      <button
-        type="button"
-        class="fold-row"
-        data-testid="toggle-advanced-config"
-        :aria-expanded="uiState.advancedConfig"
-        @click="uiState.advancedConfig = !uiState.advancedConfig"
-      >
-        <span class="fold-label">
-          <span>{{ t('form.advancedToggle') }}</span>
-          <span v-if="hasCustomAdvancedConfig && !uiState.advancedConfig" class="custom-dot">· {{ t('form.customizedBadge') }}</span>
-        </span>
-        <span class="fold-meta">
-          <span>{{ foldMeta }}</span>
-          <el-icon :size="12" aria-hidden="true">
-            <ArrowDown v-if="uiState.advancedConfig" />
-            <ArrowRight v-else />
-          </el-icon>
-        </span>
-      </button>
+      <!-- 静默行内展开：构建交付摘要 + 展开高级坐标与构建 ▸ -->
+      <div class="coord-foot">
+        <span class="delivery-summary" data-testid="delivery-summary">{{ deliverySummary }}</span>
+        <button
+          type="button"
+          class="inline-trigger"
+          data-testid="toggle-advanced-config"
+          :aria-expanded="uiState.advancedConfig"
+          @click="uiState.advancedConfig = !uiState.advancedConfig"
+        >
+          <span>{{ uiState.advancedConfig ? t('form.advancedCollapse') : t('form.advancedToggle') }}</span>
+          <span v-if="hasCustomAdvancedConfig && !uiState.advancedConfig" class="custom-mark">· {{ t('form.customizedBadge') }}</span>
+          <span class="caret" aria-hidden="true">{{ uiState.advancedConfig ? '▾' : '▸' }}</span>
+        </button>
+      </div>
 
-      <!-- 高级坐标与交付选项（v-show 保持校验与分享链接自动展开聚焦） -->
+      <!-- 高级坐标与交付选项（v-show 保持隐藏字段校验与分享链接自动展开聚焦） -->
       <div v-show="uiState.advancedConfig" class="adv-panel" data-testid="advanced-config-panel">
         <div class="grid2">
           <el-form-item prop="artifactId" :error="serverErrors.artifactId" class="full-label">
             <template #label>
               <span class="label-row">
                 <label for="f-artifactId">{{ t('form.artifact') }}</label>
-                <el-button v-if="manual.artifactId" link type="primary" class="restore" @click="restoreArtifactId">
+                <button v-if="manual.artifactId" type="button" class="restore" @click="restoreArtifactId">
                   {{ t('form.restore') }}
-                </el-button>
+                </button>
               </span>
             </template>
             <el-input
@@ -267,9 +259,9 @@ defineExpose({ validateAll, focusFirstServerError })
             <template #label>
               <span class="label-row">
                 <label for="f-baseDir">{{ t('form.baseDir') }}</label>
-                <el-button v-if="manual.baseDir" link type="primary" class="restore" @click="restoreBaseDir">
+                <button v-if="manual.baseDir" type="button" class="restore" @click="restoreBaseDir">
                   {{ t('form.restore') }}
-                </el-button>
+                </button>
               </span>
             </template>
             <el-input
@@ -293,9 +285,9 @@ defineExpose({ validateAll, focusFirstServerError })
           <template #label>
             <span class="label-row">
               <label for="f-packageName">{{ t('form.packageName') }}</label>
-              <el-button v-if="manual.packageName" link type="primary" class="restore" @click="restorePackage">
+              <button v-if="manual.packageName" type="button" class="restore" @click="restorePackage">
                 {{ t('form.restore') }}
-              </el-button>
+              </button>
             </span>
           </template>
           <el-input
@@ -342,16 +334,16 @@ defineExpose({ validateAll, focusFirstServerError })
       </div>
     </template>
 
-    <!-- mobile-app 形态的工程目录名与项目描述（内嵌于合规折叠区） -->
+    <!-- mobile-app 形态的工程目录名与项目描述（嵌入右列 03 合规区） -->
     <template v-else>
       <div class="grid2">
         <el-form-item prop="baseDir" :error="serverErrors.baseDir" class="full-label">
           <template #label>
             <span class="label-row">
               <label for="f-baseDir">{{ t('form.baseDir') }}</label>
-              <el-button v-if="manual.baseDir" link type="primary" class="restore" @click="restoreBaseDir">
+              <button v-if="manual.baseDir" type="button" class="restore" @click="restoreBaseDir">
                 {{ t('form.restore') }}
-              </el-button>
+              </button>
             </span>
           </template>
           <el-input
@@ -381,47 +373,61 @@ defineExpose({ validateAll, focusFirstServerError })
 </template>
 
 <style scoped>
-.group-head {
+.sec-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: 12px;
+  margin-bottom: 14px;
 }
 
-.group-title {
-  margin: 0;
+.sec-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 9px;
+}
+
+.sec-num {
+  font-family: var(--mono);
   font-size: 12px;
+  font-weight: 500;
+  color: var(--sun-pale);
+  font-variant-numeric: tabular-nums;
+}
+
+.sec-title {
+  margin: 0;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--text-2);
+  color: var(--ink);
   letter-spacing: 0.02em;
 }
 
-.group-meta {
+.sec-meta {
   font-family: var(--mono);
   font-size: 12px;
-  color: var(--text-3);
+  color: var(--faint);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 240px;
+  max-width: 260px;
 }
 
 .coord-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  gap: 28px;
 }
 
-@media (max-width: 420px) {
+@media (max-width: 520px) {
   .coord-row {
     grid-template-columns: 1fr;
-    gap: 10px;
+    gap: 14px;
   }
 }
 
 .pf :deep(.el-form-item) {
-  margin-bottom: 10px;
+  margin-bottom: 14px;
   scroll-margin-top: 72px;
 }
 
@@ -432,7 +438,7 @@ defineExpose({ validateAll, focusFirstServerError })
 .pf :deep(.el-form-item__label) {
   font-size: 12px;
   font-weight: 500;
-  color: var(--text-2);
+  color: var(--faint);
   line-height: 1.4;
   margin-bottom: 4px;
   padding-right: 0;
@@ -447,10 +453,19 @@ defineExpose({ validateAll, focusFirstServerError })
   min-height: 34px;
 }
 
+.is-primary :deep(.el-input__wrapper) {
+  box-shadow: inset 0 -1px 0 0 var(--ink);
+}
+
 .mono-input :deep(.el-input__inner) {
   font-family: var(--mono);
+  font-size: 15px;
+  color: var(--ink);
+  line-height: 1.4;
+}
+
+.adv-panel .mono-input :deep(.el-input__inner) {
   font-size: 13px;
-  color: var(--text-1);
 }
 
 .slug-fallback {
@@ -460,85 +475,83 @@ defineExpose({ validateAll, focusFirstServerError })
   line-height: 1.4;
 }
 
-.fold-row {
-  appearance: none;
-  margin-top: 10px;
-  width: 100%;
-  padding: 8px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg);
+.coord-foot {
+  margin-top: 14px;
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
-  text-align: left;
-  font-family: var(--sans);
+  gap: 12px;
   font-size: 12px;
-  color: var(--text-2);
-  cursor: pointer;
-  transition: border-color 0.14s, color 0.14s;
+  color: var(--faint);
 }
 
-.fold-row:hover {
-  border-color: var(--border-hover);
-  color: var(--text-1);
-}
-
-.fold-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-weight: 500;
-  white-space: nowrap;
+.delivery-summary {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.custom-dot {
-  color: var(--brand-accent);
+.inline-trigger {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-family: var(--sans);
+  font-size: 12px;
   font-weight: 500;
-  flex: none;
-}
-
-.fold-meta {
+  color: var(--ink);
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
+  cursor: pointer;
   white-space: nowrap;
   flex: none;
+  text-align: left;
+  transition: color 0.14s;
+}
+
+.inline-trigger:hover {
+  color: var(--sun-pale);
+}
+
+.custom-mark {
+  color: var(--sun-pale);
+}
+
+.caret {
+  font-size: 12px;
 }
 
 .adv-panel {
-  margin-top: 8px;
-  padding: 12px;
-  border-radius: 6px;
-  background: var(--bg);
-  border: 1px solid var(--border);
+  margin-top: 14px;
+  padding: 16px;
+  background: var(--well);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
 
 .grid2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 0 10px;
+  gap: 0 24px;
 }
 
-@media (max-width: 480px) {
+@media (max-width: 520px) {
   .grid2 {
     grid-template-columns: 1fr;
+  }
+  .coord-foot {
+    flex-wrap: wrap;
+    gap: 6px 12px;
   }
 }
 
 .field-err {
   font-size: 12px;
   line-height: 1.45;
-  color: var(--el-color-danger);
-  padding-top: 3px;
+  color: var(--danger);
+  padding-top: 4px;
 }
 
 .label-row {
@@ -554,32 +567,42 @@ defineExpose({ validateAll, focusFirstServerError })
 }
 
 .restore {
-  font-size: 12px;
-  white-space: nowrap;
-  height: auto;
+  appearance: none;
+  border: 0;
+  background: transparent;
   padding: 0;
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--sun-pale);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.restore:hover {
+  text-decoration: underline;
 }
 
 .hint {
   font-size: 12px;
-  color: var(--text-3);
+  color: var(--faint);
   line-height: 1.45;
   padding-top: 3px;
 }
 
 .desc-item {
-  margin-bottom: 12px !important;
+  margin-bottom: 14px !important;
 }
 
 .delivery-block {
-  padding-top: 10px;
-  border-top: 1px solid var(--border-soft);
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 
 .delivery-title {
   font-size: 12px;
   font-weight: 600;
-  color: var(--text-2);
-  margin-bottom: 6px;
+  color: var(--ink);
+  margin-bottom: 8px;
 }
 </style>

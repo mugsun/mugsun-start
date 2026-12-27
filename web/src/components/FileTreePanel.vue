@@ -1,46 +1,26 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useEventListener } from '@vueuse/core'
 import type { TreeInstance } from 'element-plus'
-import { Close, Document, Folder, FolderOpened, Search } from '@element-plus/icons-vue'
 import { sortPreviewTree } from '@/lib/treeSort'
 import type { PreviewNode } from '@/api'
 
-const props = defineProps<{
-  tree: PreviewNode[]
-  selectedPath: string | null
-  requestId?: string | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    tree: PreviewNode[]
+    selectedPath: string | null
+    requestId?: string | null
+    query?: string
+  }>(),
+  { requestId: null, query: '' }
+)
 
 const emit = defineEmits<{
   select: [path: string]
-  close: []
 }>()
 
 const { t } = useI18n()
-const filterText = ref('')
 const treeRef = ref<TreeInstance>()
-const treeHeadRef = ref<HTMLElement | null>(null)
-
-function hasOpenOverlay(): boolean {
-  if (document.querySelector('[data-testid="preset-menu"], [data-testid="always-on-detail"], [data-testid="planned-detail"]')) {
-    return true
-  }
-  return Array.from(document.querySelectorAll<HTMLElement>('.el-overlay')).some(
-    (el) => el.style.display !== 'none' && getComputedStyle(el).display !== 'none'
-  )
-}
-
-useEventListener(window, 'keydown', (e: KeyboardEvent) => {
-  if (e.key !== 'Escape' || hasOpenOverlay()) return
-  const active = document.activeElement
-  if (active && treeHeadRef.value?.contains(active) && filterText.value !== '') {
-    filterText.value = ''
-    return
-  }
-  emit('close')
-})
 
 const sortedTree = computed(() => sortPreviewTree(props.tree))
 
@@ -58,10 +38,10 @@ const filterNodes = (nodes: PreviewNode[], q: string): PreviewNode[] => {
   return out
 }
 
-const normalizedQuery = computed(() => filterText.value.trim().toLowerCase())
+const normalizedQuery = computed(() => props.query.trim().toLowerCase())
 const filteredTree = computed(() => filterNodes(sortedTree.value, normalizedQuery.value))
 
-const topDirPaths = (nodes: PreviewNode[], depth = 2): string[] =>
+const topDirPaths = (nodes: PreviewNode[], depth = 1): string[] =>
   depth <= 0
     ? []
     : nodes
@@ -86,7 +66,7 @@ const ancestorDirs = (filePath: string | null | undefined): string[] => {
 
 const defaultExpandedDirs = computed(() => {
   if (normalizedQuery.value) return allDirPaths(filteredTree.value)
-  return [...new Set([...topDirPaths(filteredTree.value, 2), ...ancestorDirs(props.selectedPath)])]
+  return [...new Set([...topDirPaths(filteredTree.value, 1), ...ancestorDirs(props.selectedPath)])]
 })
 
 const treeRenderKey = computed(() => `${props.requestId ?? 'none'}:${normalizedQuery.value}`)
@@ -115,117 +95,46 @@ function onNodeClick(data: PreviewNode) {
 </script>
 
 <template>
-  <aside class="tree-pane" data-testid="studio-file-tree" :aria-label="t('studio.treeBtn')">
-    <div ref="treeHeadRef" class="tree-head">
-      <el-input
-        v-model="filterText"
-        size="small"
-        clearable
-        :prefix-icon="Search"
-        :placeholder="t('studio.searchFilesPlaceholder')"
-        data-testid="tree-search-input"
-      />
-      <button
-        type="button"
-        class="close-btn"
-        :aria-label="t('studio.closeTree')"
-        :title="t('studio.closeTree')"
-        @click="emit('close')"
-      >
-        <el-icon :size="14" aria-hidden="true"><Close /></el-icon>
-      </button>
-    </div>
-
-    <div class="tree-scroll">
-      <el-tree
-        ref="treeRef"
-        :key="treeRenderKey"
-        :data="filteredTree"
-        node-key="path"
-        :default-expanded-keys="defaultExpandedDirs"
-        :current-node-key="selectedPath ?? undefined"
-        :props="{ label: 'name', children: 'children' }"
-        highlight-current
-        :expand-on-click-node="true"
-        class="etree"
-        @node-click="onNodeClick"
-      >
-        <template #default="{ node, data }">
-          <span
-            class="enode"
-            :class="{ selected: selectedPath === data.path, dotfile: data.name.startsWith('.') }"
-            :title="data.path"
-            :data-tree-path="data.path"
-          >
-            <el-icon class="eni" :class="{ dir: data.type === 'dir', key: data.keyFile }" aria-hidden="true">
-              <Document v-if="data.type === 'file'" />
-              <FolderOpened v-else-if="node.expanded" />
-              <Folder v-else />
-            </el-icon>
-            <span class="enl">{{ data.name }}</span>
-            <span v-if="data.childCount !== undefined && !data.children" class="ecc">({{ data.childCount }})</span>
-            <span v-else-if="data.type === 'file' && data.previewable === false" class="ebin">{{ t('studio.binaryTag') }}</span>
+  <div class="tree-scroll" data-testid="studio-file-tree" :aria-label="t('studio.treeBtn')">
+    <el-tree
+      ref="treeRef"
+      :key="treeRenderKey"
+      :data="filteredTree"
+      node-key="path"
+      :default-expanded-keys="defaultExpandedDirs"
+      :current-node-key="selectedPath ?? undefined"
+      :props="{ label: 'name', children: 'children' }"
+      highlight-current
+      :expand-on-click-node="true"
+      class="etree"
+      @node-click="onNodeClick"
+    >
+      <template #default="{ node, data }">
+        <span
+          class="enode"
+          :class="{ selected: selectedPath === data.path, dir: data.type === 'dir', dotfile: data.name.startsWith('.') }"
+          :title="data.path"
+          :data-tree-path="data.path"
+        >
+          <span class="enl">
+            <template v-if="data.type === 'dir'">{{ node.expanded ? '▾' : '▸' }} {{ data.name }}/</template>
+            <template v-else>{{ data.name }}</template>
           </span>
-        </template>
-      </el-tree>
-    </div>
-  </aside>
+          <span v-if="data.childCount !== undefined && !data.children" class="ecc">{{ data.childCount }}</span>
+          <span v-else-if="data.type === 'file' && data.previewable === false" class="ebin">{{ t('studio.binaryTag') }}</span>
+        </span>
+      </template>
+    </el-tree>
+  </div>
 </template>
 
 <style scoped>
-.tree-pane {
-  width: 264px;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-subtle);
-  border-right: 1px solid var(--border);
-  min-height: 0;
-  overflow: hidden;
-}
-
-@media (max-width: 767px) {
-  .tree-pane {
-    width: 100%;
-    border-right: 0;
-  }
-}
-
-.tree-head {
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-}
-
-.close-btn {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  width: 26px;
-  height: 26px;
-  border-radius: 5px;
-  color: var(--text-3);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  flex: none;
-}
-
-.close-btn:hover {
-  background: var(--bg-muted);
-  color: var(--text-1);
-}
-
 .tree-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 6px 4px;
+  padding: 2px 0 12px;
 }
 
 .etree {
@@ -233,16 +142,32 @@ function onNodeClick(data: PreviewNode) {
   font-family: var(--mono);
   font-size: 12px;
   width: 100%;
+  --el-tree-node-hover-bg-color: var(--code-hover-bg);
 }
 
 .etree :deep(.el-tree-node__content) {
-  height: 26px;
-  padding-right: 12px;
+  height: 28px;
+  padding-right: 14px;
   min-width: 0;
+  position: relative;
+}
+
+.etree :deep(.el-tree-node__expand-icon) {
+  display: none;
 }
 
 .etree :deep(.el-tree-node.is-current > .el-tree-node__content) {
-  background-color: var(--brand-soft);
+  background-color: var(--code-hover-bg);
+}
+
+.etree :deep(.el-tree-node.is-current > .el-tree-node__content::before) {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  background: var(--accent-rule);
 }
 
 .enode {
@@ -250,10 +175,25 @@ function onNodeClick(data: PreviewNode) {
   min-width: 0;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 4px;
+  justify-content: space-between;
+  gap: 8px;
+  padding-left: 14px;
   overflow: hidden;
-  color: var(--text-1);
+  color: var(--mute);
+}
+
+.enode.dir {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.enode.dotfile {
+  color: var(--faint);
+}
+
+.enode.selected {
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .enl {
@@ -263,36 +203,17 @@ function onNodeClick(data: PreviewNode) {
   white-space: nowrap;
 }
 
-.enode.dotfile {
-  color: var(--text-3);
-}
-
-.enode.selected .enl {
-  color: var(--brand-accent);
-  font-weight: 600;
-}
-
-.eni {
-  color: var(--text-3);
-  flex: none;
-}
-
-.eni.dir,
-.eni.key {
-  color: var(--brand-accent);
-}
-
 .ecc {
   font-size: 12px;
-  color: var(--text-3);
+  color: var(--faint);
+  flex: none;
+  font-variant-numeric: tabular-nums;
 }
 
 .ebin {
   font-family: var(--sans);
   font-size: 12px;
-  padding: 0 4px;
-  border-radius: 3px;
-  border: 1px solid var(--border);
-  color: var(--text-3);
+  color: var(--faint);
+  flex: none;
 }
 </style>

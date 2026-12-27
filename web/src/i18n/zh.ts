@@ -3,70 +3,67 @@ export default {
     docs: '文档',
     lang: '语言',
     theme: { toDark: '切换到深色模式', toLight: '切换到浅色模式' },
-    github: 'GitHub 仓库',
+    github: 'GitHub',
     menu: '菜单',
     mockTag: 'Mock',
-    presetPrefix: '预设',
-    presetTrigger: '预设：{name}',
-    presetCustom: '自定义配置',
-    share: '分享',
-    downloadBtn: '下载工程 ZIP'
+    presetPrefix: '预设'
+  },
+  masthead: {
+    title: '创建 Mugsun 工程',
+    stamp: 'v{catalog} · JDK {java} · Spring Boot {boot}',
+    stampMobile: 'v{catalog} · mugsun-app {app}'
   },
   offline: '网络已断开，恢复后可继续生成与预览',
   sourcesNotReady: '服务端当前缺少 {sources} 源码快照，该形态暂时无法生成（独立业务服务仍可直接生成）。',
-  footerBaseline: 'Mugsun {core} · Spring Boot {boot} · JDK {java}',
-  footerMobileBaseline: 'mugsun-app {app} · uni-app x 蒸汽模式',
   presets: {
-    recommended: '推荐',
     'quickstart-pg': {
-      title: '快速体验 PG',
-      desc: '全栈平台 · PostgreSQL 16'
+      title: '快速体验'
     },
     'enterprise-mysql': {
-      title: 'MySQL 企业后台',
-      desc: '全栈平台 · MySQL 8.4'
+      title: 'MySQL 企业后台'
     },
     'xinchuang-dm': {
-      title: '信创达梦全栈',
-      desc: '全栈平台 · 达梦 DM8'
+      title: '信创达梦'
     },
     'lightweight-api': {
-      title: '轻量接口服务',
-      desc: '独立服务 · 核心 Starters'
+      title: '轻量服务'
     }
   },
   type: {
     sectionTitle: '工程形态',
-    plannedBadge: '微服务套件 · 规划中',
+    plannedBadge: '微服务 · 规划中',
     plannedTitle: '微服务套件（mugsun-cloud）',
     plannedNote: '微服务业务插件与网关/Nacos 编排脚手架正在规划中，待插件构件开放后将在生成器直接支持。',
     plannedCapabilitiesLabel: '规划能力：',
     copy: {
       fullstack: {
         title: '全栈平台',
-        desc: 'mugsun-boot + mugsun-pc 完整前后端工程，按需裁剪扩展模块'
+        desc: '包含 mugsun-boot 后端与 mugsun-pc 管理台，按需裁剪业务模块与本地依赖。'
       },
       backend: {
         title: '单体后端',
-        desc: '纯 mugsun-boot 模块化后端工程，适合已有前端或纯接口团队'
+        desc: '纯 mugsun-boot 模块化后端工程，适合已有前端或纯接口团队。'
       },
       'starter-service': {
         title: '独立服务',
-        desc: '基于 mugsun-bom 从零构建轻量 Spring Boot 4 业务服务'
+        desc: '基于 mugsun-bom 从零构建轻量 Spring Boot 4 业务服务。'
       },
       'mobile-app': {
         title: '跨端移动',
-        desc: 'uni-app x 蒸汽模式五端工程（App / 鸿蒙 / 小程序 / H5）'
+        desc: 'uni-app x 蒸汽模式五端工程（App / 鸿蒙 / 小程序 / H5）。'
       }
     }
   },
   form: {
-    sectionTitle: '项目坐标',
+    sectionTitle: '工程坐标',
     projectNameLabel: '项目名称',
     projectNamePlaceholder: '例如 my-erp 或 shop-admin',
     slugFallbackHint: '英文标识沿用 {artifact}',
     customizedBadge: '已自定义',
-    advancedToggle: '高级坐标与交付配置',
+    deliveryIncluded: '已含 {items}',
+    deliveryNone: '未勾选构建与 CI 文件',
+    advancedToggle: '展开高级坐标与构建',
+    advancedCollapse: '收起高级坐标与构建',
     group: 'Group ID',
     artifact: 'Artifact ID',
     baseDir: '工程目录名',
@@ -109,12 +106,12 @@ export default {
     }
   },
   db: {
-    label: '数据库方言',
+    label: '数据库',
     metaSeven: '{n} 方言单基线',
-    metaNeedsStarter: '未选持久层',
+    metaNeedsStarter: '勾选持久层后生效',
     dimNote: '未勾选持久层 Starter（如 MyBatis）时不写入数据源配置，勾选后立即生效。',
-    moreToggle: '更多 ({n})',
-    moreCollapse: '收起',
+    moreToggle: '其余 {n} 种方言',
+    moreCollapse: '收起其余方言',
     initHintLabel: '首次建表命令',
     names: {
       postgresql: 'PostgreSQL 16',
@@ -126,70 +123,81 @@ export default {
       sqlserver: 'SQL Server 2022'
     },
     shortDesc: {
-      postgresql: '推荐 · 全特性',
-      mysql: '通用 8.0+',
-      dameng: '国产信创',
-      opengauss: '信创 · gsql 建表',
-      kingbase: '信创 · ksql 建表',
-      oracle: '19c–23c 自动迁移',
-      sqlserver: '2022 自动迁移'
+      postgresql: '推荐 · 原生 GIS 与向量',
+      mysql: '通用关系库 · 8.0+',
+      dameng: '国产信创 · Flyway 就绪',
+      opengauss: '国产信创 · gsql 初始化',
+      kingbase: '国产信创 · ksql 初始化',
+      oracle: '19c–23c · 自动 Flyway',
+      sqlserver: '2022 · 自动 Flyway'
     }
   },
   modules: {
-    sectionTitle: '扩展模块与移动端',
-    selectedRatio: '{n} / {total} 已启',
-    builtInSummary: '已内置 {n} 项核心能力（{names}…）',
-    builtInDetail: '详情',
+    sectionTitle: '扩展模块',
+    selectedRatio: '{n} / {total}',
+    builtInSummary: '基础包内置 RBAC、国密、流程与代码生成等 {n} 项能力',
+    builtInDetail: '查看',
     builtInCollapse: '收起',
-    docs: '文档',
-    docsAria: '{name}文档（在新窗口打开）',
-    loadError: '元数据加载失败，请检查网络或后端服务后重试。',
-    retry: '重试',
+    docsAria: '{name} 文档（新窗口打开）',
+    loadError: '元数据加载失败，请检查网络连接后重试。',
+    retry: '重新加载',
     copy: {
       gis: {
         title: 'GIS 空间引擎',
         desc: '二三维图层、空间查询与 MVT 瓦片'
       },
       track: {
-        title: '埋点分析与会话回放',
+        title: '埋点与会话回放',
         desc: '事件采集、错误追踪与 Web Vitals'
       },
       ai: {
-        title: 'AI 模型网关与知识库',
-        desc: '多模型接入、pgvector 与问数编排'
+        title: 'AI 模型与知识库',
+        desc: '多模型路由、pgvector 与问数编排'
       }
-    },
-    alwaysOnShort: {
-      'core-rbac': 'RBAC',
-      'core-security': '国密',
-      'core-workflow': '流程',
-      'core-lowcode': '低代码',
-      'core-open': '开放平台',
-      'core-ops': '文件调度'
     },
     builtInTags: {
       ready: '开箱即用',
-      external: '内置适配 · 需外部凭据',
-      optional: '内置适配 · 可选本地容器'
+      external: '外部凭据',
+      optional: '可选容器'
     },
     enabledContainers: '已勾选本地容器：{names}'
   },
   infra: {
-    sectionTitle: '本地容器服务',
-    metaPgRedis: '默认含 PG + Redis',
-    metaMysqlRedis: '默认含 MySQL + Redis',
+    sectionTitle: '本地容器',
+    metaPgRedis: '默认 PG + Redis',
+    metaMysqlRedis: '默认 MySQL + Redis',
     metaExternalRedis: '外部库 + Redis',
     metaSelected: '已选 +{n} 容器',
     metaStarterAuto: '自动装配 {deps}',
     metaOptional: '按需勾选',
     composeDisabled: '已关闭 Docker Compose · 开启以编排本地容器',
     enableCompose: '开启',
-    pillShort: {
-      minio: '对象存储',
-      powerjob: '定时任务',
-      observability: '可观测套件',
-      mailpit: '邮件调试',
-      nacos: '注册配置中心'
+    rowCopy: {
+      minio: {
+        name: 'RustFS 对象存储',
+        desc: 'S3 / MinIO 兼容 · 自动建桶',
+        port: ':9001'
+      },
+      powerjob: {
+        name: 'PowerJob 定时任务',
+        desc: '单机 H2 调度控制台',
+        port: ':7700'
+      },
+      observability: {
+        name: '可观测套件',
+        desc: 'Prometheus · Tempo · Loki',
+        port: 'Grafana'
+      },
+      mailpit: {
+        name: 'Mailpit 邮件',
+        desc: '拦截本地 SMTP 调试',
+        port: ':8025'
+      },
+      nacos: {
+        name: 'Nacos 3 注册中心',
+        desc: '单机服务发现与配置中心',
+        port: ':8849'
+      }
     }
   },
   starters: {
@@ -210,10 +218,10 @@ export default {
     tagTestShort: '仅测试',
     tagTestTip: '仅在 test scope 生效',
     catShort: {
-      web: 'Web 与安全',
-      data: '数据与事务',
-      cloud: '云原生观测',
-      test: '集成测试'
+      web: 'Web',
+      data: '数据',
+      cloud: '云原生',
+      test: '测试'
     },
     titleShort: {
       web: 'Web 基座',
@@ -253,9 +261,10 @@ export default {
     }
   },
   app: {
-    sectionTitle: '移动应用基础配置',
-    addonTitle: '附带 mugsun-app 移动端',
-    addonDesc: 'uni-app x 五端工程与合规预配置',
+    sectionTitle: '应用基础',
+    complianceSectionTitle: '工程标识与上架合规',
+    addonTitle: '附带移动端',
+    addonDesc: 'mugsun-app · uni-app x 五端工程',
     appNameLabel: '应用名称',
     appNamePlaceholder: '例如 我的应用',
     adapterLabel: '后端适配',
@@ -266,7 +275,6 @@ export default {
     },
     apiUrlLabel: '线上接口地址',
     apiUrlMockHint: '离线模拟模式下可暂不填写',
-    advancedToggle: '工程标识与上架合规 ({n})',
     addonAdvancedToggle: '小程序、鸿蒙与商店合规 ({n})',
     groupIdentity: '标识与目录',
     groupCompliance: '平台与商店合规（可选）',
@@ -287,36 +295,49 @@ export default {
       contactEmail: '请填写有效的联系邮箱地址。'
     }
   },
-  studio: {
+  inspector: {
+    ariaLabel: '工程源码与启动检视',
+    tabCode: '源码与目录',
     tabSteps: '启动步骤',
-    treeBtn: '目录树',
-    treeBtnCount: '目录树 ({n})',
-    copyCode: '复制源码',
+    tabCli: 'CLI 与分享',
+    keyFilesTitle: '关键文件',
+    treeTitle: '工程目录',
+    copyFile: '复制此文件',
+    closeEsc: 'ESC 关闭',
+    diffLegendInfra: '左栏金线标示本次增编服务',
+    diffLegendChanged: '左栏金线标示已更新 {n} 行',
+    tagWired: '已编排',
+    tagEnv: '环境',
+    tagCompliance: '合规',
+    shareTitle: '配置分享链接',
+    shareHint: '复制当前配置的完整 URL，团队成员打开即可还原相同选项：',
+    copyShareLink: '复制分享链接'
+  },
+  dock: {
+    filesCount: '{n} 文件',
+    copyCli: '复制 CLI',
+    inspect: '检视源码与步骤',
+    inspectShort: '检视',
+    downloadFull: '下载工程 ZIP',
+    downloadShort: '下载 ZIP'
+  },
+  studio: {
+    treeBtn: '工程目录',
     copyCmd: '复制',
     copied: '已复制',
-    cliTab: 'CLI',
-    curlTab: 'cURL',
-    syncing: '正在同步实时产物…',
-    synced: '实时产物已同步：{summary}',
-    calculating: '计算文件清单…',
-    filesSize: '{n} 个文件 · 约 {size}',
     runTitle: '下载后 {n} 步在本地跑起来',
     copyAllSteps: '复制全部命令',
     copyStep: '复制命令',
     reqPrefix: '本机需准备：',
     readmeHint: '启动后的访问地址与初始账号指引见工程内 README.md，页面不展示密码。',
-    diffBadge: '已更新 {n} 行',
     searchFilesPlaceholder: '筛选文件路径…',
-    selectFilePrompt: '请从目录树或上方标签选择一个文本文件查看实时生成代码。',
+    selectFilePrompt: '请从左侧目录选择一个文本文件查看实时生成代码。',
     lines: '{n} 行',
     truncatedBanner: '该文件总大小为 {size}，超过 256 KiB 预览上限并已截断；下载 ZIP 查看完整文件。',
     binaryError: '该文件为二进制资源，不支持文本预览，请下载 ZIP 查看。',
     notFound: '未在当前配置中找到该文件，可能已被裁剪或更名。',
     loadError: '文件内容加载失败，请稍后重试。',
     binaryTag: '二进制',
-    mobileTabConfig: '配置',
-    mobileTabPreview: '预览与启动',
-    closeTree: '收起目录树',
     endpoints: {
       title: '本地服务入口',
       colService: '服务',
@@ -331,10 +352,9 @@ export default {
     }
   },
   warn: {
-    regionLabel: '配置提醒',
     trackDb: '{db} 暂不支持直接作埋点主库：若不单独配 PG/MySQL，建议先取消埋点。',
-    actionRemoveTrack: '先取消埋点',
-    manualInit: '{db} 首次启动前需使用命令行手工导入基线 SQL（详见启动步骤）。',
+    actionRemoveTrack: '移除埋点',
+    manualInit: '{db} 首次启动前需使用命令行手工导入基线 SQL。',
     actionViewInit: '查看建表命令',
     fallbackInfo: '{db} 不含 PostGIS/pgvector，已选的 {mods} 将自动使用应用层兼容模式。',
     starterH2: '测试期自动加入 H2 内存库，离线 ./mvnw test 可直接通过。',
@@ -351,17 +371,11 @@ export default {
     ready: '请求过于频繁，现在可以重试'
   },
   preview: {
-    stale: '预览刷新失败，当前显示上一次结果。',
-    invalid: '部分配置有误，修正后自动更新实时产物。',
-    unsupported: '包含暂不支持的选项，请刷新页面后重试。',
-    templateUnavailable: '当前所选形态依赖的上游源码快照暂未就绪。',
-    error: '预览加载失败，请稍后重试。',
     requestId: '请求编号：{id}'
   },
   bar: {
-    share: '分享',
     shared: '配置分享链接已复制',
-    download: '下载 ZIP',
+    download: '下载工程 ZIP',
     generating: '正在准备下载…',
     cachingProgress: '首次缓存 {loaded} / {total} · {pct}%',
     cachingLoaded: '首次缓存 {loaded}',

@@ -19,8 +19,6 @@ declare module 'vue' {
     CodeViewer: typeof import('./components/CodeViewer.vue')['default']
     DatabaseSelector: typeof import('./components/DatabaseSelector.vue')['default']
     DeliveryOptions: typeof import('./components/DeliveryOptions.vue')['default']
-    ElAlert: typeof import('element-plus/es')['ElAlert']
-    ElButton: typeof import('element-plus/es')['ElButton']
     ElCheckbox: typeof import('element-plus/es')['ElCheckbox']
     ElConfigProvider: typeof import('element-plus/es')['ElConfigProvider']
     ElDrawer: typeof import('element-plus/es')['ElDrawer']
@@ -39,6 +37,7 @@ declare module 'vue' {
     ElTree: typeof import('element-plus/es')['ElTree']
     FileTreePanel: typeof import('./components/FileTreePanel.vue')['default']
     InfraServiceSelector: typeof import('./components/InfraServiceSelector.vue')['default']
+    InspectorModal: typeof import('./components/InspectorModal.vue')['default']
     ModuleList: typeof import('./components/ModuleList.vue')['default']
     ProjectForm: typeof import('./components/ProjectForm.vue')['default']
     ProjectTypeCards: typeof import('./components/ProjectTypeCards.vue')['default']
@@ -46,6 +45,5 @@ declare module 'vue' {
     RunStepsPanel: typeof import('./components/RunStepsPanel.vue')['default']
     StartDrawer: typeof import('./components/StartDrawer.vue')['default']
     StarterSelector: typeof import('./components/StarterSelector.vue')['default']
-    StudioCanvas: typeof import('./components/StudioCanvas.vue')['default']
   }
 }

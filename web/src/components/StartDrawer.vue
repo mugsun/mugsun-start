@@ -79,7 +79,7 @@ async function copyText(val: string) {
   >
     <div class="drawer-body" data-testid="start-drawer-content">
       <div v-if="downloaded" class="dl-banner" role="status" data-testid="drawer-downloaded-banner">
-        <el-icon :size="16" aria-hidden="true"><CircleCheck /></el-icon>
+        <el-icon :size="15" aria-hidden="true"><CircleCheck /></el-icon>
         <span>{{ downloadedBannerText }}</span>
       </div>
 
@@ -87,7 +87,7 @@ async function copyText(val: string) {
         <RunStepsPanel :compact="true" />
       </section>
 
-      <!-- CLI / cURL 双 Tab 切换（overflow-x: auto; white-space: pre，绝不 break-all 断参数） -->
+      <!-- CLI / cURL 底线双 Tab（overflow-x: auto; white-space: pre，永不 break-all） -->
       <section class="sec">
         <div class="tab-bar" role="tablist">
           <button
@@ -162,7 +162,7 @@ async function copyText(val: string) {
 .drawer-body {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 20px;
 }
 
 .dl-banner {
@@ -170,9 +170,8 @@ async function copyText(val: string) {
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
-  border-radius: 6px;
-  background: var(--ok-bg);
-  border: 1px solid var(--ok-border);
+  border-left: 2px solid var(--ok-text);
+  background: var(--well);
   color: var(--ok-text);
   font-size: 13px;
   font-weight: 500;
@@ -182,53 +181,50 @@ async function copyText(val: string) {
   font-size: 13px;
   font-weight: 600;
   margin: 0 0 8px;
-  color: var(--text-1);
+  color: var(--ink);
 }
 
 .tab-bar {
-  display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 6px;
-  background: var(--bg-muted);
-  margin-bottom: 10px;
+  display: flex;
+  gap: 22px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 12px;
 }
 
 .tab-btn {
   appearance: none;
-  border: 1px solid transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
   background: transparent;
-  padding: 4px 12px;
-  border-radius: 5px;
+  padding: 0 0 8px;
+  margin-bottom: -1px;
   font-family: var(--sans);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
-  color: var(--text-2);
+  color: var(--mute);
   cursor: pointer;
 }
 
 .tab-btn.active {
-  background: var(--bg);
-  border-color: var(--border);
-  color: var(--text-1);
+  border-bottom-color: var(--accent-rule);
+  color: var(--ink);
   font-weight: 600;
 }
 
 .cmd-hint {
-  margin: 0 0 6px;
+  margin: 0 0 8px;
   font-size: 12px;
-  color: var(--text-2);
+  color: var(--mute);
 }
 
-/* Flex 排布命令滚动框与复制按钮，长命令绝不滚到按钮下方发生文字遮挡 */
 .cmd-row {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 7px 8px 7px 12px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: 3px;
   min-width: 0;
 }
 
@@ -240,7 +236,7 @@ async function copyText(val: string) {
   font-family: var(--mono);
   font-size: 12px;
   line-height: 1.6;
-  color: var(--text-1);
+  color: var(--ink);
   scrollbar-width: thin;
   padding-right: 12px;
   -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent 100%);
@@ -253,7 +249,7 @@ async function copyText(val: string) {
 }
 
 .cmd-prompt {
-  color: var(--text-3);
+  color: var(--faint);
   user-select: none;
   -webkit-user-select: none;
 }
@@ -262,10 +258,10 @@ async function copyText(val: string) {
   appearance: none;
   height: 26px;
   padding: 0 9px;
-  border-radius: 5px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-2);
+  border-radius: 3px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--ink);
   font-family: var(--sans);
   font-size: 12px;
   font-weight: 500;
@@ -278,8 +274,7 @@ async function copyText(val: string) {
 }
 
 .cmd-copy-btn:hover {
-  border-color: var(--border-hover);
-  color: var(--text-1);
+  border-color: var(--ink);
 }
 
 .warn-list {
@@ -294,7 +289,7 @@ async function copyText(val: string) {
 }
 
 .docs {
-  color: var(--brand-accent);
+  color: var(--sun-pale);
   text-decoration: none;
   display: inline-flex;
   align-items: center;

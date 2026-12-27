@@ -5,36 +5,30 @@ const en: typeof zh = {
     docs: 'Docs',
     lang: 'Language',
     theme: { toDark: 'Switch to dark mode', toLight: 'Switch to light mode' },
-    github: 'GitHub repository',
+    github: 'GitHub',
     menu: 'Menu',
     mockTag: 'Mock',
-    presetPrefix: 'Preset',
-    presetTrigger: 'Preset: {name}',
-    presetCustom: 'Custom',
-    share: 'Share',
-    downloadBtn: 'Download ZIP'
+    presetPrefix: 'Presets'
+  },
+  masthead: {
+    title: 'Create a Mugsun project',
+    stamp: 'v{catalog} · JDK {java} · Spring Boot {boot}',
+    stampMobile: 'v{catalog} · mugsun-app {app}'
   },
   offline: 'You are offline. Live preview and generation will resume once reconnected.',
   sourcesNotReady: 'Upstream snapshot(s) ({sources}) are not ready on the server; Standalone Service remains available.',
-  footerBaseline: 'Mugsun {core} · Spring Boot {boot} · JDK {java}',
-  footerMobileBaseline: 'mugsun-app {app} · uni-app x Vapor',
   presets: {
-    recommended: 'Recommended',
     'quickstart-pg': {
-      title: 'Quickstart PG',
-      desc: 'Full-Stack · PostgreSQL 16'
+      title: 'Quickstart'
     },
     'enterprise-mysql': {
-      title: 'MySQL Enterprise',
-      desc: 'Full-Stack · MySQL 8.4'
+      title: 'MySQL Enterprise'
     },
     'xinchuang-dm': {
-      title: 'Dameng Full-Stack',
-      desc: 'Full-Stack · Dameng DM8'
+      title: 'Dameng Stack'
     },
     'lightweight-api': {
-      title: 'Lightweight Service',
-      desc: 'Standalone · Core Starters'
+      title: 'Standalone Service'
     }
   },
   type: {
@@ -46,19 +40,19 @@ const en: typeof zh = {
     copy: {
       fullstack: {
         title: 'Full-Stack',
-        desc: 'mugsun-boot + mugsun-pc platform with optional modules'
+        desc: 'mugsun-boot backend & mugsun-pc console with optional modules.'
       },
       backend: {
         title: 'Backend',
-        desc: 'Modular mugsun-boot Java backend for custom frontends or API teams'
+        desc: 'Modular mugsun-boot Java backend for custom frontends or API teams.'
       },
       'starter-service': {
         title: 'Service',
-        desc: 'Greenfield Spring Boot 4 service on mugsun-bom with cherry-picked starters'
+        desc: 'Greenfield Spring Boot 4 service on mugsun-bom with cherry-picked starters.'
       },
       'mobile-app': {
         title: 'Mobile',
-        desc: 'Pre-configured uni-app x Vapor app for iOS, Android, HarmonyOS, Mini Apps & H5'
+        desc: 'Pre-configured uni-app x Vapor app for iOS, Android, HarmonyOS, Mini Apps & H5.'
       }
     }
   },
@@ -68,7 +62,10 @@ const en: typeof zh = {
     projectNamePlaceholder: 'e.g. my-erp or shop-admin',
     slugFallbackHint: 'Artifact ID uses {artifact}',
     customizedBadge: 'Custom',
+    deliveryIncluded: 'Includes {items}',
+    deliveryNone: 'No Docker or CI files selected',
     advancedToggle: 'Advanced & DevOps',
+    advancedCollapse: 'Hide advanced options',
     group: 'Group ID',
     artifact: 'Artifact ID',
     baseDir: 'Directory name',
@@ -111,12 +108,12 @@ const en: typeof zh = {
     }
   },
   db: {
-    label: 'Database Dialect',
+    label: 'Database',
     metaSeven: '{n} dialects · 1 baseline',
-    metaNeedsStarter: 'No DB starter',
+    metaNeedsStarter: 'Active when DB starter added',
     dimNote: 'Datasource config is omitted until a DB starter (e.g. MyBatis) is enabled.',
-    moreToggle: 'More ({n})',
-    moreCollapse: 'Less',
+    moreToggle: '{n} more dialects',
+    moreCollapse: 'Hide extra dialects',
     initHintLabel: 'Initial schema command',
     names: {
       postgresql: 'PostgreSQL 16',
@@ -128,51 +125,42 @@ const en: typeof zh = {
       sqlserver: 'SQL Server 2022'
     },
     shortDesc: {
-      postgresql: 'Full-featured',
-      mysql: 'Standard 8.0+',
-      dameng: 'Xinchuang DB',
-      opengauss: 'Xinchuang · gsql',
-      kingbase: 'Xinchuang · ksql',
-      oracle: '19c–23c Auto-Flyway',
-      sqlserver: '2022 Auto-Flyway'
+      postgresql: 'Recommended · PostGIS & pgvector',
+      mysql: 'Standard RDBMS · 8.0+',
+      dameng: 'Xinchuang DB · Flyway ready',
+      opengauss: 'Xinchuang · gsql init',
+      kingbase: 'Xinchuang · ksql init',
+      oracle: '19c–23c · Auto-Flyway',
+      sqlserver: '2022 · Auto-Flyway'
     }
   },
   modules: {
-    sectionTitle: 'Add-on Modules & Mobile',
-    selectedRatio: '{n} / {total} on',
-    builtInSummary: '{n} built-in modules ({names}…)',
-    builtInDetail: 'Details',
+    sectionTitle: 'Add-on Modules',
+    selectedRatio: '{n} / {total}',
+    builtInSummary: '{n} built-in modules (RBAC, Crypto, Workflow, Low-Code)',
+    builtInDetail: 'View',
     builtInCollapse: 'Hide',
-    docs: 'Docs',
     docsAria: '{name} documentation (opens in a new window)',
     loadError: 'Failed to load catalog metadata. Check your connection and try again.',
     retry: 'Retry',
     copy: {
       gis: {
-        title: 'GIS Spatial Engine',
-        desc: '2D/3D layers, spatial queries, and MVT vector tiles'
+        title: 'GIS Spatial',
+        desc: '2D/3D layers, spatial queries & MVT tiles'
       },
       track: {
-        title: 'Analytics & Session Replay',
-        desc: 'Event ingestion, error tracking, and Web Vitals'
+        title: 'Analytics',
+        desc: 'Event ingestion, errors & Web Vitals'
       },
       ai: {
-        title: 'AI Gateway & Knowledge Base',
-        desc: 'Multi-LLM routing, pgvector RAG, and SQL Q&A'
+        title: 'AI & RAG',
+        desc: 'Multi-LLM routing, pgvector & SQL Q&A'
       }
-    },
-    alwaysOnShort: {
-      'core-rbac': 'RBAC',
-      'core-security': 'Crypto',
-      'core-workflow': 'Workflow',
-      'core-lowcode': 'Low-Code',
-      'core-open': 'Open API',
-      'core-ops': 'Storage'
     },
     builtInTags: {
       ready: 'Out of the box',
-      external: 'Built-in · External creds',
-      optional: 'Built-in · Optional containers'
+      external: 'External creds',
+      optional: 'Optional containers'
     },
     enabledContainers: 'Enabled local containers: {names}'
   },
@@ -186,12 +174,32 @@ const en: typeof zh = {
     metaOptional: 'Optional',
     composeDisabled: 'Docker Compose off · Enable for local containers',
     enableCompose: 'Enable',
-    pillShort: {
-      minio: 'Storage',
-      powerjob: 'Jobs',
-      observability: 'Observe',
-      mailpit: 'Mail',
-      nacos: 'Registry'
+    rowCopy: {
+      minio: {
+        name: 'RustFS Storage',
+        desc: 'S3 / MinIO compatible · auto-bucket',
+        port: ':9001'
+      },
+      powerjob: {
+        name: 'PowerJob',
+        desc: 'Standalone H2 job scheduler UI',
+        port: ':7700'
+      },
+      observability: {
+        name: 'Observability',
+        desc: 'Prometheus · Tempo · Loki',
+        port: 'Grafana'
+      },
+      mailpit: {
+        name: 'Mailpit SMTP',
+        desc: 'Local email capture inbox',
+        port: ':8025'
+      },
+      nacos: {
+        name: 'Nacos 3',
+        desc: 'Standalone registry & config center',
+        port: ':8849'
+      }
     }
   },
   starters: {
@@ -212,10 +220,10 @@ const en: typeof zh = {
     tagTestShort: 'Test',
     tagTestTip: 'Added with Maven test scope',
     catShort: {
-      web: 'Web & Sec',
-      data: 'Data & Tx',
-      cloud: 'Cloud & Obs',
-      test: 'Testing'
+      web: 'Web',
+      data: 'Data',
+      cloud: 'Cloud',
+      test: 'Test'
     },
     titleShort: {
       web: 'Web Kernel',
@@ -255,9 +263,10 @@ const en: typeof zh = {
     }
   },
   app: {
-    sectionTitle: 'Mobile App Essentials',
-    addonTitle: 'Include mugsun-app Mobile',
-    addonDesc: 'uni-app x five-platform client with compliance presets',
+    sectionTitle: 'App Essentials',
+    complianceSectionTitle: 'Identifiers & Store Compliance',
+    addonTitle: 'Mobile App',
+    addonDesc: 'mugsun-app · uni-app x 5-platform client',
     appNameLabel: 'App Name',
     appNamePlaceholder: 'e.g. My App',
     adapterLabel: 'Backend Adapter',
@@ -268,7 +277,6 @@ const en: typeof zh = {
     },
     apiUrlLabel: 'Production API URL',
     apiUrlMockHint: 'Optional while using offline mock data',
-    advancedToggle: 'Identifiers & store compliance ({n})',
     addonAdvancedToggle: 'Mini Program, HarmonyOS & compliance ({n})',
     groupIdentity: 'Identifiers & Directory',
     groupCompliance: 'Platform & Store Compliance (optional)',
@@ -289,36 +297,49 @@ const en: typeof zh = {
       contactEmail: 'Enter a valid email address.'
     }
   },
-  studio: {
+  inspector: {
+    ariaLabel: 'Inspect generated source & run steps',
+    tabCode: 'Source & Files',
     tabSteps: 'Run Steps',
-    treeBtn: 'Files',
-    treeBtnCount: 'Files ({n})',
-    copyCode: 'Copy source',
+    tabCli: 'CLI & Share',
+    keyFilesTitle: 'Key Files',
+    treeTitle: 'Project Tree',
+    copyFile: 'Copy file',
+    closeEsc: 'ESC Close',
+    diffLegendInfra: 'Gold bar marks added local services',
+    diffLegendChanged: 'Gold bar marks {n} updated lines',
+    tagWired: 'Wired',
+    tagEnv: 'Env',
+    tagCompliance: 'Store',
+    shareTitle: 'Shareable Link',
+    shareHint: 'Copy the full URL to restore this exact project specification on any machine:',
+    copyShareLink: 'Copy share link'
+  },
+  dock: {
+    filesCount: '{n} files',
+    copyCli: 'Copy CLI',
+    inspect: 'Inspect Source & Steps',
+    inspectShort: 'Inspect',
+    downloadFull: 'Download ZIP',
+    downloadShort: 'Download ZIP'
+  },
+  studio: {
+    treeBtn: 'Project Tree',
     copyCmd: 'Copy',
     copied: 'Copied',
-    cliTab: 'CLI',
-    curlTab: 'cURL',
-    syncing: 'Syncing live artifact…',
-    synced: 'Live artifact synced: {summary}',
-    calculating: 'Calculating files…',
-    filesSize: '{n} files · ~{size}',
     runTitle: 'Run locally in {n} steps',
     copyAllSteps: 'Copy all commands',
     copyStep: 'Copy command',
     reqPrefix: 'Requires: ',
     readmeHint: 'Local URLs and initial login live in README.md (no passwords shown here).',
-    diffBadge: '{n} lines updated',
     searchFilesPlaceholder: 'Filter file paths…',
-    selectFilePrompt: 'Select any text file from the file tree or tabs to inspect generated code.',
+    selectFilePrompt: 'Select any text file from the sidebar to inspect generated source.',
     lines: '{n} lines',
     truncatedBanner: 'This file is {size}, exceeding the 256 KiB preview cap and truncated. Download the ZIP for the full file.',
     binaryError: 'Binary assets cannot be previewed as text. Download the ZIP to inspect them.',
     notFound: 'This file was not found in the current configuration.',
     loadError: 'Failed to load file contents. Try again.',
     binaryTag: 'Binary',
-    mobileTabConfig: 'Configure',
-    mobileTabPreview: 'Preview & Run',
-    closeTree: 'Hide file tree',
     endpoints: {
       title: 'Local Service Consoles',
       colService: 'Service',
@@ -333,10 +354,9 @@ const en: typeof zh = {
     }
   },
   warn: {
-    regionLabel: 'Configuration notices',
     trackDb: '{db} cannot host the analytics store directly. Remove Analytics unless attaching a dedicated PG/MySQL.',
     actionRemoveTrack: 'Remove Analytics',
-    manualInit: '{db} requires a one-time CLI schema import before first launch (see Run Steps).',
+    manualInit: '{db} requires a one-time CLI schema import before first launch.',
     actionViewInit: 'View init command',
     fallbackInfo: '{db} lacks PostGIS/pgvector; {mods} will run in app-level fallback mode automatically.',
     starterH2: 'Test-scoped H2 is added automatically so offline ./mvnw test passes.',
@@ -353,15 +373,9 @@ const en: typeof zh = {
     ready: 'Too many requests. You can retry now.'
   },
   preview: {
-    stale: 'Preview refresh failed; showing previous snapshot.',
-    invalid: 'Fix highlighted fields to refresh live artifact.',
-    unsupported: 'The request contains an unsupported option. Refresh and try again.',
-    templateUnavailable: 'Upstream source snapshots required for this project type are not ready.',
-    error: 'Could not load project preview. Try again later.',
     requestId: 'Error ID: {id}'
   },
   bar: {
-    share: 'Share',
     shared: 'Shareable link copied',
     download: 'Download ZIP',
     generating: 'Preparing…',

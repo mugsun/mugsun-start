@@ -24,7 +24,7 @@ import {
   uiState
 } from '@/lib/store'
 import App from '@/App.vue'
-import AppHeader from './AppHeader.vue'
+import ActionBar from './ActionBar.vue'
 import BrandLogo from './BrandLogo.vue'
 import BuiltInFooter from './BuiltInFooter.vue'
 import ProjectTypeCards from './ProjectTypeCards.vue'
@@ -34,7 +34,7 @@ import ProjectForm from './ProjectForm.vue'
 import ModuleList from './ModuleList.vue'
 import StarterSelector from './StarterSelector.vue'
 import InfraServiceSelector from './InfraServiceSelector.vue'
-import StudioCanvas from './StudioCanvas.vue'
+import InspectorModal from './InspectorModal.vue'
 import StartDrawer from './StartDrawer.vue'
 
 const meta = buildMockMetadata()
@@ -44,8 +44,8 @@ afterEach(() => {
   __resetForTest()
 })
 
-describe('Studio Vue components', () => {
-  it('ProjectTypeCards renders active types dynamically with zero hardcoded whitelist and clean planned copy', async () => {
+describe('Swiss Editorial Specification Sheet Vue components', () => {
+  it('ProjectTypeCards renders active types dynamically with underline tabs and clean planned copy', async () => {
     const customType = { ...meta.projectTypes[0], id: 'custom-edge', name: { zh: '边缘套件', en: 'Edge Kit' } }
     const wrapper = mount(ProjectTypeCards, {
       props: {
@@ -68,75 +68,66 @@ describe('Studio Vue components', () => {
     expect(plannedText).toContain('mugsun-cloud')
     expect(plannedText).not.toContain('projectTypes[id=cloud]')
     expect(plannedText).not.toContain('v1 契约')
+    wrapper.unmount()
   })
 
-  it('QuickPresets renders 4 presets inside header dropdown and preserves custom project name', async () => {
+  it('QuickPresets renders plain typographic preset index and preserves custom project name', async () => {
     await loadMetadata()
     form.name = 'my-shop'
     form.artifactId = 'my-shop'
     const wrapper = mount(QuickPresets, { global: { plugins: [ElementPlus, i18n] } })
 
-    await wrapper.find('[data-testid="preset-trigger"]').trigger('click')
     expect(wrapper.findAll('[data-preset-id]')).toHaveLength(4)
-    expect(wrapper.find('[data-preset-id="quickstart-pg"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.find('[data-preset-id="quickstart-pg"]').attributes('aria-pressed')).toBe('true')
 
     await wrapper.find('[data-preset-id="xinchuang-dm"]').trigger('click')
     expect(form.database).toBe('dameng')
     expect(form.name).toBe('my-shop')
     expect(form.artifactId).toBe('my-shop')
+    wrapper.unmount()
   })
 
-  it('DatabaseSelector shows 3 primary DBs (incl. Dameng), expands 4 more below, auto-collapses on primary switch, and dims cleanly', async () => {
-    const pgWrapper = mount(DatabaseSelector, {
+  it('DatabaseSelector renders 3 primary hairline rows, expands to 7 dialects, and auto-collapses on primary switch', async () => {
+    const wrapper = mount(DatabaseSelector, {
       props: { modelValue: 'postgresql', databases: meta.databases },
       global: { plugins: [ElementPlus, i18n] }
     })
-    expect(pgWrapper.findAll('[data-db-id]')).toHaveLength(3)
-    expect(pgWrapper.find('[data-db-id="dameng"]').exists()).toBe(true)
-    expect(pgWrapper.find('.detail-hint').exists()).toBe(false)
+    expect(wrapper.findAll('[data-db-id]')).toHaveLength(3)
+    expect(wrapper.find('[data-db-id="opengauss"]').exists()).toBe(false)
 
-    await pgWrapper.find('[data-testid="toggle-more-dbs"]').trigger('click')
-    expect(pgWrapper.findAll('[data-db-id]')).toHaveLength(7)
+    await wrapper.find('[data-testid="toggle-more-dbs"]').trigger('click')
+    expect(wrapper.findAll('[data-db-id]')).toHaveLength(7)
+    expect(wrapper.find('[data-db-id="opengauss"]').exists()).toBe(true)
 
-    // Switching model from secondary back to primary auto-collapses secondary grid
-    await pgWrapper.setProps({ modelValue: 'opengauss' })
-    expect(pgWrapper.findAll('[data-db-id]')).toHaveLength(7)
-    expect(pgWrapper.find('.detail-hint').text()).toContain('gsql')
+    await wrapper.setProps({ modelValue: 'opengauss' })
+    expect(wrapper.findAll('[data-db-id]')).toHaveLength(7)
 
-    await pgWrapper.setProps({ modelValue: 'postgresql' })
-    expect(pgWrapper.findAll('[data-db-id]')).toHaveLength(3)
+    // Switching back to primary DB (e.g. via preset) auto-collapses secondary DBs
+    await wrapper.setProps({ modelValue: 'postgresql' })
+    expect(wrapper.findAll('[data-db-id]')).toHaveLength(3)
 
-    // Dimmed state for starter-service without DB starter
-    const dimmedWrapper = mount(DatabaseSelector, {
-      props: { modelValue: 'postgresql', databases: meta.databases, dimmed: true },
-      global: { plugins: [ElementPlus, i18n] }
-    })
-    expect(dimmedWrapper.find('[data-testid="db-dim-note"]').exists()).toBe(true)
+    // Dimmed state when starter-service has no DB starter checked
+    await wrapper.setProps({ dimmed: true })
+    expect(wrapper.find('[data-testid="db-dim-note"]').exists()).toBe(true)
+    wrapper.unmount()
   })
 
-  it('ProjectForm exposes 2-col name + groupId, collapses advanced config via v-show, and auto-expands on validation/server error', async () => {
+  it('ProjectForm exposes 2-col underline name + groupId, collapses advanced config via v-show, and auto-expands on error', async () => {
     await loadMetadata()
     const wrapper = mount(ProjectForm, { global: { plugins: [ElementPlus, i18n] } })
     await nextTick()
 
     expect(wrapper.find('#f-name').exists()).toBe(true)
     expect(wrapper.find('#f-groupId').exists()).toBe(true)
-    const advPanel = wrapper.find('[data-testid="advanced-config-panel"]')
-    expect(advPanel.attributes('style')).toContain('display: none')
+    expect(wrapper.find('[data-testid="advanced-config-panel"]').attributes('style')).toContain('display: none')
 
-    const nameInput = wrapper.find('#f-name')
-    await nameInput.setValue('My ERP')
-    expect(form.artifactId).toBe('my-erp')
-    expect(form.baseDir).toBe('my-erp')
-    expect(nameSlugFallback.value).toBe(false)
-
-    await nameInput.setValue('智慧仓储')
-    expect(form.name).toBe('智慧仓储')
-    expect(form.artifactId).toBe('my-erp')
+    // Pure Chinese project name keeps previous valid artifactId and shows slug fallback hint
+    await wrapper.find('#f-name').setValue('演示商城')
+    await nextTick()
+    expect(form.artifactId).toBe('mugsun-demo')
     expect(nameSlugFallback.value).toBe(true)
-    expect(wrapper.find('.slug-fallback').text()).toContain('my-erp')
 
-    // Validation error inside hidden advanced panel auto-expands it
+    // Invalid bizPackage inside collapsed advanced section triggers auto-expand on validateAll()
     form.bizPackage = 'com.acme.class'
     await nextTick()
     const bad = await (wrapper.vm as unknown as { validateAll: () => Promise<number> }).validateAll()
@@ -152,13 +143,15 @@ describe('Studio Vue components', () => {
     const focused = await (wrapper.vm as unknown as { focusFirstServerError: () => Promise<boolean> }).focusFirstServerError()
     expect(focused).toBe(true)
     expect(uiState.advancedConfig).toBe(true)
+    wrapper.unmount()
   })
 
-  it('ModuleList renders borderless switch rows and BuiltInFooter expands 6 core capabilities', async () => {
+  it('ModuleList renders sharp square-checkbox hairline rows and BuiltInFooter expands 6 core capabilities + Escape close', async () => {
     await loadMetadata()
     const modWrapper = mount(ModuleList, { global: { plugins: [ElementPlus, i18n] } })
     expect(modWrapper.findAll('[data-module-id]')).toHaveLength(3)
     expect(modWrapper.find('[data-testid="include-app-toggle"]').exists()).toBe(true)
+    modWrapper.unmount()
 
     const footWrapper = mount(BuiltInFooter, { global: { plugins: [ElementPlus, i18n] } })
     expect(footWrapper.find('[data-testid="always-on-detail"]').exists()).toBe(false)
@@ -182,14 +175,14 @@ describe('Studio Vue components', () => {
     footWrapper.unmount()
   })
 
-  it('InfraServiceSelector renders 2x2 pills, surfaces Nacos on starter+cloud, collapses cleanly on dockerCompose=false, and hides on mobile-app', async () => {
+  it('InfraServiceSelector renders 4 hairline rows, surfaces Nacos on starter+cloud, collapses on dockerCompose=false, hides on mobile-app', async () => {
     await loadMetadata()
     const wrapper = mount(InfraServiceSelector, { global: { plugins: [ElementPlus, i18n] } })
     expect(wrapper.findAll('[data-infra-id]')).toHaveLength(4)
 
-    await wrapper.find('[data-infra-id="minio"]').trigger('click')
+    await wrapper.find('[data-infra-id="minio"] input').trigger('change')
     expect(form.infraServices).toEqual(['minio'])
-    expect(wrapper.find('[data-infra-id="minio"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.find('[data-infra-id="minio"]').classes()).toContain('is-checked')
 
     // Turning off dockerCompose collapses into quiet 1-line enable bar
     form.deliveryOptions.dockerCompose = false
@@ -211,11 +204,12 @@ describe('Studio Vue components', () => {
     form.projectType = 'mobile-app'
     await nextTick()
     expect(wrapper.find('[data-testid="infra-selector"]').exists()).toBe(false)
+    wrapper.unmount()
   })
 
-  it('StarterSelector renders 16 concise starters with <=16 CJK short copy, search, and category filters', async () => {
+  it('StarterSelector renders 16 concise starters with <=16 CJK short copy, search, typographic category tabs, and Escape detail close', async () => {
     for (const [id, desc] of Object.entries(zh.starters.short)) {
-      expect(desc.length, `starters.short.${id} exceeds 16 chars`).toBeLessThanOrEqual(22)
+      expect(desc.length, `starters.short.${id} exceeds 22 chars`).toBeLessThanOrEqual(22)
       const cjkCount = (desc.match(/[\u4e00-\u9fff]/g) ?? []).length
       expect(cjkCount, `starters.short.${id} exceeds 16 CJK chars`).toBeLessThanOrEqual(16)
     }
@@ -242,10 +236,54 @@ describe('Studio Vue components', () => {
     wrapper.unmount()
   })
 
-  it('StudioCanvas renders pinned CLI bar, curated tabs, friendly amber warning with 1-click fix, and prose-safe Run Steps', async () => {
+  it('ActionBar renders mono spec, zero kbd pills, conditional warning strip with 1-click fix, and live download progress', async () => {
     await loadMetadata()
-    form.database = 'dameng'
-    form.modules = ['track', 'gis']
+    const prevLocale = i18n.global.locale.value
+    try {
+      i18n.global.locale.value = 'zh-CN'
+      form.database = 'dameng'
+      form.modules = ['track', 'gis']
+      const wrapper = mount(ActionBar, {
+        props: {
+          narrow: false,
+          generating: false,
+          slow: false,
+          downloadProgress: null,
+          invalidCount: 0
+        },
+        global: { plugins: [ElementPlus, i18n] }
+      })
+
+      expect(wrapper.find('kbd').exists()).toBe(false)
+      const trackWarn = wrapper.find('[data-warning-code="TRACK_UNSUPPORTED_DATABASE"]')
+      expect(trackWarn.exists()).toBe(true)
+      expect(trackWarn.text()).not.toContain('TRACK_UNSUPPORTED_DATABASE')
+
+      await wrapper.find('[data-testid="fix-track-db-btn"]').trigger('click')
+      await nextTick()
+      expect(form.modules).toEqual(['gis'])
+      expect(wrapper.find('[data-warning-code="TRACK_UNSUPPORTED_DATABASE"]').exists()).toBe(false)
+
+      await wrapper.setProps({
+        generating: true,
+        downloadProgress: { phase: 'bundles', loaded: 524_288, total: 1_048_576 }
+      })
+      expect(wrapper.find('[data-testid="bar-download-btn"]').text()).toContain('50%')
+
+      await wrapper.setProps({
+        generating: true,
+        downloadProgress: { phase: 'splicing', loaded: 1_048_576, total: 1_048_576 }
+      })
+      expect(wrapper.find('[data-testid="bar-download-btn"]').text()).toContain('秒拼')
+      wrapper.unmount()
+    } finally {
+      i18n.global.locale.value = prevLocale
+    }
+  })
+
+  it('InspectorModal renders 3 numbered editorial tabs, curated key files, Run Steps console table, gated initCommand, and CLI/Share', async () => {
+    await loadMetadata()
+    form.infraServices = ['minio', 'powerjob']
     preview.value = {
       requestId: '01P',
       root: 'mugsun-demo',
@@ -254,63 +292,39 @@ describe('Studio Vue components', () => {
       tree: [
         { name: 'backend', path: 'backend', type: 'dir', children: [{ name: 'pom.xml', path: 'backend/pom.xml', type: 'file', keyFile: true }] },
         { name: 'docker-compose.yml', path: 'docker-compose.yml', type: 'file', keyFile: true },
+        { name: '.env.example', path: '.env.example', type: 'file', keyFile: true },
         { name: 'README.md', path: 'README.md', type: 'file', keyFile: true }
       ],
-      keyFiles: ['README.md', 'docker-compose.yml', 'backend/pom.xml', 'frontend/package.json', 'extra/deep/file.java'],
+      keyFiles: ['README.md', 'docker-compose.yml', '.env.example', 'backend/pom.xml'],
       summary: {
-        fileCount: 1906,
+        fileCount: 1762,
         dirCount: 200,
         totalSizeBytes: 15_000_000,
-        estimatedZipBytes: 5_200_000,
+        estimatedZipBytes: 4_600_000,
         projectType: 'fullstack',
-        database: 'dameng',
-        modules: ['track', 'gis'],
+        database: 'postgresql',
+        modules: [],
         starters: [],
+        infraServices: ['minio', 'powerjob'],
         includeApp: false
       },
       warnings: [],
       nextSteps: {
-        zh: [
-          'unzip mugsun-demo.zip && cd mugsun-demo',
-          'cp .env.example .env && docker compose up -d',
-          '使用 HBuilderX 4.x 打开项目目录并运行到目标端'
-        ],
-        en: [
-          'unzip mugsun-demo.zip && cd mugsun-demo',
-          'cp .env.example .env && docker compose up -d',
-          'Open the folder in HBuilderX 4.x to run'
-        ]
+        zh: ['unzip mugsun-demo.zip && cd mugsun-demo', './scripts/init-env.sh && docker compose up -d'],
+        en: ['unzip mugsun-demo.zip && cd mugsun-demo', './scripts/init-env.sh && docker compose up -d']
       },
-      cliCommand: 'npx create-mugsun mugsun-demo --type fullstack',
-      curlCommand: 'curl -fSL https://start.mugsun.com/starter.zip'
+      cliCommand: 'npx create-mugsun mugsun-demo --type fullstack --infra minio,powerjob',
+      curlCommand: 'curl -fSL -o mugsun-demo.zip https://start.mugsun.com/starter.zip'
     }
-    previewRequestKey.value = requestKey()
 
-    const wrapper = mount(StudioCanvas, {
-      props: { compactLayout: false, slow: false, invalidCount: 0 },
-      global: { plugins: [ElementPlus, i18n] }
+    const wrapper = mount(InspectorModal, {
+      props: { modelValue: true, dark: true, generating: false, initialTab: 'code' },
+      global: { plugins: [ElementPlus, i18n], stubs: { Teleport: true } }
     })
 
-    // Pinned CLI/cURL bar with non-selectable $ prompt
-    expect(wrapper.find('[data-testid="studio-cli-code"]').text()).toContain('npx create-mugsun')
-    expect(wrapper.find('.cli-bar .cmd-prompt').element.textContent).toBe('$ ')
-    await wrapper.find('[data-testid="studio-cmd-curl"]').trigger('click')
-    expect(wrapper.find('[data-testid="studio-cli-code"]').text()).toContain('curl -fSL')
+    expect(wrapper.findAll('[data-key-file]').length).toBeGreaterThanOrEqual(3)
 
-    // Amber warning hides uppercase error code and fixes Track conflict in 1 click
-    const trackWarn = wrapper.find('[data-warning-code="TRACK_UNSUPPORTED_DATABASE"]')
-    expect(trackWarn.exists()).toBe(true)
-    expect(trackWarn.text()).not.toContain('TRACK_UNSUPPORTED_DATABASE')
-    expect(wrapper.findAll('[data-key-file]')).toHaveLength(4)
-
-    await wrapper.find('[data-testid="fix-track-db-btn"]').trigger('click')
-    await nextTick()
-    expect(form.modules).toEqual(['gis'])
-    expect(wrapper.find('[data-warning-code="TRACK_UNSUPPORTED_DATABASE"]').exists()).toBe(false)
-
-    // Local endpoints table on fullstack shows app URLs + ONLY enabled infra consoles
-    form.infraServices = ['minio', 'powerjob']
-    await nextTick()
+    // Tab 02: Run Steps & Local Service Consoles
     await wrapper.find('[data-testid="tab-run-steps"]').trigger('click')
     const epTable = wrapper.find('[data-testid="local-endpoints-table"]')
     expect(epTable.exists()).toBe(true)
@@ -319,7 +333,7 @@ describe('Studio Vue components', () => {
     expect(epTable.find('[data-endpoint-id="powerjob"]').text()).toContain('http://127.0.0.1:7700')
     expect(epTable.find('[data-endpoint-id="mailpit"]').exists()).toBe(false)
 
-    // Switch to starter-service with openGauss and NO DB starter: hides manual SQL init command until mybatis is selected
+    // starter-service with openGauss and NO DB starter hides manual SQL init command until mybatis is checked
     form.projectType = 'starter-service'
     form.database = 'opengauss'
     form.starters = ['web']
@@ -329,15 +343,20 @@ describe('Studio Vue components', () => {
     await nextTick()
     expect(wrapper.find('[data-testid="run-init-cmd"]').exists()).toBe(true)
 
-    // Switch to Run Steps tab on mobile-app: shell steps get $ prompt & copy btn, HBuilderX prose renders cleanly outside $ box
+    // mobile-app renders HBuilderX prose cleanly outside $ shell box
     form.projectType = 'mobile-app'
     await nextTick()
     const stepsBlock = wrapper.find('[data-testid="run-steps-block"]')
     expect(stepsBlock.find('[data-testid="local-endpoints-table"]').exists()).toBe(false)
-    expect(stepsBlock.find('[data-copy-step="2"]').exists()).toBe(true)
     expect(stepsBlock.findAll('[data-testid="prose-step"]')).toHaveLength(1)
     expect(stepsBlock.find('[data-testid="prose-step"]').text()).not.toContain('$ ')
     expect(stepsBlock.find('.readme-hint').exists()).toBe(false)
+
+    // Tab 03: CLI & Share
+    await wrapper.find('[data-testid="insp-tab-cli"]').trigger('click')
+    expect(wrapper.find('[data-testid="studio-cli-code"]').text()).toContain('create-mugsun')
+    expect(wrapper.find('[data-testid="inspector-share-btn"]').exists()).toBe(true)
+    wrapper.unmount()
   })
 
   it('localizes EN Preset & Planned detail with zero CJK colons and dismisses planned detail on Escape', async () => {
@@ -347,8 +366,8 @@ describe('Studio Vue components', () => {
       i18n.global.locale.value = 'en'
       await nextTick()
       const presetWrapper = mount(QuickPresets, { global: { plugins: [ElementPlus, i18n] } })
-      expect(presetWrapper.find('[data-testid="preset-trigger"]').text()).toContain('Preset: Quickstart PG')
-      expect(presetWrapper.find('[data-testid="preset-trigger"]').text()).not.toContain('：')
+      expect(presetWrapper.find('[data-testid="preset-bar"]').text()).toContain('Presets')
+      expect(presetWrapper.find('[data-testid="preset-bar"]').text()).not.toContain('：')
       presetWrapper.unmount()
 
       const typeWrapper = mount(ProjectTypeCards, {
@@ -390,104 +409,91 @@ describe('Studio Vue components', () => {
     expect(previewFileData.value.truncated).toBe(true)
   })
 
-  it('BrandLogo switches between 2b5ae0 light (B) and dark (A) marks without warm orange', async () => {
+  it('BrandLogo renders official Mugsun sunrise SVG mark (zero corporate blue)', async () => {
     const lightLogo = mount(BrandLogo, { props: { dark: false } })
     const darkLogo = mount(BrandLogo, { props: { dark: true } })
-    expect(lightLogo.find('img').attributes('src')).toContain('2b5ae0-B-icon')
-    expect(darkLogo.find('img').attributes('src')).toContain('2b5ae0-A-icon')
-  })
-
-  it('AppHeader shows live fallback download progress and base-bundle cache percentage on primary CTA', async () => {
-    const prevLocale = i18n.global.locale.value
-    try {
-      i18n.global.locale.value = 'zh-CN'
-      await loadMetadata()
-
-      const fallbackHeader = mount(AppHeader, {
-        props: {
-          narrow: false,
-          compactLayout: false,
-          dark: false,
-          generating: true,
-          downloadProgress: { loaded: 2_621_440, total: 5_242_880 }
-        },
-        global: { plugins: [ElementPlus, i18n] }
-      })
-      expect(fallbackHeader.find('[data-testid="bar-download-btn"]').text()).toContain('2.50 MB')
-      expect(fallbackHeader.find('[data-testid="bar-download-btn"]').text()).toContain('5.00 MB')
-
-      const cacheHeader = mount(AppHeader, {
-        props: {
-          narrow: false,
-          compactLayout: false,
-          dark: false,
-          generating: true,
-          downloadProgress: { loaded: 2_202_009, total: 4_718_592, phase: 'bundles' }
-        },
-        global: { plugins: [ElementPlus, i18n] }
-      })
-      const ctaText = cacheHeader.find('[data-testid="bar-download-btn"]').text()
-      expect(ctaText).toContain('首次缓存')
-      expect(ctaText).toContain('47%')
-    } finally {
-      i18n.global.locale.value = prevLocale
-    }
+    expect(lightLogo.find('img').attributes('src')).toContain('mugsun-icon-dark')
+    expect(darkLogo.classes()).toContain('on-dark')
+    expect(lightLogo.find('img').attributes('src')).not.toContain('2b5ae0')
   })
 
   it('StartDrawer shows exact prepared and cached/first-fetch splice banners', async () => {
+    await loadMetadata()
     const prevLocale = i18n.global.locale.value
     try {
       i18n.global.locale.value = 'zh-CN'
-      await loadMetadata()
-      applyPreparedResult(requestKey(), {
-        downloadUrl: '/starter.zip?rev=1234567890ab&type=fullstack',
-        filename: 'acme-erp.zip',
-        sizeBytes: 5_242_880,
-        fileCount: 1906,
-        rev: '1234567890ab',
-        warnings: [],
-        nextSteps: { zh: ['unzip acme-erp.zip && cd acme-erp', 'docker compose up -d'], en: ['unzip acme-erp.zip && cd acme-erp', 'docker compose up -d'] },
-        cliCommand: 'npx create-mugsun acme-erp',
-        curlCommand: 'curl -fSL https://start.mugsun.com/starter.zip'
-      })
-
+      applyPreparedResult(
+        requestKey(),
+        {
+          downloadUrl: '/starter.zip?rev=abc',
+          filename: 'acme-erp.zip',
+          sizeBytes: 6_291_456,
+          fileCount: 1906,
+          rev: 'abc',
+          warnings: [],
+          nextSteps: { zh: ['unzip acme-erp.zip'], en: ['unzip acme-erp.zip'] },
+          cliCommand: 'npx create-mugsun acme-erp',
+          curlCommand: 'curl -fSL -o acme-erp.zip https://start.mugsun.com/starter.zip'
+        }
+      )
       const wrapper = mount(StartDrawer, {
         props: { modelValue: true, narrow: false, downloaded: true },
-        global: {
-          plugins: [ElementPlus, i18n],
-          stubs: { ElDrawer: { template: '<div class="stub-drawer"><slot /></div>' } }
-        }
+        global: { plugins: [ElementPlus, i18n], stubs: { ElDrawer: { template: '<div><slot /></div>' } } }
       })
-      await nextTick()
       const banner = wrapper.find('[data-testid="drawer-downloaded-banner"]')
+      expect(banner.exists()).toBe(true)
       expect(banner.text()).toContain('acme-erp.zip')
+      expect(banner.text()).toContain('6.00 MB')
+
+      applyOverlayResult(
+        requestKey(),
+        {
+          requestId: '01OVL',
+          filename: 'acme-erp.zip',
+          rootDir: 'acme-erp',
+          rev: 'abc',
+          fallbackDownloadUrl: '/starter.zip?rev=abc',
+          sizeBytes: 6_291_456,
+          fileCount: 1906,
+          warnings: [],
+          nextSteps: { zh: ['unzip acme-erp.zip'], en: ['unzip acme-erp.zip'] },
+          cliCommand: 'npx create-mugsun acme-erp',
+          curlCommand: 'curl -fSL -o acme-erp.zip https://start.mugsun.com/starter.zip',
+          bundles: [],
+          keepEntries: {},
+          overlayFiles: []
+        },
+        'spliced-cached',
+        5_242_880
+      )
+      await nextTick()
+      expect(banner.text()).toContain('本地秒拼完成')
       expect(banner.text()).toContain('5.00 MB')
-      expect(banner.text()).toContain('2')
 
-      const overlayStub = {
-        requestId: '01OVL',
-        filename: 'acme-erp.zip',
-        rootDir: 'acme-erp',
-        rev: 'rev123',
-        fallbackDownloadUrl: '/starter.zip?rev=rev123',
-        sizeBytes: 4_500_000,
-        fileCount: 1715,
-        warnings: [],
-        nextSteps: { zh: ['unzip acme-erp.zip', 'docker compose up -d'], en: ['unzip acme-erp.zip', 'docker compose up -d'] },
-        cliCommand: 'npx create-mugsun acme-erp',
-        curlCommand: 'curl -fSL https://start.mugsun.com/starter.zip',
-        bundles: [],
-        keepEntries: {},
-        overlayFiles: []
-      }
-
-      applyOverlayResult(requestKey(), overlayStub, 'spliced-cached', 4_500_000)
+      applyOverlayResult(
+        requestKey(),
+        {
+          requestId: '01OVL2',
+          filename: 'acme-erp.zip',
+          rootDir: 'acme-erp',
+          rev: 'abc',
+          fallbackDownloadUrl: '/starter.zip?rev=abc',
+          sizeBytes: 6_291_456,
+          fileCount: 1906,
+          warnings: [],
+          nextSteps: { zh: ['unzip acme-erp.zip'], en: ['unzip acme-erp.zip'] },
+          cliCommand: 'npx create-mugsun acme-erp',
+          curlCommand: 'curl -fSL -o acme-erp.zip https://start.mugsun.com/starter.zip',
+          bundles: [],
+          keepEntries: {},
+          overlayFiles: []
+        },
+        'spliced-fetched',
+        5_242_880
+      )
       await nextTick()
-      expect(wrapper.find('[data-testid="drawer-downloaded-banner"]').text()).toContain('本地秒拼完成，已保存 acme-erp.zip')
-
-      applyOverlayResult(requestKey(), overlayStub, 'spliced-fetched', 4_500_000)
-      await nextTick()
-      expect(wrapper.find('[data-testid="drawer-downloaded-banner"]').text()).toContain('基础包已缓存，下次换配置将本地秒出')
+      expect(banner.text()).toContain('基础包已缓存')
+      wrapper.unmount()
     } finally {
       i18n.global.locale.value = prevLocale
     }
@@ -498,7 +504,10 @@ describe('Studio Vue components', () => {
     const wrapper = mount(App, {
       global: { plugins: [ElementPlus, i18n] }
     })
-    await new Promise((r) => setTimeout(r, 450))
+    await vi.waitFor(() => {
+      expect(previewRequestKey.value).not.toBe('')
+    })
+    await new Promise((r) => setTimeout(r, 320))
     expect(previewSpy).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })

@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useEventListener } from '@vueuse/core'
-import { Search, InfoFilled } from '@element-plus/icons-vue'
+import { InfoFilled } from '@element-plus/icons-vue'
 import { form, starterCategories, starters, resetDefaultStarters, clearStarters } from '@/lib/store'
 import { loc } from '@/lib/l10n'
 import type { StarterMeta } from '@/api'
@@ -60,18 +60,21 @@ function toggleInfo(id: string) {
 }
 
 useEventListener(window, 'keydown', (e: KeyboardEvent) => {
-  if (e.key === 'Escape' && expandedInfoId.value) {
+  if (e.key === 'Escape' && expandedInfoId.value && !document.querySelector('[data-testid="inspector-modal"]')) {
     expandedInfoId.value = null
   }
 })
 </script>
 
 <template>
-  <section class="rail-group" aria-labelledby="h-starters">
-    <div class="group-head">
-      <h2 id="h-starters" class="group-title">{{ t('starters.sectionTitle') }}</h2>
+  <section class="spec-sec" aria-labelledby="h-starters">
+    <div class="sec-head">
+      <span class="sec-label">
+        <span class="sec-num" aria-hidden="true">04</span>
+        <h2 id="h-starters" class="sec-title">{{ t('starters.sectionTitle') }}</h2>
+      </span>
       <div class="top-actions">
-        <span class="group-meta">{{ t('starters.selectedRatio', { n: form.starters.length, total: starters.length }) }}</span>
+        <span class="sec-meta">{{ t('starters.selectedRatio', { n: form.starters.length, total: starters.length }) }}</span>
         <span class="sep" aria-hidden="true">·</span>
         <button type="button" class="text-action" @click="resetDefaultStarters">{{ t('starters.resetDefault') }}</button>
         <span class="sep" aria-hidden="true">·</span>
@@ -79,22 +82,22 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
       </div>
     </div>
 
+    <!-- 建筑底线搜索框 -->
     <div class="search-row">
       <el-input
         v-model="query"
-        size="small"
         clearable
-        :prefix-icon="Search"
         :placeholder="t('starters.searchPlaceholder')"
         data-testid="starter-search-input"
       />
     </div>
 
-    <div class="cat-pills" role="tablist" :aria-label="t('starters.sectionTitle')">
+    <!-- 纯排版分类索引（零药丸盒，激活态仅 2px 日出琥珀下划线） -->
+    <div class="cat-bar" role="tablist" :aria-label="t('starters.sectionTitle')">
       <button
         type="button"
         role="tab"
-        class="cat-pill"
+        class="cat-link"
         :class="{ active: activeCategory === 'all' }"
         :aria-selected="activeCategory === 'all'"
         data-testid="starter-cat-all"
@@ -102,65 +105,78 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
       >
         {{ t('starters.allCategories') }}
       </button>
-      <button
-        v-for="cat in starterCategories"
-        :key="cat.id"
-        type="button"
-        role="tab"
-        class="cat-pill"
-        :class="{ active: activeCategory === cat.id }"
-        :aria-selected="activeCategory === cat.id"
-        :data-testid="`starter-cat-${cat.id}`"
-        @click="activeCategory = cat.id"
-      >
-        {{ categoryShortName(cat.id, cat.name) }}
-      </button>
+      <template v-for="cat in starterCategories" :key="cat.id">
+        <span class="cat-slash" aria-hidden="true">/</span>
+        <button
+          type="button"
+          role="tab"
+          class="cat-link"
+          :class="{ active: activeCategory === cat.id }"
+          :aria-selected="activeCategory === cat.id"
+          :data-testid="`starter-cat-${cat.id}`"
+          @click="activeCategory = cat.id"
+        >
+          {{ categoryShortName(cat.id, cat.name) }}
+        </button>
+      </template>
     </div>
 
     <p v-if="form.starters.length === 0" class="empty-note">{{ t('starters.emptyHint') }}</p>
 
     <div v-if="filteredStarters.length === 0" class="no-match">{{ t('starters.noMatch') }}</div>
 
-    <!-- 单列无框发丝线开关列表：零孤儿网格空位 -->
+    <!-- 单列无框发丝线锐利方块复选列表 -->
     <div v-else class="starter-list">
       <div v-for="s in filteredStarters" :key="s.id" class="starter-item">
         <label
-          class="toggle-row"
-          :class="{ on: form.starters.includes(s.id) }"
+          class="check-row"
+          :class="{ 'is-checked': form.starters.includes(s.id) }"
           :title="`${s.artifactId} — ${L(s.description)}`"
           :data-starter-id="s.id"
         >
           <input
             type="checkbox"
-            role="switch"
             class="sr-only"
             :checked="form.starters.includes(s.id)"
             @change="toggleStarter(s.id)"
           />
-          <span class="toggle-info">
-            <span class="toggle-top">
-              <span class="toggle-name">{{ starterTitle(s) }}</span>
-              <span
-                v-if="primaryTag(s)"
-                class="stag"
-                :class="{ warn: primaryTag(s)!.warn }"
-                :title="primaryTag(s)!.tip"
+          <span class="check-left">
+            <span class="sq-check" :class="{ checked: form.starters.includes(s.id) }" aria-hidden="true">
+              <svg
+                v-if="form.starters.includes(s.id)"
+                width="10"
+                height="10"
+                viewBox="0 0 12 12"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="square"
               >
-                {{ primaryTag(s)!.label }}
-              </span>
-              <button
-                type="button"
-                class="info-btn"
-                :aria-expanded="expandedInfoId === s.id"
-                :aria-label="L(s.name)"
-                @click.prevent.stop="toggleInfo(s.id)"
-              >
-                <el-icon :size="12" aria-hidden="true"><InfoFilled /></el-icon>
-              </button>
+                <polyline points="2 6.5 4.8 9.2 10 3" />
+              </svg>
             </span>
-            <span class="toggle-desc">{{ starterShortDesc(s) }}</span>
+            <span class="row-name">{{ starterTitle(s) }}</span>
+            <span class="row-sub">{{ starterShortDesc(s) }}</span>
           </span>
-          <span class="switch" :class="{ on: form.starters.includes(s.id) }" aria-hidden="true" />
+          <span class="row-right-group">
+            <span
+              v-if="primaryTag(s)"
+              class="stag"
+              :class="{ warn: primaryTag(s)!.warn }"
+              :title="primaryTag(s)!.tip"
+            >
+              {{ primaryTag(s)!.label }}
+            </span>
+            <button
+              type="button"
+              class="info-btn"
+              :aria-expanded="expandedInfoId === s.id"
+              :aria-label="L(s.name)"
+              @click.prevent.stop="toggleInfo(s.id)"
+            >
+              <el-icon :size="12" aria-hidden="true"><InfoFilled /></el-icon>
+            </button>
+          </span>
         </label>
 
         <div v-if="expandedInfoId === s.id" class="starter-detail">
@@ -174,26 +190,40 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 </template>
 
 <style scoped>
-.rail-group {
+.spec-sec {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
 }
 
-.group-head {
+.sec-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 
-.group-title {
-  margin: 0;
+.sec-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 9px;
+}
+
+.sec-num {
+  font-family: var(--mono);
   font-size: 12px;
+  font-weight: 500;
+  color: var(--sun-pale);
+  font-variant-numeric: tabular-nums;
+}
+
+.sec-title {
+  margin: 0;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--text-2);
+  color: var(--ink);
   letter-spacing: 0.02em;
 }
 
@@ -204,15 +234,15 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   font-size: 12px;
 }
 
-.group-meta {
+.sec-meta {
   font-family: var(--mono);
   font-size: 12px;
-  color: var(--text-3);
+  color: var(--faint);
   font-variant-numeric: tabular-nums;
 }
 
 .sep {
-  color: var(--border-hover);
+  color: var(--line-2);
 }
 
 .text-action {
@@ -223,12 +253,12 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   font-family: var(--sans);
   font-size: 12px;
   font-weight: 500;
-  color: var(--brand-accent);
+  color: var(--sun-pale);
   cursor: pointer;
 }
 
 .text-action.muted {
-  color: var(--text-3);
+  color: var(--faint);
   font-weight: 400;
 }
 
@@ -236,119 +266,161 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   text-decoration: underline;
 }
 
-.search-row :deep(.el-input__wrapper) {
-  min-height: 32px;
+.search-row :deep(.el-input__inner) {
+  font-family: var(--mono);
+  font-size: 13px;
 }
 
-.cat-pills {
+.cat-bar {
   display: flex;
+  align-items: baseline;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px 12px;
+  border-bottom: 1px solid var(--line);
 }
 
-.cat-pill {
+.cat-link {
   appearance: none;
-  height: 26px;
-  padding: 0 9px;
-  border-radius: 5px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-2);
+  border: 0;
+  background: transparent;
+  padding: 0 0 8px;
+  border-bottom: 2px solid transparent;
   font-family: var(--sans);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--mute);
   cursor: pointer;
-  transition: border-color 0.14s, color 0.14s, background-color 0.14s;
+  margin-bottom: -1px;
+  transition: color 0.14s, border-color 0.14s;
 }
 
-.cat-pill:hover:not(.active) {
-  border-color: var(--border-hover);
-  color: var(--text-1);
+.cat-link:hover:not(.active) {
+  color: var(--ink);
 }
 
-.cat-pill.active {
-  background: var(--bg-muted);
-  border-color: var(--border-input);
-  color: var(--text-1);
+.cat-link.active {
+  color: var(--ink);
   font-weight: 600;
+  border-bottom-color: var(--sun-pale);
+}
+
+.cat-slash {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--line-2);
+  user-select: none;
 }
 
 .empty-note {
   margin: 0;
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: var(--info-bg);
-  border: 1px solid var(--info-border);
-  color: var(--info-text);
+  padding: 8px 12px;
+  border-left: 2px solid var(--accent-rule);
+  background: var(--well);
+  color: var(--mute);
   font-size: 12px;
   line-height: 1.45;
 }
 
 .no-match {
-  padding: 14px 0;
+  padding: 18px 0;
   font-size: 12px;
-  color: var(--text-3);
+  color: var(--faint);
   text-align: center;
 }
 
 .starter-list {
-  border-top: 1px solid var(--border);
+  max-height: 460px;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .starter-item {
-  border-bottom: 1px solid var(--border-soft);
+  border-bottom: 1px solid var(--line);
 }
 
-.starter-item:last-child {
-  border-bottom: 0;
-}
-
-.toggle-row {
+.check-row {
   position: relative;
-  padding: 8px 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
+  padding: 10px 0;
   cursor: pointer;
 }
 
-.toggle-row:has(input:focus-visible) {
+.check-row:has(input:focus-visible) {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
-  border-radius: 4px;
+  outline-offset: -2px;
 }
 
-.toggle-info {
+.check-left {
+  display: grid;
+  grid-template-columns: 14px 128px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
   min-width: 0;
   flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
 }
 
-.toggle-top {
-  display: flex;
+.sq-check {
+  width: 14px;
+  height: 14px;
+  border-radius: 1px;
+  border: 1.5px solid var(--line-2);
+  background: transparent;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.12s, border-color 0.12s;
+}
+
+.check-row:hover .sq-check:not(.checked) {
+  border-color: var(--ink);
+}
+
+.sq-check.checked {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+}
+
+.row-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.check-row.is-checked .row-name {
+  font-weight: 600;
+}
+
+.row-sub {
+  font-size: 12px;
+  color: var(--faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row-right-group {
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-
-.toggle-name {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-1);
-  line-height: 1.35;
+  flex: none;
 }
 
 .stag {
   font-family: var(--mono);
   font-size: 12px;
-  color: var(--text-3);
-  line-height: 1.2;
+  color: var(--faint);
 }
 
 .stag.warn {
-  color: var(--warn-text);
+  color: var(--sun-pale);
 }
 
 .info-btn {
@@ -356,64 +428,22 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   border: 0;
   background: transparent;
   padding: 2px;
-  color: var(--text-3);
+  color: var(--faint);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  border-radius: 4px;
 }
 
 .info-btn:hover {
-  color: var(--text-1);
-}
-
-.toggle-desc {
-  font-size: 12px;
-  color: var(--text-3);
-  line-height: 1.4;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.switch {
-  width: 32px;
-  height: 18px;
-  border-radius: 99px;
-  background: var(--border-input);
-  position: relative;
-  flex: none;
-  transition: background-color 0.15s;
-}
-
-.switch::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--switch-thumb-off);
-  transition: transform 0.15s, background-color 0.15s;
-}
-
-.switch.on {
-  background: var(--brand);
-}
-
-.switch.on::after {
-  transform: translateX(14px);
-  background: #ffffff;
+  color: var(--ink);
 }
 
 .starter-detail {
-  margin: 0 0 8px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg);
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  background: var(--well);
+  border-left: 2px solid var(--accent-rule);
   font-size: 12px;
   display: flex;
   flex-direction: column;
@@ -423,18 +453,36 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 .detail-art {
   font-family: var(--mono);
   font-size: 12px;
-  color: var(--text-2);
+  color: var(--ink);
 }
 
 .detail-desc {
   margin: 0;
-  color: var(--text-2);
+  color: var(--mute);
   line-height: 1.45;
 }
 
 .detail-note {
   margin: 0;
-  color: var(--text-3);
+  color: var(--faint);
   line-height: 1.45;
+}
+
+@media (max-width: 639px) {
+  .starter-list {
+    max-height: none;
+  }
+  .check-left {
+    grid-template-columns: 14px minmax(0, 1fr);
+    gap: 2px 10px;
+  }
+  .sq-check {
+    grid-row: 1 / 3;
+    align-self: start;
+    margin-top: 3px;
+  }
+  .row-sub {
+    grid-column: 2;
+  }
 }
 </style>

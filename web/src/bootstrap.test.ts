@@ -34,7 +34,7 @@ describe('bootstrap', () => {
     expect(root.textContent).toBe('<img src=x onerror=alert(1)>')
   })
 
-  it('injects theme-aware boot error CSS once and aligns with index.html anti-FOUC script', async () => {
+  it('injects docs.mugsun.com 3-color boot error CSS once and aligns with index.html anti-FOUC script', async () => {
     const match = /<script>([\s\S]*?)<\/script>/.exec(indexHtml)
     expect(match).not.toBeNull()
     localStorage.setItem('start-mugsun-theme', 'dark')
@@ -50,9 +50,9 @@ describe('bootstrap', () => {
     })
     expect(document.head.querySelectorAll('style#boot-error-style')).toHaveLength(1)
     expect(document.getElementById('boot-error-style')!.textContent).toBe(BOOT_ERROR_CSS)
-    expect(BOOT_ERROR_CSS).toContain('#f7f8fa')
-    expect(BOOT_ERROR_CSS).toContain('#0a0d13')
-    expect(BOOT_ERROR_CSS).toContain('#2b5ae0')
-    expect(BOOT_ERROR_CSS).toContain('#3864df')
+    expect(BOOT_ERROR_CSS).toContain('#f4f3f0')
+    expect(BOOT_ERROR_CSS).toContain('#070707')
+    expect(BOOT_ERROR_CSS).toContain('#b4501c')
+    expect(BOOT_ERROR_CSS).toContain('#f9901f')
   })
 })

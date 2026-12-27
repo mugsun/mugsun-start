@@ -22,9 +22,9 @@ Mugsun 开源生态的官方项目脚手架生成器（[start.mugsun.com](https:
 ## 核心特性
 
 - **零 Spring Initializr，自举 Spring Boot 4 + Jackson 3**：生成服务基于 JDK 21、Spring Boot `4.1.3`、Jackson 3（`tools.jackson.*`）与 Maven Central `com.mugsun:mugsun-bom:1.0.0` 构建，无状态、零数据库依赖。
-- **单一真源（Single Source of Truth）**：所有平台版本、工程形态、可选模块裁剪规则、7 大数据库方言、16 个 Starter 与 5 项可选本地容器服务统一声明在 [`catalog/catalog.json`](./catalog/catalog.json)（v1.1.0），由服务端、Web Studio 与 CLI 共享。
+- **单一真源（Single Source of Truth）**：所有平台版本、工程形态、可选模块裁剪规则、7 大数据库方言、16 个 Starter 与 5 项可选本地容器服务统一声明在 [`catalog/catalog.json`](./catalog/catalog.json)（v1.1.0），由服务端、Web 规格单与 CLI 共享。
 - **7 大数据库方言与可选本地容器编排**：支持 PostgreSQL 16、MySQL 8.4、达梦 DM8、openGauss 6、人大金仓 KingbaseES 9、Oracle 23 与 SQL Server 2022；按需勾选 RustFS（S3/MinIO 兼容）、PowerJob 5.1、可观测 5 件套、Mailpit 或 Nacos 3，生成 `!test & !prod` 隔离配置与幂等 `scripts/init-env.sh` 零弱口令初始化脚本。
-- **实时产物双屏工作室（Live-Artifact Split Studio）**：通过 `POST /api/v1/preview` 与 `POST /api/v1/preview/file`（关键文件同轮预热缓存）实时浏览目录树、语法高亮源码、行级差异徽章与冲突提示。
+- **官网同源瑞士规格单与全画幅工程检视器**：与 [`docs.mugsun.com`](https://docs.mugsun.com/) 共用官方朝阳标识与三色体系（纯白/暖石/墨黑与暗黑曜石/琥珀金，无蓝灰卡片墙），一屏双栏细线完成配置；通过全画幅检视器实时查看 `POST /api/v1/preview` 与缓存加速的 `POST /api/v1/preview/file` 语法高亮源码、左栏金线差异、启动步骤、本地服务入口及 CLI/分享链接。
 - **浏览器端秒拼 + 三端一致**：支持 Web Worker 零重压分片拼接（`/api/v1/bundles/*` + `/api/v1/generate/overlay`）、原生下载预热（`/api/v1/generate/prepare`）、单 IP 频控保护，以及 Web、`curl /starter.zip`、`npx create-mugsun` 三端一致契约。
 
 ## 架构与目录
@@ -34,7 +34,7 @@ Mugsun 开源生态的官方项目脚手架生成器（[start.mugsun.com](https:
 | [`catalog/catalog.json`](./catalog/catalog.json) | 声明式元数据单一真源（v1.1.0） |
 | [`docs/api-contract.md`](./docs/api-contract.md) | HTTP API、请求校验、错误规范与 CLI 参数映射契约 |
 | `server/` | Java 21 + Spring Boot 4.1.3 无状态生成服务（默认 `:8090`） |
-| `web/` | Vue 3 + TypeScript + Element Plus 实时产物双屏工作室（开发默认 `:3093`） |
+| `web/` | Vue 3 + TypeScript 瑞士印刷工程规格单与全画幅检视器（官网同源三色朝阳体系，开发默认 `:3093`） |
 | `cli/` | TypeScript 薄客户端 `create-mugsun`（动态消费 `/api/v1/metadata` 并解压 `/starter.zip`） |
 | `deploy/` | 非 root 只读单容器 `Dockerfile`、`docker-compose.yml` 与上游归档打包脚本 |
 

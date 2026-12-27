@@ -24,8 +24,8 @@ The official project scaffold generator for the Mugsun open-source ecosystem ([s
 - **Zero Spring Initializr, Boot 4 + Jackson 3 Dogfooding**: Stateless Java 21 + Spring Boot `4.1.3` + Jackson 3 (`tools.jackson.*`) generator built directly on `com.mugsun:mugsun-bom:1.0.0` with zero database or session state.
 - **Single Source of Truth**: Platform versions, project types, module pruning globs, 7 database dialects, 16 `mugsun-core` starters, and 5 optional local container services live in [`catalog/catalog.json`](./catalog/catalog.json) (`v1.1.0`) and drive `server/`, `web/`, and `cli/`.
 - **7 Database Dialects & Optional Local Containers**: PostgreSQL 16, MySQL 8.4, Dameng DM8, openGauss 6, KingbaseES 9, Oracle 23, and SQL Server 2022, plus optional RustFS (S3/MinIO-compatible), PowerJob 5.1, 5-container Observability stack, Mailpit, and Nacos 3 with `!test & !prod` profile isolation and idempotent `scripts/init-env.sh` secret bootstrapping.
-- **Live-Artifact Split Studio**: Inspect generated directory trees, syntax-highlighted source files, line-level diff badges, and compatibility warnings via `POST /api/v1/preview` and cached `POST /api/v1/preview/file` before downloading.
-- **Browser-Side Zero-Recompression Splicing & Unified Web + REST + CLI**: Web Worker ZIP splicing (`/api/v1/bundles/*` + `/api/v1/generate/overlay`), prepared native downloads (`/api/v1/generate/prepare`), per-IP rate limiting, and one generation contract across the Web Studio, `curl /starter.zip`, and `npx create-mugsun`.
+- **Swiss Editorial Specification Sheet & Full-Canvas Inspector**: Shares [`docs.mugsun.com`](https://docs.mugsun.com/en/)'s official Mugsun sunrise mark and 3-color editorial system (pure white / warm stone / ink black & obsidian / sunrise gold, zero blue-and-slate card walls), paired with a full-canvas Inspector modal (`Source & Tree`, `Run Steps`, `CLI & Share`) backed by `POST /api/v1/preview` and cached `POST /api/v1/preview/file`.
+- **Browser-Side Zero-Recompression Splicing & Unified Web + REST + CLI**: Web Worker ZIP splicing (`/api/v1/bundles/*` + `/api/v1/generate/overlay`), prepared native downloads (`/api/v1/generate/prepare`), per-IP rate limiting, and one generation contract across the Web UI, `curl /starter.zip`, and `npx create-mugsun`.
 
 ## Layout
 
@@ -34,7 +34,7 @@ The official project scaffold generator for the Mugsun open-source ecosystem ([s
 | [`catalog/catalog.json`](./catalog/catalog.json) | Declarative metadata single source of truth (`v1.1.0`) |
 | [`docs/api-contract.md`](./docs/api-contract.md) | Exact HTTP API, validation, error envelope, and CLI mapping contract |
 | `server/` | Java 21 + Spring Boot 4.1.3 stateless generator service (default `:8090`) |
-| `web/` | Vue 3 + TypeScript + Element Plus Live-Artifact Split Studio (default dev `:3093`) |
+| `web/` | Vue 3 + TypeScript Swiss Editorial Specification Sheet & Full-Canvas Inspector (default dev `:3093`) |
 | `cli/` | Thin TypeScript CLI `create-mugsun` consuming `/api/v1/metadata` and `/starter.zip` |
 | `deploy/` | Non-root read-only single-container `Dockerfile`, `docker-compose.yml`, and upstream archive packager |
 

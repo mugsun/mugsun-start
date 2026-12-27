@@ -5,17 +5,21 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="alternate icon" href="/favicon.ico" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#ffffff" />
     <title>start.mugsun.com</title>
     <style>
       html { background: #ffffff; }
-      html.dark { background: #0a0d13; }
+      html.dark { background: #070707; }
     </style>
     <script>
       // 首帧前应用深浅色，避免闪烁（与 useDark 的 storageKey 一致）
       try {
         var s = localStorage.getItem('start-mugsun-theme')
-        if (s === 'dark' || ((!s || s === 'auto') && matchMedia('(prefers-color-scheme: dark)').matches)) {
+        var isDark = s === 'dark' || ((!s || s === 'auto') && matchMedia('(prefers-color-scheme: dark)').matches)
+        if (isDark) {
           document.documentElement.classList.add('dark')
+          var m = document.querySelector('meta[name="theme-color"]')
+          if (m) m.setAttribute('content', '#070707')
         } else if (s === 'light') {
           document.documentElement.classList.add('light')
         }

@@ -38,6 +38,10 @@
 
 ### Changed
 
+- 重塑 `web/` 为与 `docs.mugsun.com` 同源的瑞士印刷「建筑规格单」与全画幅
+  工程检视器：启用官方朝阳标识与亮暗三色体系（纯白/暖石/墨黑、曜石/琥珀金，
+  禁绝蓝灰卡片与滑块），提供底部操作坞、三页签检视器（源码与目录/启动步骤/
+  CLI 与分享）及 `theme.test.ts` 反模板色值与 WCAG AA 守卫。
 - 新增根 `.dockerignore` 压缩构建上下文并保护 `--ignore-scripts` 缓存，更新
   `deploy/docker-compose.yml` 与中英文 README、`AGENTS.md`、`docs/api-contract.md`
   至 v1.1.0，并打磨暗色浮层质感、柔和关闭态开关与移动端坐标间距。

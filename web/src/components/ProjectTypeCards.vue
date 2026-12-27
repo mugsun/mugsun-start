@@ -2,9 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onClickOutside, useEventListener } from '@vueuse/core'
-import { ArrowDown, ArrowUp } from '@element-plus/icons-vue'
 import type { FutureExtensionMeta, ProjectTypeMeta } from '@/api'
-import { metadata } from '@/lib/store'
 import { loc } from '@/lib/l10n'
 
 const props = defineProps<{
@@ -29,7 +27,7 @@ onClickOutside(
 )
 
 useEventListener(window, 'keydown', (e: KeyboardEvent) => {
-  if (e.key === 'Escape' && showPlannedDetail.value) {
+  if (e.key === 'Escape' && showPlannedDetail.value && !document.querySelector('[data-testid="inspector-modal"]')) {
     showPlannedDetail.value = false
     plannedTriggerRef.value?.focus()
   }
@@ -47,14 +45,6 @@ function displayDesc(ty: ProjectTypeMeta): string {
 
 const activeType = computed(() => props.types.find((ty) => ty.id === model.value) ?? props.types[0] ?? null)
 
-const platformMeta = computed(() => {
-  const p = metadata.value?.platform
-  if (!p) return ''
-  return `v${p.mugsunCoreVersion} · JDK ${p.javaVersion}`
-})
-
-const segCols = computed(() => Math.min(Math.max(props.types.length, 1), 5))
-
 const plannedItems = computed(() =>
   props.plannedTypes.map((pt) => ({
     id: pt.id,
@@ -66,10 +56,23 @@ const plannedItems = computed(() =>
 </script>
 
 <template>
-  <section class="rail-group" aria-labelledby="h-type">
-    <div class="group-head">
-      <h2 id="h-type" class="group-title">{{ t('type.sectionTitle') }}</h2>
-      <span v-if="platformMeta" class="group-meta">{{ platformMeta }}</span>
+  <section class="spec-sec" aria-labelledby="h-type">
+    <div class="sec-head">
+      <span class="sec-label">
+        <span class="sec-num" aria-hidden="true">01</span>
+        <h2 id="h-type" class="sec-title">{{ t('type.sectionTitle') }}</h2>
+      </span>
+      <button
+        v-if="plannedItems.length"
+        ref="plannedTriggerRef"
+        type="button"
+        class="sec-meta-btn"
+        data-testid="toggle-planned"
+        :aria-expanded="showPlannedDetail"
+        @click="showPlannedDetail = !showPlannedDetail"
+      >
+        {{ t('type.plannedBadge') }}
+      </button>
     </div>
 
     <div v-if="loading && !types.length" class="seg-skeleton">
@@ -79,8 +82,7 @@ const plannedItems = computed(() =>
     <el-radio-group
       v-else
       v-model="model"
-      class="segmented"
-      :style="{ '--seg-cols': segCols }"
+      class="type-tabs"
       :aria-label="t('type.sectionTitle')"
     >
       <el-radio
@@ -88,31 +90,14 @@ const plannedItems = computed(() =>
         :key="ty.id"
         :value="ty.id"
         :data-project-type="ty.id"
-        class="seg-item"
+        class="type-tab"
         :class="{ active: model === ty.id }"
       >
         {{ displayTitle(ty) }}
       </el-radio>
     </el-radio-group>
 
-    <div class="caption-row">
-      <p v-if="activeType" class="rail-caption">{{ displayDesc(activeType) }}</p>
-      <button
-        v-if="plannedItems.length"
-        ref="plannedTriggerRef"
-        type="button"
-        class="planned-strip"
-        data-testid="toggle-planned"
-        :aria-expanded="showPlannedDetail"
-        @click="showPlannedDetail = !showPlannedDetail"
-      >
-        <span>{{ t('type.plannedBadge') }}</span>
-        <el-icon :size="12" aria-hidden="true">
-          <ArrowUp v-if="showPlannedDetail" />
-          <ArrowDown v-else />
-        </el-icon>
-      </button>
-    </div>
+    <p v-if="activeType" class="type-desc">{{ displayDesc(activeType) }}</p>
 
     <div
       v-if="showPlannedDetail && plannedItems.length"
@@ -136,133 +121,128 @@ const plannedItems = computed(() =>
 </template>
 
 <style scoped>
-.rail-group {
+.spec-sec {
   min-width: 0;
 }
 
-.group-head {
+.sec-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: 12px;
+  margin-bottom: 14px;
 }
 
-.group-title {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-2);
-  letter-spacing: 0.02em;
+.sec-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 9px;
 }
 
-.group-meta {
+.sec-num {
   font-family: var(--mono);
   font-size: 12px;
-  color: var(--text-3);
+  font-weight: 500;
+  color: var(--sun-pale);
   font-variant-numeric: tabular-nums;
 }
 
-.segmented {
-  display: grid;
-  grid-template-columns: repeat(var(--seg-cols, 4), minmax(0, 1fr));
-  padding: 3px;
-  border-radius: 7px;
-  background: var(--bg-muted);
-  gap: 2px;
-  width: 100%;
-}
-
-.seg-item.el-radio {
-  position: relative;
-  width: 100%;
-  height: 30px;
+.sec-title {
   margin: 0;
-  padding: 0 6px;
-  border-radius: 5px;
-  border: 1px solid transparent;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: 0.02em;
+}
+
+.sec-meta-btn {
+  appearance: none;
+  border: 0;
   background: transparent;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  padding: 0;
+  font-family: var(--sans);
+  font-size: 12px;
+  color: var(--faint);
+  cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.14s, color 0.14s, border-color 0.14s;
+  transition: color 0.14s;
 }
 
-.seg-item.el-radio:hover:not(.active) {
-  color: var(--text-1);
+.sec-meta-btn:hover {
+  color: var(--ink);
 }
 
-.seg-item.active {
-  background: var(--bg);
-  border-color: var(--border);
+.type-tabs {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 28px;
+  border-bottom: 1px solid var(--line);
+  width: 100%;
 }
 
-.seg-item :deep(.el-radio__input) {
+.type-tab.el-radio {
+  position: relative;
+  height: auto;
+  margin: 0;
+  padding: 0 0 10px;
+  white-space: nowrap;
+  border: 0;
+  background: transparent;
+}
+
+.type-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--accent-rule);
+}
+
+.type-tab :deep(.el-radio__input) {
   position: absolute;
   opacity: 0;
   pointer-events: none;
 }
 
-.seg-item :deep(.el-radio__label) {
+.type-tab :deep(.el-radio__label) {
   padding: 0;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
-  color: var(--text-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.seg-item.active :deep(.el-radio__label) {
-  color: var(--text-1);
-  font-weight: 600;
-}
-
-.seg-item:has(input:focus-visible) {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
-}
-
-.caption-row {
-  margin-top: 7px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.rail-caption {
-  margin: 0;
-  font-size: 12px;
-  color: var(--text-3);
-  line-height: 1.45;
-}
-
-.planned-strip {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  padding: 0;
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-family: var(--sans);
-  font-size: 12px;
-  color: var(--text-3);
-  cursor: pointer;
+  color: var(--mute);
+  line-height: 1.4;
   transition: color 0.14s;
 }
 
-.planned-strip:hover {
-  color: var(--text-1);
+.type-tab:hover :deep(.el-radio__label) {
+  color: var(--ink);
+}
+
+.type-tab.active :deep(.el-radio__label) {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.type-tab:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.type-desc {
+  margin: 11px 0 0;
+  font-size: 13px;
+  color: var(--mute);
+  line-height: 1.5;
 }
 
 .planned-detail {
-  margin-top: 8px;
-  padding: 10px 12px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg);
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--accent-rule);
+  background: var(--well);
   font-size: 12px;
 }
 
@@ -272,29 +252,35 @@ const plannedItems = computed(() =>
   gap: 8px;
   flex-wrap: wrap;
   margin-bottom: 4px;
-  color: var(--text-1);
+  color: var(--ink);
 }
 
 .planned-title code {
   font-family: var(--mono);
   font-size: 12px;
-  color: var(--text-3);
+  color: var(--faint);
 }
 
 .planned-note {
   margin: 0 0 6px;
-  color: var(--text-2);
+  color: var(--mute);
   line-height: 1.5;
 }
 
 .planned-caps {
   margin: 0;
-  color: var(--text-3);
+  color: var(--faint);
   line-height: 1.5;
 }
 
 .planned-caps code {
   font-family: var(--mono);
-  color: var(--text-2);
+  color: var(--mute);
+}
+
+@media (max-width: 639px) {
+  .type-tabs {
+    gap: 6px 20px;
+  }
 }
 </style>

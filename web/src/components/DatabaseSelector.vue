@@ -3,7 +3,6 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useClipboard } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
-import { ArrowDown, ArrowUp, DocumentCopy } from '@element-plus/icons-vue'
 import type { DatabaseMeta } from '@/api'
 import { loc } from '@/lib/l10n'
 
@@ -73,68 +72,61 @@ async function copyInitHint(text: string) {
 </script>
 
 <template>
-  <section class="rail-group" :class="{ 'is-dimmed': dimmed }" aria-labelledby="h-db">
-    <div class="group-head">
-      <h2 id="h-db" class="group-title">{{ t('db.label') }}</h2>
-      <span class="group-meta">
+  <section class="spec-sec" :class="{ 'is-dimmed': dimmed }" aria-labelledby="h-db">
+    <div class="sec-head">
+      <span class="sec-label">
+        <span class="sec-num" aria-hidden="true">03</span>
+        <h2 id="h-db" class="sec-title">{{ t('db.label') }}</h2>
+      </span>
+      <span class="sec-meta">
         {{ dimmed ? t('db.metaNeedsStarter') : t('db.metaSeven', { n: databases.length }) }}
       </span>
     </div>
 
     <p v-if="dimmed" class="dim-note" data-testid="db-dim-note">{{ t('db.dimNote') }}</p>
 
-    <el-radio-group v-model="model" class="db-group" :aria-label="t('db.label')">
-      <div class="db-grid primary-grid">
-        <el-radio
-          v-for="db in primaryDbs"
-          :key="db.id"
-          :value="db.id"
-          :data-db-id="db.id"
-          class="db-opt"
-          :class="{ active: model === db.id }"
-        >
-          <span class="db-opt-name">
-            <span class="db-name-text">{{ dbName(db) }}</span>
-            <span v-if="model === db.id" class="active-dot" aria-hidden="true" />
-          </span>
-          <span class="db-opt-sub">{{ dbShortDesc(db) }}</span>
-        </el-radio>
-      </div>
+    <!-- 语法 2：无框发丝线行列表，选中态仅 2px 左侧日出琥珀竖线 + 墨色加粗，零背景色盒 -->
+    <el-radio-group v-model="model" class="rule-list" :aria-label="t('db.label')">
+      <el-radio
+        v-for="db in primaryDbs"
+        :key="db.id"
+        :value="db.id"
+        :data-db-id="db.id"
+        class="db-row"
+        :class="{ active: model === db.id }"
+      >
+        <span class="db-name">{{ dbName(db) }}</span>
+        <span class="db-note">{{ dbShortDesc(db) }}</span>
+      </el-radio>
 
-      <!-- 展开的其余 4 种方言，紧贴主网格下方；切换按钮严格位于网格下方 -->
-      <div v-if="showMore && secondaryDbs.length" class="db-grid secondary-grid" data-testid="more-dbs-grid">
+      <template v-if="showMore && secondaryDbs.length">
         <el-radio
           v-for="db in secondaryDbs"
           :key="db.id"
           :value="db.id"
           :data-db-id="db.id"
-          class="db-opt"
+          class="db-row secondary"
           :class="{ active: model === db.id }"
+          data-secondary-db="true"
         >
-          <span class="db-opt-name">
-            <span class="db-name-text">{{ dbName(db) }}</span>
-            <span v-if="model === db.id" class="active-dot" aria-hidden="true" />
-          </span>
-          <span class="db-opt-sub">{{ dbShortDesc(db) }}</span>
+          <span class="db-name">{{ dbName(db) }}</span>
+          <span class="db-note">{{ dbShortDesc(db) }}</span>
         </el-radio>
-      </div>
+      </template>
     </el-radio-group>
 
-    <div v-if="secondaryDbs.length" class="db-more-bar">
+    <div v-if="secondaryDbs.length" class="db-more">
       <span v-if="!showMore" class="db-more-preview" :title="secondaryPreviewNames">{{ secondaryPreviewNames }}</span>
       <span v-else class="db-more-preview" />
       <button
         type="button"
-        class="more-toggle"
+        class="inline-trigger"
         data-testid="toggle-more-dbs"
         :aria-expanded="showMore"
         @click="showMore = !showMore"
       >
         <span>{{ showMore ? t('db.moreCollapse') : t('db.moreToggle', { n: secondaryDbs.length }) }}</span>
-        <el-icon :size="12" aria-hidden="true">
-          <ArrowUp v-if="showMore" />
-          <ArrowDown v-else />
-        </el-icon>
+        <span aria-hidden="true">{{ showMore ? '▾' : '▸' }}</span>
       </button>
     </div>
 
@@ -148,8 +140,7 @@ async function copyInitHint(text: string) {
           :aria-label="t('studio.copyCmd')"
           @click="copyInitHint(loc(selectedDb.initCommandHint, locale))"
         >
-          <el-icon :size="12" aria-hidden="true"><DocumentCopy /></el-icon>
-          <span>{{ t('studio.copyCmd') }}</span>
+          {{ t('studio.copyCmd') }}
         </button>
       </div>
       <div class="hint-code-wrap">
@@ -160,201 +151,192 @@ async function copyInitHint(text: string) {
 </template>
 
 <style scoped>
-.rail-group {
+.spec-sec {
   min-width: 0;
   transition: opacity 0.16s;
 }
 
-.rail-group.is-dimmed {
-  opacity: 0.65;
+.spec-sec.is-dimmed {
+  opacity: 0.58;
 }
 
-.rail-group.is-dimmed:hover,
-.rail-group.is-dimmed:focus-within {
+.spec-sec.is-dimmed:hover,
+.spec-sec.is-dimmed:focus-within {
   opacity: 1;
 }
 
-.group-head {
+.sec-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: 12px;
+  margin-bottom: 14px;
 }
 
-.group-title {
-  margin: 0;
+.sec-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 9px;
+}
+
+.sec-num {
+  font-family: var(--mono);
   font-size: 12px;
+  font-weight: 500;
+  color: var(--sun-pale);
+  font-variant-numeric: tabular-nums;
+}
+
+.sec-title {
+  margin: 0;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--text-2);
+  color: var(--ink);
   letter-spacing: 0.02em;
 }
 
-.group-meta {
+.sec-meta {
   font-family: var(--mono);
   font-size: 12px;
-  color: var(--text-3);
+  color: var(--faint);
   font-variant-numeric: tabular-nums;
 }
 
 .dim-note {
-  margin: 0 0 8px;
+  margin: -4px 0 10px;
   font-size: 12px;
-  color: var(--text-3);
+  color: var(--faint);
   line-height: 1.45;
 }
 
-.db-group {
+.rule-list {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 8px;
   width: 100%;
+  border-top: 1px solid var(--line);
 }
 
-.db-grid {
-  display: grid;
-  gap: 8px;
-  width: 100%;
-}
-
-.primary-grid {
-  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr) minmax(0, 1.00fr);
-  gap: 6px;
-}
-
-.secondary-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.db-opt.el-radio {
+.db-row.el-radio {
   position: relative;
   width: 100%;
   height: auto;
   margin: 0;
-  padding: 8px 7px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  align-items: flex-start;
+  padding: 13px 0 13px 16px;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  display: flex;
+  align-items: baseline;
   white-space: normal;
-  transition: border-color 0.14s, box-shadow 0.14s;
 }
 
-.db-opt.el-radio:hover:not(.active) {
-  border-color: var(--border-hover);
+.db-row.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  background: var(--accent-rule);
 }
 
-.db-opt.active {
-  border-color: var(--brand-accent);
-  box-shadow: inset 0 0 0 0.5px var(--brand-accent);
-}
-
-.db-opt :deep(.el-radio__input) {
+.db-row :deep(.el-radio__input) {
   position: absolute;
   opacity: 0;
   pointer-events: none;
 }
 
-.db-opt :deep(.el-radio__label) {
+.db-row :deep(.el-radio__label) {
   padding: 0;
   width: 100%;
   min-width: 0;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  white-space: normal;
-}
-
-.db-opt:has(input:focus-visible) {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-
-.db-opt-name {
-  display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 4px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-2);
-  line-height: 1.35;
+  gap: 12px;
 }
 
-.db-opt.active .db-opt-name {
-  color: var(--text-1);
+.db-row:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.db-name {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--mute);
+  white-space: nowrap;
+  transition: color 0.14s;
+}
+
+.db-row:hover .db-name {
+  color: var(--ink);
+}
+
+.db-row.active .db-name {
+  color: var(--ink);
   font-weight: 600;
 }
 
-.db-name-text {
+.db-note {
+  font-size: 12px;
+  color: var(--faint);
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.active-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--brand-accent);
-  flex: none;
+.db-row.active .db-note {
+  color: var(--sun-pale);
+  font-weight: 500;
 }
 
-.db-opt-sub {
-  font-size: 12px;
-  color: var(--text-3);
-  line-height: 1.35;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.db-more-bar {
-  margin-top: 8px;
+.db-more {
+  margin-top: 12px;
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   font-size: 12px;
+  color: var(--faint);
 }
 
 .db-more-preview {
-  color: var(--text-3);
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  min-width: 0;
 }
 
-.more-toggle {
+.inline-trigger {
   appearance: none;
   border: 0;
   background: transparent;
   padding: 0;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   font-family: var(--sans);
   font-size: 12px;
   font-weight: 500;
-  color: var(--text-2);
+  color: var(--ink);
   cursor: pointer;
   white-space: nowrap;
   flex: none;
+  transition: color 0.14s;
 }
 
-.more-toggle:hover {
-  color: var(--text-1);
+.inline-trigger:hover {
+  color: var(--sun-pale);
 }
 
 .detail-hint {
-  margin-top: 8px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: var(--warn-bg);
-  border: 1px solid var(--warn-border);
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-left: 2px solid var(--sun);
+  background: var(--well);
   color: var(--warn-text);
   font-size: 12px;
   display: flex;
@@ -373,20 +355,16 @@ async function copyInitHint(text: string) {
   appearance: none;
   border: 0;
   background: transparent;
-  color: var(--warn-text);
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  color: var(--sun-pale);
   font-family: var(--sans);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  padding: 1px 4px;
-  border-radius: 4px;
+  padding: 0;
 }
 
 .copy-mini:hover {
-  background: rgba(133, 77, 14, 0.1);
+  text-decoration: underline;
 }
 
 .hint-code-wrap {
@@ -399,5 +377,6 @@ async function copyInitHint(text: string) {
   font-size: 12px;
   white-space: pre;
   line-height: 1.5;
+  color: var(--ink);
 }
 </style>

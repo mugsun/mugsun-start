@@ -12,12 +12,12 @@ export async function bootstrap(root: HTMLElement | null, mount: () => Promise<v
 }
 
 const STYLE_ID = 'boot-error-style'
-const DARK_WRAP = 'background:#0a0d13'
-const DARK_BOX = 'background:#0f1219;color:#fca5a5;border-color:rgba(255,255,255,0.10);border-top:2px solid #3864df'
+const DARK_WRAP = 'background:#070707'
+const DARK_BOX = 'background:#0e0e10;color:#fca5a5;border-color:rgba(255,255,255,0.11);border-top:2px solid #f9901f'
 
 export const BOOT_ERROR_CSS =
-  `.boot-error-wrap{background:#f7f8fa}` +
-  `.boot-error{background:#ffffff;color:#b91c1c;border:1px solid #e4e7ec;border-top:2px solid #2b5ae0}` +
+  `.boot-error-wrap{background:#f4f3f0}` +
+  `.boot-error{background:#ffffff;color:#b42318;border:1px solid rgba(12,12,12,0.11);border-top:2px solid #b4501c}` +
   `html.dark .boot-error-wrap{${DARK_WRAP}}` +
   `html.dark .boot-error{${DARK_BOX}}` +
   `@media (prefers-color-scheme: dark){` +
@@ -41,7 +41,7 @@ export function showBootError(root: HTMLElement, err: unknown): void {
   box.className = 'boot-error'
   box.setAttribute('role', 'alert')
   box.style.cssText =
-    'box-sizing:border-box;flex:0 1 640px;max-width:640px;min-width:0;margin:48px 16px;padding:16px 20px;border-radius:6px;' +
+    'box-sizing:border-box;flex:0 1 640px;max-width:640px;min-width:0;margin:48px 16px;padding:16px 20px;border-radius:3px;' +
     'font:14px/1.6 system-ui,-apple-system,sans-serif;' +
     'white-space:pre-line;word-break:break-word'
   // 只用 textContent，不用 innerHTML

@@ -16,22 +16,37 @@ function optDesc(opt: DeliveryOptionMeta): string {
   const key = `form.delivery.${opt.id}.desc`
   return te(key) ? t(key) : loc(opt.description, locale.value)
 }
+
+function toggle(id: DeliveryOptionMeta['id']) {
+  model.value = { ...model.value, [id]: !model.value[id] }
+}
 </script>
 
 <template>
   <div class="delivery-list">
-    <el-checkbox
+    <label
       v-for="opt in options"
       :key="opt.id"
-      v-model="model[opt.id]"
-      class="delivery-check"
+      class="delivery-row"
+      :class="{ checked: model[opt.id] }"
       :data-delivery-id="opt.id"
     >
+      <input
+        type="checkbox"
+        class="sr-only"
+        :checked="Boolean(model[opt.id])"
+        @change="toggle(opt.id)"
+      />
+      <span class="sq-check" :class="{ checked: model[opt.id] }" aria-hidden="true">
+        <svg v-if="model[opt.id]" width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+          <polyline points="2 6.5 4.8 9.2 10 3" />
+        </svg>
+      </span>
       <span class="dc-body">
         <span class="dn">{{ optName(opt) }}</span>
         <span class="dd">{{ optDesc(opt) }}</span>
       </span>
-    </el-checkbox>
+    </label>
   </div>
 </template>
 
@@ -39,43 +54,57 @@ function optDesc(opt: DeliveryOptionMeta): string {
 .delivery-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
-.delivery-check.el-checkbox {
-  height: auto;
-  margin: 0;
-  padding: 3px 0;
-  align-items: flex-start;
-  white-space: normal;
+.delivery-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
 }
 
-.delivery-check :deep(.el-checkbox__input) {
-  margin-top: 2px;
+.delivery-row:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
-.delivery-check :deep(.el-checkbox__label) {
-  padding-left: 8px;
-  white-space: normal;
-  line-height: 1.4;
+.sq-check {
+  width: 14px;
+  height: 14px;
+  border-radius: 1px;
+  border: 1.5px solid var(--line-2);
+  background: transparent;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.12s, border-color 0.12s;
+}
+
+.sq-check.checked {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
 }
 
 .dc-body {
   display: inline-flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px 8px;
+  min-width: 0;
 }
 
 .dn {
   font-size: 13px;
   font-weight: 500;
-  color: var(--text-1);
+  color: var(--ink);
 }
 
 .dd {
   font-size: 12px;
-  color: var(--text-3);
-  font-weight: 400;
+  color: var(--faint);
 }
 </style>

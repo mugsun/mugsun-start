@@ -22,7 +22,7 @@
 | `catalog/catalog.json` | 声明式单一真源（v1.1.0：平台版本、工程形态、可选模块裁剪清单、7 大数据库方言、16 个 `mugsun-core` Starters、5 项可选本地容器服务 `infraServices`、移动端配置与默认值） |
 | `docs/api-contract.md` | 前后端与 CLI 共享的 HTTP API / `GenerateRequest` / 错误码 / CLI 参数精确契约 |
 | `server/` | 无状态生成服务：JDK 21 + Spring Boot 4.1.3 + Jackson 3（`tools.jackson.*`），自举 `com.mugsun:mugsun-bom:1.0.0`，**不使用 Spring Initializr**，监听 `:8090` |
-| `web/` | 实时产物双屏工作室（Live-Artifact Split Studio）：Vue 3 + TypeScript + Element Plus + Vite + `highlight.js` + Web Worker 零重压 ZIP 拼接，开发端口 `:3093` |
+| `web/` | 官网同源瑞士印刷规格单与全画幅工程检视器（`docs.mugsun.com` 三色朝阳体系、零蓝灰卡片墙）：Vue 3 + TypeScript + Vite + `highlight.js` + Web Worker 零重压 ZIP 拼接，开发端口 `:3093` |
 | `cli/` | 薄 TypeScript CLI（`create-mugsun`）：动态拉取 `/api/v1/metadata`，提交 `/starter.zip` 并安全解压 |
 | `deploy/` | 非 root 只读单容器 `Dockerfile`、`docker-compose.yml` 与 `prepare-archives.sh` |
 
@@ -48,7 +48,7 @@
 # 后端生成服务（JDK 21）
 cd server && ./mvnw -B verify
 
-# 前端实时产物工作室（Node 22+ / pnpm 11+）
+# 前端瑞士规格单与工程检视器（Node 22+ / pnpm 11+）
 cd web && pnpm typecheck && pnpm lint && pnpm test && VITE_USE_MOCK=1 pnpm build && pnpm e2e:ci
 
 # CLI（Node 22+ / pnpm 11+）

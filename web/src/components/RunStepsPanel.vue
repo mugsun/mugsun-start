@@ -153,7 +153,7 @@ async function copyText(val: string) {
 
     <ol class="step-list">
       <li v-for="(step, idx) in steps" :key="idx" class="step-item">
-        <span class="step-num" aria-hidden="true">{{ idx + 1 }}</span>
+        <span class="step-num" aria-hidden="true">{{ String(idx + 1).padStart(2, '0') }}</span>
 
         <!-- 可执行 Shell 命令：单行横向滚动、永不 break-all 断参数、$ 提示符不可选中 -->
         <div v-if="step.copyable" class="step-shell-wrap">
@@ -248,16 +248,17 @@ async function copyText(val: string) {
 
 <style scoped>
 .run-panel {
-  padding: 20px 24px;
+  padding: 28px 32px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  max-width: 860px;
+  gap: 18px;
+  max-width: 920px;
 }
 
 .run-panel.compact {
   padding: 0;
   max-width: none;
+  gap: 14px;
 }
 
 .run-head {
@@ -271,17 +272,17 @@ async function copyText(val: string) {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
-  color: var(--text-1);
+  color: var(--ink);
 }
 
 .copy-all-btn {
   appearance: none;
-  height: 26px;
-  padding: 0 9px;
-  border-radius: 5px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-2);
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 3px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--ink);
   font-family: var(--sans);
   font-size: 12px;
   font-weight: 500;
@@ -292,15 +293,13 @@ async function copyText(val: string) {
 }
 
 .copy-all-btn:hover {
-  border-color: var(--border-hover);
-  color: var(--text-1);
+  border-color: var(--ink);
 }
 
 .req-strip {
-  padding: 8px 12px;
-  border-radius: 6px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
+  padding: 9px 12px;
+  border-left: 2px solid var(--line-2);
+  background: var(--well);
   font-size: 12px;
   line-height: 1.5;
   display: flex;
@@ -309,13 +308,13 @@ async function copyText(val: string) {
 }
 
 .req-label {
-  color: var(--text-3);
+  color: var(--faint);
   font-weight: 500;
 }
 
 .req-val {
   font-family: var(--mono);
-  color: var(--text-2);
+  color: var(--mute);
 }
 
 .step-list {
@@ -324,30 +323,22 @@ async function copyText(val: string) {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .step-item {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 12px;
 }
 
 .step-num {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  border: 1px solid var(--border);
-  background: var(--bg-subtle);
-  color: var(--text-2);
   font-family: var(--mono);
   font-size: 12px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  font-weight: 500;
+  color: var(--sun-pale);
   flex: none;
-  margin-top: 5px;
+  margin-top: 8px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -365,9 +356,9 @@ async function copyText(val: string) {
   justify-content: space-between;
   gap: 8px;
   padding: 7px 10px 7px 12px;
-  border-radius: 6px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--well);
+  border: 1px solid var(--line);
   min-width: 0;
 }
 
@@ -384,19 +375,18 @@ async function copyText(val: string) {
 .shell-scroll:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
-  border-radius: 4px;
 }
 
 .cmd-text {
   font-family: var(--mono);
   font-size: 12px;
   line-height: 1.55;
-  color: var(--text-1);
+  color: var(--ink);
   white-space: pre;
 }
 
 .cmd-prompt {
-  color: var(--text-3);
+  color: var(--faint);
   user-select: none;
   -webkit-user-select: none;
 }
@@ -405,10 +395,10 @@ async function copyText(val: string) {
   appearance: none;
   border: 0;
   background: transparent;
-  color: var(--text-3);
+  color: var(--faint);
   width: 26px;
   height: 26px;
-  border-radius: 5px;
+  border-radius: 2px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -417,14 +407,13 @@ async function copyText(val: string) {
 }
 
 .copy-step-btn:hover {
-  background: var(--bg-muted);
-  color: var(--text-1);
+  color: var(--ink);
 }
 
 .step-note {
   margin: 0;
   font-size: 12px;
-  color: var(--text-3);
+  color: var(--faint);
   line-height: 1.5;
 }
 
@@ -439,15 +428,15 @@ async function copyText(val: string) {
   font-family: var(--sans);
   font-size: 13px;
   line-height: 1.6;
-  color: var(--text-1);
+  color: var(--ink);
 }
 
 .init-block {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border-soft);
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 
 .init-head {
@@ -460,30 +449,29 @@ async function copyText(val: string) {
 .init-label {
   font-size: 12px;
   font-weight: 600;
-  color: var(--warn-text);
+  color: var(--sun-pale);
 }
 
 /* 3 列细线「本地服务入口」表 */
 .endpoints-block {
-  padding-top: 10px;
-  border-top: 1px solid var(--border-soft);
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .ep-title {
   margin: 0;
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-1);
+  color: var(--ink);
 }
 
 .ep-table-wrap {
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
   overflow-x: auto;
-  background: var(--bg);
 }
 
 .ep-table {
@@ -494,17 +482,16 @@ async function copyText(val: string) {
 }
 
 .ep-table th {
-  padding: 7px 10px;
+  padding: 8px 10px 8px 0;
   font-weight: 600;
-  color: var(--text-2);
-  background: var(--bg-subtle);
-  border-bottom: 1px solid var(--border);
+  color: var(--faint);
+  border-bottom: 1px solid var(--line);
   white-space: nowrap;
 }
 
 .ep-table td {
-  padding: 7px 10px;
-  border-bottom: 1px solid var(--border-soft);
+  padding: 9px 10px 9px 0;
+  border-bottom: 1px solid var(--line);
   vertical-align: top;
   line-height: 1.45;
 }
@@ -515,7 +502,7 @@ async function copyText(val: string) {
 
 .ep-svc {
   white-space: nowrap;
-  color: var(--text-1);
+  color: var(--ink);
   font-weight: 500;
 }
 
@@ -524,7 +511,7 @@ async function copyText(val: string) {
   font-family: var(--mono);
   font-size: 12px;
   font-weight: 400;
-  color: var(--text-3);
+  color: var(--faint);
 }
 
 .ep-url-cell {
@@ -540,7 +527,7 @@ async function copyText(val: string) {
 .ep-url {
   font-family: var(--mono);
   font-size: 12px;
-  color: var(--brand-accent);
+  color: var(--sun-pale);
 }
 
 .ep-copy {
@@ -549,8 +536,8 @@ async function copyText(val: string) {
   background: transparent;
   width: 20px;
   height: 20px;
-  border-radius: 4px;
-  color: var(--text-3);
+  border-radius: 2px;
+  color: var(--faint);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -558,16 +545,15 @@ async function copyText(val: string) {
 }
 
 .ep-copy:hover {
-  background: var(--bg-muted);
-  color: var(--text-1);
+  color: var(--ink);
 }
 
 .ep-note {
-  color: var(--text-2);
+  color: var(--mute);
   min-width: 180px;
 }
 
-/* 窄容器（StartDrawer 540px 与 <640px 移动端）：收拢为 2 行堆叠细线清单，说明占满整行绝不挤成细条 */
+/* 窄容器（StartDrawer 540px 与 <640px 移动端）：收拢为 2 行堆叠细线清单，说明占满整行 */
 .run-panel.compact .ep-table-wrap {
   overflow-x: visible;
 }
@@ -588,8 +574,8 @@ async function copyText(val: string) {
   align-items: center;
   justify-content: space-between;
   gap: 3px 10px;
-  padding: 9px 11px;
-  border-bottom: 1px solid var(--border-soft);
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
 }
 
 .run-panel.compact .ep-table tbody tr:last-child {
@@ -638,7 +624,7 @@ async function copyText(val: string) {
 
 @media (max-width: 639px) {
   .run-panel:not(.compact) {
-    padding: 16px 14px;
+    padding: 18px 16px;
   }
 
   .ep-table-wrap {
@@ -661,8 +647,8 @@ async function copyText(val: string) {
     align-items: center;
     justify-content: space-between;
     gap: 3px 10px;
-    padding: 9px 11px;
-    border-bottom: 1px solid var(--border-soft);
+    padding: 9px 0;
+    border-bottom: 1px solid var(--line);
   }
 
   .ep-table tbody tr:last-child {
@@ -713,7 +699,7 @@ async function copyText(val: string) {
 .readme-hint {
   margin: 0;
   font-size: 12px;
-  color: var(--text-3);
+  color: var(--faint);
   line-height: 1.5;
 }
 </style>

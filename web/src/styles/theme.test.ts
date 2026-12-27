@@ -28,78 +28,59 @@ function contrastRatio(fg: string, bg: string): number {
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
 }
 
-describe('Studio theme tokens & hygiene', () => {
-  it('defines Live-Artifact Split Studio Light/Dark tokens with WCAG AA >= 4.5:1 text contrast', () => {
+describe('Swiss Editorial Specification Sheet theme tokens & anti-AI hygiene', () => {
+  it('defines exact docs.mugsun.com 3-color Light/Dark tokens with WCAG AA >= 4.5:1 contrast', () => {
     const light = block(':root:root')
     const dark = block('html.dark:root')
 
-    expect(light).toContain('--brand: #2b5ae0;')
-    expect(light).toContain('--brand-accent: #2b5ae0;')
     expect(light).toContain('--bg: #ffffff;')
-    expect(light).toContain('--bg-rail: #f7f8fa;')
-    expect(light).toContain('--bg-popover: #ffffff;')
-    expect(light).toContain('--switch-thumb-off: #ffffff;')
-    expect(light).toContain('--border: #e4e7ec;')
-    expect(light).toContain('--text-1: #0f172a;')
-    expect(light).toContain('--text-2: #475569;')
-    expect(light).toContain('--text-3: #5c6c82;')
-    expect(light).toContain('--el-color-primary: #2b5ae0;')
+    expect(light).toContain('--well: #f4f3f0;')
+    expect(light).toContain('--ink: #0c0c0c;')
+    expect(light).toContain('--faint: #5c5a57;')
+    expect(light).toContain('--sun: #f9901f;')
+    expect(light).toContain('--sun-pale: #b4501c;')
+    expect(light).toContain('--btn-bg: #0c0c0c;')
+    expect(light).toContain('--btn-fg: #ffffff;')
+    expect(light).toContain('--btn-hover: #3d2a14;')
 
-    expect(dark).toContain('--brand: #3864df;')
-    expect(dark).toContain('--brand-accent: #7ea2f8;')
-    expect(dark).toContain('--bg: #0a0d13;')
-    expect(dark).toContain('--bg-rail: #0f1219;')
-    expect(dark).toContain('--bg-popover: #151924;')
-    expect(dark).toContain('--switch-thumb-off: #94a3b8;')
-    expect(dark).toContain('--border: rgba(255, 255, 255, 0.10);')
-    expect(dark).toContain('--text-1: #f1f5f9;')
-    expect(dark).toContain('--text-2: #94a3b8;')
-    expect(dark).toContain('--text-3: #8091a9;')
-    expect(dark).toContain('--code-gutter: #74859e;')
-    expect(dark).toContain('--el-color-primary: #3864df;')
+    expect(dark).toContain('--bg: #070707;')
+    expect(dark).toContain('--well: #0e0e10;')
+    expect(dark).toContain('--surface-modal: #141416;')
+    expect(dark).toContain('--ink: #ffffff;')
+    expect(dark).toContain('--sun: #f9901f;')
+    expect(dark).toContain('--sun-pale: #ffd9a0;')
+    expect(dark).toContain('--btn-bg: #ffffff;')
+    expect(dark).toContain('--btn-fg: #0a0a0a;')
+    expect(dark).toContain('--btn-hover: #ffe9c9;')
 
     for (const v of ['--el-color-danger', '--el-color-error']) {
-      expect(light).toContain(`${v}: #c53030;`)
-      expect(dark).toContain(`${v}: #f78989;`)
+      expect(light).toContain(`${v}: #b42318;`)
+      expect(dark).toContain(`${v}: #fca5a5;`)
     }
 
-    // Verify WCAG AA >= 4.5:1 on both rail and code canvas surfaces in Light and Dark modes (including dark line numbers)
-    expect(contrastRatio('#5c6c82', '#f7f8fa')).toBeGreaterThanOrEqual(4.5)
-    expect(contrastRatio('#5c6c82', '#ffffff')).toBeGreaterThanOrEqual(4.5)
-    expect(contrastRatio('#8091a9', '#0f1219')).toBeGreaterThanOrEqual(4.5)
-    expect(contrastRatio('#8091a9', '#0a0d13')).toBeGreaterThanOrEqual(4.5)
-    expect(contrastRatio('#74859e', '#0a0d13')).toBeGreaterThanOrEqual(4.5)
-    expect(contrastRatio('#ffffff', '#2b5ae0')).toBeGreaterThanOrEqual(4.5)
-    expect(contrastRatio('#ffffff', '#3864df')).toBeGreaterThanOrEqual(4.5)
-    expect(contrastRatio('#7ea2f8', '#0f1219')).toBeGreaterThanOrEqual(4.5)
+    // Verify WCAG AA >= 4.5:1 across pure white, warm stone well, pure obsidian, and obsidian modal
+    expect(contrastRatio('#5c5a57', '#ffffff')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio('#5c5a57', '#f4f3f0')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio('#b4501c', '#ffffff')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio('#b4501c', '#f4f3f0')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio('#ffffff', '#0c0c0c')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio('#0a0a0a', '#ffffff')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio('#ffd9a0', '#070707')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio('#ffd9a0', '#141416')).toBeGreaterThanOrEqual(4.5)
   })
 
-  it('never leaks legacy warm orange, Element blue, admin gray #f4f6f9, or dead CSS aliases', () => {
+  it('bans Tailwind blue/slate clichés, Element blue, Arial fallback, half-pixel fonts, and v-html across web/src & favicon', () => {
     const forbiddenHex = [
-      '#b4501c',
-      '#9c4316',
-      '#cf5c24',
-      '#e07840',
+      '#2b5ae0',
+      '#3864df',
+      '#7ea2f8',
       '#409eff',
-      '#f4ae68',
-      '#ffe2b3',
-      '#f4f6f9',
       '#eff4ff',
-      '#0b0d12'
-    ]
-    const forbiddenTokens = [
-      '--bg-page',
-      '--bg-surface',
-      '--card-bg',
-      '--surface-code',
-      '--brand-tint',
-      '--grid-dot',
-      '--text-primary',
-      '--text-regular',
-      '--text-secondary',
-      '--text-muted',
-      '--border-subtle',
-      '--border-default'
+      '#f4f6f9',
+      '#f7f8fa',
+      '#0a0d13',
+      '#0f1219',
+      '#151924'
     ]
     const allFiles: Array<[string, string]> = [
       ...Object.entries(sourceRawFiles),
@@ -111,20 +92,22 @@ describe('Studio theme tokens & hygiene', () => {
     for (const [file, content] of allFiles) {
       const lower = content.toLowerCase()
       for (const hex of forbiddenHex) {
-        if (lower.includes(hex)) violations.push(`${file} contains ${hex}`)
-      }
-      for (const tok of forbiddenTokens) {
-        if (content.includes(tok)) violations.push(`${file} contains legacy token ${tok}`)
+        if (lower.includes(hex)) violations.push(`${file} contains banned AI/blue-slate color ${hex}`)
       }
       if (/\barial\b/i.test(content)) violations.push(`${file} contains Arial fallback`)
       const halfPx = content.match(/font-size:\s*\d+\.\d+px/g)
       if (halfPx) violations.push(`${file} contains half-pixel font-size: ${halfPx.join(', ')}`)
+      if (file.endsWith('.vue') && /\bv-html\b/.test(content)) {
+        violations.push(`${file} uses forbidden v-html`)
+      }
     }
     expect(violations).toEqual([])
   })
 
-  it('keeps solid primary fill on loading buttons and zero drop shadows on primary CTA', () => {
-    expect(css).toMatch(/\.el-button\.is-loading::before\s*\{[^}]*display:\s*none/)
-    expect(css).not.toContain('0 1px 2px rgba(43, 90, 224')
+  it('uses official Mugsun sunrise SVG mark in favicon.svg (zero corporate blue)', () => {
+    const fav = Object.values(faviconRawFiles)[0] ?? ''
+    expect(fav).toContain('<svg')
+    expect(fav.toLowerCase()).not.toContain('#2b5ae0')
+    expect(fav.toLowerCase()).not.toContain('#409eff')
   })
 })

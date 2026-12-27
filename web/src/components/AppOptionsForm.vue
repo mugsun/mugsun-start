@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, reactive, computed, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ArrowDown, ArrowRight } from '@element-plus/icons-vue'
 import type { FormInstance, FormRules, FormItemProp } from 'element-plus'
 import {
   form,
@@ -17,13 +16,20 @@ import { checkAppOptionField } from '@/lib/validate'
 import { loc } from '@/lib/l10n'
 import type { AppOptionFieldMeta, AppOptionsRequest } from '@/api'
 
-const props = withDefaults(defineProps<{ standalone?: boolean }>(), { standalone: false })
+const props = withDefaults(
+  defineProps<{
+    standalone?: boolean
+    section?: 'all' | 'primary' | 'compliance'
+  }>(),
+  { standalone: false, section: 'all' }
+)
+
 const { t, te, locale } = useI18n()
 const formRef = ref<FormInstance>()
 const errors = reactive<Record<string, boolean>>({})
 
 const expanded = computed({
-  get: () => (props.standalone ? uiState.mobileAdvanced : uiState.addonAdvanced),
+  get: () => (props.standalone ? true : uiState.addonAdvanced),
   set: (v: boolean) => {
     if (props.standalone) uiState.mobileAdvanced = v
     else uiState.addonAdvanced = v
@@ -39,6 +45,15 @@ const primarySet = computed(() => (props.standalone ? STANDALONE_PRIMARY : ADDON
 const primaryFields = computed(() => appOptionFields.value.filter((f) => primarySet.value.has(f.id)))
 const collapsedFields = computed(() => appOptionFields.value.filter((f) => !primarySet.value.has(f.id)))
 const adapterField = computed(() => fieldMap.value.get('adapter'))
+
+const showStandalonePrimary = computed(() => props.standalone && (props.section === 'all' || props.section === 'primary'))
+const showStandaloneCompliance = computed(() => props.standalone && (props.section === 'all' || props.section === 'compliance'))
+
+const activeFieldIds = computed<Set<keyof AppOptionsRequest>>(() => {
+  if (!props.standalone || props.section === 'all') return new Set(appOptionFields.value.map((f) => f.id))
+  if (props.section === 'primary') return new Set(primaryFields.value.map((f) => f.id))
+  return new Set(collapsedFields.value.map((f) => f.id))
+})
 
 function adapterLabel(id: string, fallback: Parameters<typeof loc>[0]): string {
   const key = `app.adapterShort.${id}`
@@ -60,7 +75,7 @@ function makeRule(f: AppOptionFieldMeta) {
 const rules = computed<FormRules>(() => {
   const r: FormRules = {}
   for (const f of appOptionFields.value) {
-    if (f.type === 'boolean') continue
+    if (f.type === 'boolean' || !activeFieldIds.value.has(f.id)) continue
     r[f.id] = [makeRule(f)]
   }
   return r
@@ -111,14 +126,14 @@ async function validateAll(): Promise<number> {
     badFields = Object.keys((f as object) || {})
   }
   if (badFields.length) {
-    const first = appOptionFields.value.find((f) => badFields.includes(f.id))
+    const first = appOptionFields.value.find((f) => activeFieldIds.value.has(f.id) && badFields.includes(f.id))
     if (first) await focusField(first.id)
   }
   return badFields.length
 }
 
 async function focusFirstServerError(): Promise<boolean> {
-  const first = appOptionFields.value.find((f) => srvErr(f.id))
+  const first = appOptionFields.value.find((f) => activeFieldIds.value.has(f.id) && srvErr(f.id))
   if (!first) return false
   await focusField(first.id)
   return true
@@ -138,16 +153,20 @@ defineExpose({ validateAll, focusFirstServerError })
       :validate-on-rule-change="false"
       @validate="onValidate"
     >
-      <!-- 独立 mobile-app 形态：3 个核心配置 + 可折叠工程标识与上架合规 (8) -->
-      <template v-if="standalone">
-        <div class="group-head">
-          <h2 class="group-title">{{ t('app.sectionTitle') }}</h2>
-          <span class="group-meta">{{ form.appOptions.appSlug || 'mugsun-app' }}</span>
+      <!-- 独立 mobile-app 左列：02 应用基础（3 项建筑底线输入） -->
+      <template v-if="showStandalonePrimary">
+        <div class="sec-head">
+          <span class="sec-label">
+            <span class="sec-num" aria-hidden="true">02</span>
+            <h2 class="sec-title">{{ t('app.sectionTitle') }}</h2>
+          </span>
+          <span class="sec-meta">{{ form.appOptions.appSlug || 'mugsun-app' }}</span>
         </div>
 
         <el-form-item :label="t('app.appNameLabel')" prop="appName" :error="srvErr('appName')">
           <el-input
             id="f-app-appName"
+            class="is-primary"
             :model-value="form.appOptions.appName"
             :placeholder="t('app.appNamePlaceholder')"
             v-bind="aria('appName')"
@@ -160,14 +179,14 @@ defineExpose({ validateAll, focusFirstServerError })
           <el-radio-group
             id="f-app-adapter"
             v-model="form.appOptions.adapter"
-            class="adapter-seg"
+            class="adapter-tabs"
             :aria-label="t('app.adapterLabel')"
           >
             <el-radio
               v-for="v in adapterField.values ?? []"
               :key="v.id"
               :value="v.id"
-              class="adapter-opt"
+              class="adapter-tab"
               :class="{ active: form.appOptions.adapter === v.id }"
             >
               {{ adapterLabel(v.id, v.name) }}
@@ -193,47 +212,44 @@ defineExpose({ validateAll, focusFirstServerError })
           <div v-if="form.appOptions.adapter === 'mock'" class="hint">{{ t('app.apiUrlMockHint') }}</div>
           <template #error="{ error }"><div id="err-app-apiBaseUrl" class="field-err">{{ error }}</div></template>
         </el-form-item>
+      </template>
 
-        <button
-          type="button"
-          class="fold-row"
-          data-testid="toggle-app-advanced"
-          :aria-expanded="expanded"
-          @click="expanded = !expanded"
-        >
-          <span>{{ t('app.advancedToggle', { n: collapsedFields.length }) }}</span>
-          <el-icon :size="12" aria-hidden="true">
-            <ArrowDown v-if="expanded" />
-            <ArrowRight v-else />
-          </el-icon>
-        </button>
+      <!-- 独立 mobile-app 右列：03 工程标识与上架合规（全部 8 项双列底线输入，直接平铺无遮蔽） -->
+      <template v-if="showStandaloneCompliance">
+        <div class="sec-head" :class="{ 'sep-top': section === 'all' }">
+          <span class="sec-label">
+            <span class="sec-num" aria-hidden="true">03</span>
+            <h2 class="sec-title">{{ t('app.complianceSectionTitle') }}</h2>
+          </span>
+          <span class="sec-meta">{{ t('app.groupCompliance') }}</span>
+        </div>
 
-        <div v-show="expanded" class="adv-panel" data-testid="app-advanced-panel">
-          <div class="sub-group-title">{{ t('app.groupIdentity') }}</div>
-          <el-form-item prop="appSlug" :error="srvErr('appSlug')" class="full-label">
-            <template #label>
-              <span class="label-row">
-                <label for="f-app-appSlug">{{ loc(fieldMap.get('appSlug')?.name, locale) }}</label>
-                <el-button v-if="manual.appSlug" link type="primary" class="restore" @click="restoreAppSlug">
-                  {{ t('form.restore') }}
-                </el-button>
-              </span>
-            </template>
-            <el-input
-              id="f-app-appSlug"
-              v-model.trim="form.appOptions.appSlug"
-              class="mono-input"
-              v-bind="aria('appSlug')"
-              spellcheck="false"
-              @input="manual.appSlug = true"
-            />
-            <template #error="{ error }"><div id="err-app-appSlug" class="field-err">{{ error }}</div></template>
-          </el-form-item>
+        <div class="compliance-panel" data-testid="app-advanced-panel">
+          <div class="grid2">
+            <el-form-item prop="appSlug" :error="srvErr('appSlug')" class="full-label span2">
+              <template #label>
+                <span class="label-row">
+                  <label for="f-app-appSlug">{{ loc(fieldMap.get('appSlug')?.name, locale) }}</label>
+                  <button v-if="manual.appSlug" type="button" class="restore" @click="restoreAppSlug">
+                    {{ t('form.restore') }}
+                  </button>
+                </span>
+              </template>
+              <el-input
+                id="f-app-appSlug"
+                v-model.trim="form.appOptions.appSlug"
+                class="mono-input"
+                v-bind="aria('appSlug')"
+                spellcheck="false"
+                @input="manual.appSlug = true"
+              />
+              <template #error="{ error }"><div id="err-app-appSlug" class="field-err">{{ error }}</div></template>
+            </el-form-item>
+          </div>
 
           <slot name="extra-identity" />
 
-          <div class="sub-group-title sub-sep">{{ t('app.groupCompliance') }}</div>
-          <div class="grid2">
+          <div class="grid2 compliance-fields">
             <template v-for="f in collapsedFields.filter((x) => x.id !== 'appSlug')" :key="f.id">
               <el-form-item v-if="f.type === 'boolean'" :prop="f.id" class="span2 check-item">
                 <el-checkbox v-model="(form.appOptions[f.id] as boolean)" class="clean-check">
@@ -265,7 +281,7 @@ defineExpose({ validateAll, focusFirstServerError })
       </template>
 
       <!-- 附带移动端（addon）模式 -->
-      <template v-else>
+      <template v-if="!standalone">
         <div class="grid2">
           <template v-for="f in primaryFields" :key="f.id">
             <el-form-item
@@ -315,10 +331,7 @@ defineExpose({ validateAll, focusFirstServerError })
             @click="expanded = !expanded"
           >
             <span>{{ t('app.addonAdvancedToggle', { n: collapsedFields.length }) }}</span>
-            <el-icon :size="12" aria-hidden="true">
-              <ArrowDown v-if="expanded" />
-              <ArrowRight v-else />
-            </el-icon>
+            <span aria-hidden="true">{{ expanded ? '▾' : '▸' }}</span>
           </button>
 
           <div v-show="expanded" class="grid2 addon-adv-grid" data-testid="app-advanced-panel">
@@ -367,37 +380,55 @@ defineExpose({ validateAll, focusFirstServerError })
   flex-direction: column;
 }
 
-.group-head {
+.sec-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: 12px;
+  margin-bottom: 14px;
 }
 
-.group-title {
-  margin: 0;
+.sec-head.sep-top {
+  margin-top: 24px;
+}
+
+.sec-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 9px;
+}
+
+.sec-num {
+  font-family: var(--mono);
   font-size: 12px;
+  font-weight: 500;
+  color: var(--sun-pale);
+  font-variant-numeric: tabular-nums;
+}
+
+.sec-title {
+  margin: 0;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--text-2);
+  color: var(--ink);
   letter-spacing: 0.02em;
 }
 
-.group-meta {
+.sec-meta {
   font-family: var(--mono);
   font-size: 12px;
-  color: var(--text-3);
+  color: var(--faint);
 }
 
 .af :deep(.el-form-item) {
-  margin-bottom: 10px;
+  margin-bottom: 14px;
   scroll-margin-top: 72px;
 }
 
 .af :deep(.el-form-item__label) {
   font-size: 12px;
   font-weight: 500;
-  color: var(--text-2);
+  color: var(--faint);
   line-height: 1.4;
   margin-bottom: 4px;
   padding-right: 0;
@@ -412,27 +443,31 @@ defineExpose({ validateAll, focusFirstServerError })
   min-height: 34px;
 }
 
+.is-primary :deep(.el-input__wrapper) {
+  box-shadow: inset 0 -1px 0 0 var(--ink);
+}
+
 .mono-input :deep(.el-input__inner) {
   font-family: var(--mono);
   font-size: 13px;
-  color: var(--text-1);
+  color: var(--ink);
 }
 
 .muted {
-  opacity: 0.7;
+  opacity: 0.65;
 }
 
 .grid2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 0 10px;
+  gap: 0 24px;
 }
 
 .span2 {
   grid-column: 1 / -1;
 }
 
-@media (max-width: 480px) {
+@media (max-width: 520px) {
   .grid2 {
     grid-template-columns: 1fr;
   }
@@ -444,91 +479,65 @@ defineExpose({ validateAll, focusFirstServerError })
 .field-err {
   font-size: 12px;
   line-height: 1.45;
-  color: var(--el-color-danger);
-  padding-top: 3px;
+  color: var(--danger);
+  padding-top: 4px;
 }
 
 .hint {
   font-size: 12px;
-  color: var(--text-3);
+  color: var(--faint);
   line-height: 1.45;
   padding-top: 3px;
 }
 
-.adapter-seg {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding: 3px;
-  border-radius: 7px;
-  background: var(--bg-muted);
-  gap: 2px;
+/* 后端适配：与 01 工程形态同构的底线标签 */
+.adapter-tabs {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  border-bottom: 1px solid var(--line);
   width: 100%;
 }
 
-.adapter-opt.el-radio {
+.adapter-tab.el-radio {
+  position: relative;
+  height: auto;
   margin: 0;
-  width: 100%;
-  height: 30px;
-  padding: 0 6px;
-  border-radius: 5px;
-  border: 1px solid transparent;
-  background: transparent;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  padding: 2px 0 8px;
   white-space: nowrap;
 }
 
-.adapter-opt.active {
-  background: var(--bg);
-  border-color: var(--border);
+.adapter-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--accent-rule);
 }
 
-.adapter-opt :deep(.el-radio__input) {
+.adapter-tab :deep(.el-radio__input) {
   position: absolute;
   opacity: 0;
   pointer-events: none;
 }
 
-.adapter-opt :deep(.el-radio__label) {
+.adapter-tab :deep(.el-radio__label) {
   padding: 0;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
-  color: var(--text-2);
+  color: var(--mute);
 }
 
-.adapter-opt.active :deep(.el-radio__label) {
-  color: var(--text-1);
+.adapter-tab.active :deep(.el-radio__label) {
+  color: var(--ink);
   font-weight: 600;
 }
 
-.adapter-opt:has(input:focus-visible) {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
-}
-
-.fold-row {
-  appearance: none;
-  margin-top: 6px;
-  width: 100%;
-  padding: 8px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-family: var(--sans);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-2);
-  cursor: pointer;
-}
-
-.fold-row:hover {
-  border-color: var(--border-hover);
-  color: var(--text-1);
+.compliance-fields {
+  margin-top: 4px;
 }
 
 .fold-inline {
@@ -538,37 +547,16 @@ defineExpose({ validateAll, focusFirstServerError })
   padding: 2px 0;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   font-family: var(--sans);
   font-size: 12px;
   font-weight: 500;
-  color: var(--brand-accent);
+  color: var(--ink);
   cursor: pointer;
 }
 
 .fold-inline:hover {
-  text-decoration: underline;
-}
-
-.adv-panel {
-  margin-top: 8px;
-  padding: 12px;
-  border-radius: 6px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-}
-
-.sub-group-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-2);
-  margin-bottom: 8px;
-}
-
-.sub-sep {
-  margin-top: 8px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border-soft);
+  color: var(--sun-pale);
 }
 
 .label-row {
@@ -584,9 +572,19 @@ defineExpose({ validateAll, focusFirstServerError })
 }
 
 .restore {
-  font-size: 12px;
-  height: auto;
+  appearance: none;
+  border: 0;
+  background: transparent;
   padding: 0;
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--sun-pale);
+  cursor: pointer;
+}
+
+.restore:hover {
+  text-decoration: underline;
 }
 
 .addon-adv {
@@ -594,13 +592,13 @@ defineExpose({ validateAll, focusFirstServerError })
 }
 
 .addon-adv-grid {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border-soft);
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 
 .check-item {
-  margin-bottom: 4px !important;
+  margin-bottom: 6px !important;
 }
 
 .clean-check.el-checkbox {
@@ -624,12 +622,12 @@ defineExpose({ validateAll, focusFirstServerError })
 .ck-n {
   font-size: 13px;
   font-weight: 500;
-  color: var(--text-1);
+  color: var(--ink);
 }
 
 .ck-d {
   font-size: 12px;
-  color: var(--text-3);
+  color: var(--faint);
   font-weight: 400;
 }
 </style>

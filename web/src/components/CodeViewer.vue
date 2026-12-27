@@ -65,17 +65,18 @@ watch(
     </div>
 
     <div v-else-if="state === 'error'" class="viewer-state" role="alert">
-      <el-icon :size="24" class="err-icon" aria-hidden="true"><WarningFilled /></el-icon>
+      <el-icon :size="22" class="err-icon" aria-hidden="true"><WarningFilled /></el-icon>
       <p>{{ fileErrorText }}</p>
       <span v-if="error?.requestId" class="rid">{{ t('preview.requestId', { id: error.requestId }) }}</span>
-      <el-button
+      <button
         v-if="filePath && error?.code !== 'BINARY_FILE_NOT_PREVIEWABLE'"
-        size="small"
+        type="button"
+        class="retry-btn"
         :disabled="retryIn > 0"
         @click="emit('retry')"
       >
         {{ retryIn > 0 ? retryLabel : t('modules.retry') }}
-      </el-button>
+      </button>
     </div>
 
     <div
@@ -117,21 +118,22 @@ watch(
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
+  background: var(--surface-modal);
   overflow: hidden;
 }
 
 .trunc-banner {
-  padding: 7px 20px;
+  padding: 8px 24px;
   background: var(--warn-bg);
-  border-bottom: 1px solid var(--warn-border);
+  border-bottom: 1px solid var(--line);
+  border-left: 2px solid var(--sun);
   color: var(--warn-text);
   font-size: 12px;
   flex: none;
 }
 
 .viewer-loading {
-  padding: 20px;
+  padding: 24px;
   flex: 1;
 }
 
@@ -144,7 +146,7 @@ watch(
   gap: 10px;
   padding: 24px;
   text-align: center;
-  color: var(--text-2);
+  color: var(--mute);
   font-size: 13px;
 }
 
@@ -154,23 +156,42 @@ watch(
 }
 
 .err-icon {
-  color: var(--el-color-danger);
+  color: var(--danger);
 }
 
 .rid {
   font-family: var(--mono);
   font-size: 12px;
-  color: var(--text-3);
+  color: var(--faint);
+}
+
+.retry-btn {
+  appearance: none;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 3px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.retry-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .code-canvas {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 12px 0;
-  background: var(--bg);
+  padding: 16px 0;
+  background: var(--surface-modal);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.65;
   font-variant-ligatures: none;
   transition: opacity 0.14s;
@@ -195,22 +216,22 @@ watch(
 }
 
 .ln {
-  width: 52px;
-  padding-right: 14px;
+  width: 54px;
+  padding-right: 16px;
   text-align: right;
   color: var(--code-gutter);
   user-select: none;
   -webkit-user-select: none;
   flex: none;
   font-variant-numeric: tabular-nums;
-  border-right: 1px solid var(--border-soft);
-  margin-right: 18px;
+  border-right: 1px solid var(--line);
+  margin-right: 20px;
 }
 
 .code-line.hl .ln {
-  color: var(--code-hl-bar);
+  color: var(--sun-pale);
   border-right: 2px solid var(--code-hl-bar);
-  padding-right: 13px;
+  padding-right: 15px;
 }
 
 .src {
