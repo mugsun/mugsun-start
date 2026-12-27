@@ -1,0 +1,444 @@
+package com.mugsun.start.generator;
+
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.function.UnaryOperator;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import com.mugsun.start.model.VirtualProject;
+import com.mugsun.start.request.ResolvedGenerateRequest;
+import com.mugsun.start.request.ResolvedGenerateRequest.ResolvedAppOptions;
+import com.mugsun.start.source.SourceArchive;
+import com.mugsun.start.source.SourceEntry;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * {@code mugsun-app} 移动端裁剪与预初始化器：
+ * 100% 对齐 {@code mugsun-app/scripts/init-app.mjs} 全部替换规则
+ * （{@code manifest.json}、{@code pages.json}、{@code index.html}、{@code package.json}、
+ * {@code core/hooks/useDeepLink.ts}、{@code harmony-configs/AppScope/app.json5}、
+ * {@code config/env.ts} 环境隔离块、{@code config/compliance.ts}）。
+ */
+@Component
+public class AppClientSlicer {
+
+	private static final Set<String> DEMO_HOSTS = Set.of(
+			"docs.mugsun.com", "mugsun.com", "github.com", "doc.dcloud.net.cn");
+
+	private static final Pattern GLOBAL_STYLE_TITLE = Pattern.compile(
+			"(\"globalStyle\"\\s*:\\s*\\{[\\s\\S]*?\"navigationBarTitleText\"\\s*:\\s*)\"[^\"]*\"");
+
+	private static final Pattern HTML_TITLE = Pattern.compile("<title>[^<]*</title>");
+
+	private static final Pattern CUSTOM_SCHEME_RE = Pattern.compile(
+			"const CUSTOM_SCHEME_RE\\s*=\\s*/\\^\\(\\?:[^)]+\\):\\\\/\\\\/\\(\\.\\*\\)\\$/i");
+
+	private static final Pattern ALLOWED_WEBVIEW_HOSTS = Pattern.compile(
+			"allowedWebviewHosts:\\s*\\[([\\s\\S]*?)\\]");
+
+	private static final Pattern SINGLE_QUOTED_ITEM = Pattern.compile("'([^']+)'");
+
+	private final JsonMapper jsonMapper;
+
+	public AppClientSlicer(JsonMapper jsonMapper) {
+		this.jsonMapper = jsonMapper;
+	}
+
+	public void sliceInto(ResolvedGenerateRequest req, SourceArchive appArchive, VirtualProject project,
+			String prefix, boolean pairedWithBackend) {
+		for (SourceEntry entry : appArchive.listEntries()) {
+			project.putSourceRef(prefix + entry.path(), entry);
+		}
+		if (!prefix.isEmpty()) {
+			project.removeDirectory(prefix + ".github");
+		}
+
+		ResolvedAppOptions opts = req.appOptions();
+		String appName = opts.appName();
+		String slug = normalizeSlug(opts.appSlug(), appName);
+		String storagePrefix = slug.isEmpty() ? "" : slug.replace('-', '_') + "_";
+		String scheme = slug.isEmpty() ? "" : slug.replace("-", "");
+		String adapter = opts.adapter();
+		String prodUrl = opts.apiBaseUrl() == null ? "" : opts.apiBaseUrl().trim();
+
+		// 1. manifest.json (JSONC safe)
+		String manifestPath = prefix + "manifest.json";
+		String manifestRaw = project.readText(manifestPath);
+		if (manifestRaw != null && (!appName.isEmpty() || !opts.dcloudAppId().isEmpty() || !opts.wxAppId().isEmpty())) {
+			JsonNode parsed = parseJsonc(manifestRaw);
+			if (parsed instanceof ObjectNode obj) {
+				if (!appName.isEmpty()) {
+					obj.put("name", appName);
+				}
+				if (!opts.dcloudAppId().isEmpty()) {
+					obj.put("appid", opts.dcloudAppId());
+				}
+				if (!opts.wxAppId().isEmpty()) {
+					ObjectNode mpWeixin = (obj.get("mp-weixin") instanceof ObjectNode existing)
+							? existing : obj.putObject("mp-weixin");
+					mpWeixin.put("appid", opts.wxAppId());
+				}
+				project.putText(manifestPath, prettyJson(obj));
+			}
+			project.addKeyFile(manifestPath);
+		}
+
+		// 2. pages.json & index.html
+		if (!appName.isEmpty()) {
+			String pagesPath = prefix + "pages.json";
+			String pagesRaw = project.readText(pagesPath);
+			if (pagesRaw != null) {
+				String encodedName = this.jsonMapper.writeValueAsString(appName);
+				String updated = GLOBAL_STYLE_TITLE.matcher(pagesRaw)
+					.replaceFirst((mr) -> Matcher.quoteReplacement(mr.group(1) + encodedName));
+				project.putText(pagesPath, updated);
+			}
+
+			String htmlPath = prefix + "index.html";
+			String htmlRaw = project.readText(htmlPath);
+			if (htmlRaw != null) {
+				String updated = HTML_TITLE.matcher(htmlRaw)
+					.replaceFirst(Matcher.quoteReplacement("<title>" + htmlEscape(appName) + "</title>"));
+				project.putText(htmlPath, updated);
+			}
+		}
+
+		// 3. package.json & core/hooks/useDeepLink.ts
+		if (!slug.isEmpty()) {
+			String pkgPath = prefix + "package.json";
+			String pkgRaw = project.readText(pkgPath);
+			if (pkgRaw != null) {
+				JsonNode parsed = this.jsonMapper.readTree(pkgRaw);
+				if (parsed instanceof ObjectNode obj) {
+					obj.put("name", slug);
+					project.putText(pkgPath, prettyJson(obj));
+				}
+				project.addKeyFile(pkgPath);
+			}
+
+			String dlPath = prefix + "core/hooks/useDeepLink.ts";
+			String dlRaw = project.readText(dlPath);
+			if (dlRaw != null && !scheme.isEmpty()) {
+				String replacement = "const CUSTOM_SCHEME_RE = /^(?:" + scheme + "|app):\\/\\/(.*)$/i";
+				String updated = CUSTOM_SCHEME_RE.matcher(dlRaw)
+					.replaceFirst(Matcher.quoteReplacement(replacement));
+				project.putText(dlPath, updated);
+			}
+		}
+
+		// 4. harmony-configs/AppScope/app.json5
+		if (!opts.harmonyBundleName().isEmpty()) {
+			String appJson5Path = prefix + "harmony-configs/AppScope/app.json5";
+			String examplePath = prefix + "harmony-configs/AppScope/app.example.json5";
+			String baseRaw = project.contains(appJson5Path) ? project.readText(appJson5Path)
+					: project.readText(examplePath);
+			ObjectNode rootNode;
+			if (baseRaw != null && !baseRaw.isBlank()) {
+				JsonNode parsed = parseJsonc(baseRaw);
+				rootNode = (parsed instanceof ObjectNode obj) ? obj : this.jsonMapper.createObjectNode();
+			}
+			else {
+				rootNode = this.jsonMapper.createObjectNode();
+				ObjectNode app = rootNode.putObject("app");
+				app.put("versionCode", 1000000);
+				app.put("versionName", "1.0.0");
+				app.put("icon", "$media:layered_image");
+				app.put("label", "$string:app_name");
+			}
+			ObjectNode appObj = (rootNode.get("app") instanceof ObjectNode existing)
+					? existing : rootNode.putObject("app");
+			appObj.put("bundleName", opts.harmonyBundleName());
+			if (!slug.isEmpty()) {
+				appObj.put("vendor", slug);
+			}
+			project.putText(appJson5Path, prettyJson(rootNode));
+			project.addKeyFile(appJson5Path);
+		}
+
+		// 5. config/env.ts（严格隔离 DEV_CONFIG / STAGING_CONFIG / PROD_CONFIG）
+		String envPath = prefix + "config/env.ts";
+		String envRaw = project.readText(envPath);
+		if (envRaw != null) {
+			String envText = envRaw;
+			if (!appName.isEmpty()) {
+				envText = envText.replaceAll("appName:\\s*'[^']*'",
+						Matcher.quoteReplacement("appName: '" + escapeSingleQuote(appName) + "'"));
+			}
+			if (!storagePrefix.isEmpty()) {
+				envText = envText.replaceAll("storagePrefix:\\s*'[^']*'",
+						Matcher.quoteReplacement("storagePrefix: '" + escapeSingleQuote(storagePrefix) + "'"));
+			}
+			if (!adapter.isEmpty()) {
+				envText = envText.replaceAll("adapter:\\s*'[^']*'",
+						Matcher.quoteReplacement("adapter: '" + escapeSingleQuote(adapter) + "'"));
+			}
+			if (pairedWithBackend) {
+				// 联动 mugsun-boot 时确保 DEV_CONFIG 对齐本机后端 :8080 端口
+				envText = replaceConstObjectBlock(envText, "DEV_CONFIG", (block) -> block
+					.replaceAll("bootBaseUrl:\\s*'[^']*'", "bootBaseUrl: 'http://127.0.0.1:8080'")
+					.replaceAll("restBaseUrl:\\s*'[^']*'", "restBaseUrl: 'http://127.0.0.1:8080/api'"));
+			}
+			if (!prodUrl.isEmpty()) {
+				envText = replaceConstObjectBlock(envText, "PROD_CONFIG", (block) -> applyUrlToConfigBlock(block, prodUrl));
+			}
+			if (opts.cleanDemo()) {
+				envText = replaceConstObjectBlock(envText, "DEV_CONFIG", (block) -> {
+					String next = stripDemoHosts(block);
+					return next.replaceAll("devTools:\\s*false", "devTools: true");
+				});
+				envText = replaceConstObjectBlock(envText, "PROD_CONFIG",
+						(block) -> block.replaceAll("devTools:\\s*true", "devTools: false"));
+			}
+			project.putText(envPath, envText);
+			project.addKeyFile(envPath);
+		}
+
+		// 6. config/compliance.ts（同步中英文两套配置）
+		String compPath = prefix + "config/compliance.ts";
+		String compRaw = project.readText(compPath);
+		if (compRaw != null) {
+			String compText = compRaw;
+			if (!appName.isEmpty()) {
+				compText = compText.replaceAll("appDisplayName:\\s*'[^']*'",
+						Matcher.quoteReplacement("appDisplayName: '" + escapeSingleQuote(appName) + "'"));
+			}
+			if (!opts.companyName().isEmpty()) {
+				compText = compText.replaceAll("companyName:\\s*'[^']*'",
+						Matcher.quoteReplacement("companyName: '" + escapeSingleQuote(opts.companyName()) + "'"));
+			}
+			if (!opts.icpNumber().isEmpty()) {
+				compText = compText.replaceAll("icpNumber:\\s*'[^']*'",
+						Matcher.quoteReplacement("icpNumber: '" + escapeSingleQuote(opts.icpNumber()) + "'"));
+			}
+			if (!opts.contactEmail().isEmpty()) {
+				compText = compText.replaceAll("contactEmail:\\s*'[^']*'",
+						Matcher.quoteReplacement("contactEmail: '" + escapeSingleQuote(opts.contactEmail()) + "'"));
+			}
+			if (!prodUrl.isEmpty()) {
+				String shareBase = prodUrl.replaceAll("/+$", "") + "/share";
+				compText = compText.replaceAll("shareBaseUrl:\\s*'[^']*'",
+						Matcher.quoteReplacement("shareBaseUrl: '" + escapeSingleQuote(shareBase) + "'"));
+			}
+			project.putText(compPath, compText);
+			project.addKeyFile(compPath);
+		}
+	}
+
+	private JsonNode parseJsonc(String raw) {
+		String cleaned = stripJsoncComments(raw).replaceAll(",\\s*([}\\]])", "$1");
+		return this.jsonMapper.readTree(cleaned);
+	}
+
+	private static String stripJsoncComments(String src) {
+		StringBuilder out = new StringBuilder(src.length());
+		boolean inString = false;
+		char quote = 0;
+		for (int i = 0; i < src.length(); i++) {
+			char c = src.charAt(i);
+			if (inString) {
+				out.append(c);
+				if (c == '\\' && i + 1 < src.length()) {
+					out.append(src.charAt(++i));
+				}
+				else if (c == quote) {
+					inString = false;
+				}
+				continue;
+			}
+			if (c == '"' || c == '\'') {
+				inString = true;
+				quote = c;
+				out.append(c);
+				continue;
+			}
+			if (c == '/' && i + 1 < src.length() && src.charAt(i + 1) == '/') {
+				i += 2;
+				while (i < src.length() && src.charAt(i) != '\n') {
+					i++;
+				}
+				if (i < src.length()) {
+					out.append('\n');
+				}
+				continue;
+			}
+			if (c == '/' && i + 1 < src.length() && src.charAt(i + 1) == '*') {
+				i += 2;
+				while (i + 1 < src.length() && !(src.charAt(i) == '*' && src.charAt(i + 1) == '/')) {
+					i++;
+				}
+				i++;
+				continue;
+			}
+			out.append(c);
+		}
+		return out.toString();
+	}
+
+	private String prettyJson(ObjectNode node) {
+		return this.jsonMapper.writerWithDefaultPrettyPrinter().writeValueAsString(node) + "\n";
+	}
+
+	/** 精准定位顶层 `const <constName>: ... = { ... }` 块（花括号配对，绝不跨块误改） */
+	static String replaceConstObjectBlock(String source, String constName, UnaryOperator<String> transform) {
+		Pattern head = Pattern.compile("const\\s+" + Pattern.quote(constName) + "\\s*(?::[^=]+)?=\\s*\\{");
+		Matcher m = head.matcher(source);
+		if (!m.find()) {
+			return source;
+		}
+		int openBrace = m.end() - 1;
+		int depth = 0;
+		char quote = 0;
+		int closeIdx = -1;
+		for (int i = openBrace; i < source.length(); i++) {
+			char ch = source.charAt(i);
+			if (quote != 0) {
+				if (ch == '\\') {
+					i++;
+					continue;
+				}
+				if (ch == quote) {
+					quote = 0;
+				}
+				continue;
+			}
+			if (ch == '/' && i + 1 < source.length() && source.charAt(i + 1) == '/') {
+				int nl = source.indexOf('\n', i + 2);
+				i = (nl < 0) ? source.length() : nl;
+				continue;
+			}
+			if (ch == '/' && i + 1 < source.length() && source.charAt(i + 1) == '*') {
+				int end = source.indexOf("*/", i + 2);
+				i = (end < 0) ? source.length() : end + 1;
+				continue;
+			}
+			if (ch == '\'' || ch == '"' || ch == '`') {
+				quote = ch;
+				continue;
+			}
+			if (ch == '{') {
+				depth++;
+			}
+			else if (ch == '}') {
+				depth--;
+				if (depth == 0) {
+					closeIdx = i;
+					break;
+				}
+			}
+		}
+		if (closeIdx < 0) {
+			return source;
+		}
+		String before = source.substring(0, m.start());
+		String block = source.substring(m.start(), closeIdx + 1);
+		String after = source.substring(closeIdx + 1);
+		return before + transform.apply(block) + after;
+	}
+
+	private static String applyUrlToConfigBlock(String block, String rawUrl) {
+		String cleanUrl = rawUrl.replaceAll("/+$", "");
+		String safeUrl = escapeSingleQuote(cleanUrl);
+		String restUrl = cleanUrl.endsWith("/api") ? cleanUrl : cleanUrl + "/api";
+		String safeRestUrl = escapeSingleQuote(restUrl);
+		String host = extractHost(cleanUrl);
+
+		String next = block
+			.replaceAll("apiBaseUrl:\\s*'[^']*'", Matcher.quoteReplacement("apiBaseUrl: '" + safeUrl + "'"))
+			.replaceAll("restBaseUrl:\\s*'[^']*'", Matcher.quoteReplacement("restBaseUrl: '" + safeRestUrl + "'"))
+			.replaceAll("bootBaseUrl:\\s*'[^']*'", Matcher.quoteReplacement("bootBaseUrl: '" + safeUrl + "'"));
+
+		if (!host.isEmpty() && !isPlaceholderHost(host)) {
+			Matcher hm = ALLOWED_WEBVIEW_HOSTS.matcher(next);
+			if (hm.find()) {
+				List<String> hosts = new ArrayList<>(extractQuotedStrings(hm.group(1)).stream()
+					.filter((h) -> !isPlaceholderHost(h))
+					.toList());
+				if (!hosts.contains(host)) {
+					hosts.add(host);
+				}
+				String replacement = "allowedWebviewHosts: [" + formatQuotedList(hosts) + "]";
+				next = hm.replaceFirst(Matcher.quoteReplacement(replacement));
+			}
+		}
+		return next;
+	}
+
+	static boolean isPlaceholderHost(String host) {
+		if (host == null || host.isBlank()) {
+			return true;
+		}
+		String lower = host.toLowerCase(Locale.ROOT);
+		return "example.com".equals(lower) || lower.endsWith(".example.com");
+	}
+
+	private static String stripDemoHosts(String block) {
+		Matcher hm = ALLOWED_WEBVIEW_HOSTS.matcher(block);
+		if (!hm.find()) {
+			return block;
+		}
+		List<String> kept = extractQuotedStrings(hm.group(1)).stream()
+			.filter((h) -> !DEMO_HOSTS.contains(h))
+			.toList();
+		String replacement = "allowedWebviewHosts: [" + formatQuotedList(kept) + "]";
+		return hm.replaceFirst(Matcher.quoteReplacement(replacement));
+	}
+
+	private static List<String> extractQuotedStrings(String inner) {
+		List<String> out = new ArrayList<>();
+		Matcher m = SINGLE_QUOTED_ITEM.matcher(inner);
+		while (m.find()) {
+			out.add(m.group(1));
+		}
+		return out;
+	}
+
+	private static String formatQuotedList(List<String> items) {
+		StringBuilder sb = new StringBuilder();
+		for (int i = 0; i < items.size(); i++) {
+			if (i > 0) {
+				sb.append(", ");
+			}
+			sb.append('\'').append(escapeSingleQuote(items.get(i))).append('\'');
+		}
+		return sb.toString();
+	}
+
+	private static String extractHost(String rawUrl) {
+		try {
+			String host = URI.create(rawUrl).getHost();
+			return host == null ? "" : host;
+		}
+		catch (IllegalArgumentException ex) {
+			return "";
+		}
+	}
+
+	private static String normalizeSlug(String slugRaw, String fallback) {
+		String source = (slugRaw != null && !slugRaw.isBlank()) ? slugRaw : fallback;
+		if (source == null) {
+			return "";
+		}
+		return source.toLowerCase(Locale.ROOT)
+			.replaceAll("[^a-z0-9]+", "-")
+			.replaceAll("^-+|-+$", "");
+	}
+
+	private static String escapeSingleQuote(String s) {
+		return s.replace("\\", "\\\\").replace("'", "\\'");
+	}
+
+	private static String htmlEscape(String s) {
+		return s.replace("&", "&amp;")
+			.replace("<", "&lt;")
+			.replace(">", "&gt;")
+			.replace("\"", "&quot;");
+	}
+
+}

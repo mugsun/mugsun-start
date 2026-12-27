@@ -1,0 +1,763 @@
+package com.mugsun.start.generator;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import com.mugsun.start.catalog.CatalogModels.Catalog;
+import com.mugsun.start.catalog.CatalogModels.DatabaseSpec;
+import com.mugsun.start.catalog.CatalogModels.DriverDependencySpec;
+import com.mugsun.start.catalog.CatalogModels.ModuleSpec;
+import com.mugsun.start.catalog.CatalogRepository;
+import com.mugsun.start.model.VirtualProject;
+import com.mugsun.start.request.ResolvedGenerateRequest;
+import com.mugsun.start.source.SourceArchive;
+import com.mugsun.start.source.SourceEntry;
+import org.springframework.stereotype.Component;
+
+/**
+ * {@code mugsun-boot} 平台裁剪与参数化生成器（支撑 {@code backend} 与 {@code fullstack} 后端）：
+ * <ul>
+ * <li>按 {@code catalog.json} 精确裁剪未选可选模块目录、耦合测试文件与 Surefire execution；</li>
+ * <li>重写根 {@code pom.xml} 与 {@code mugsun-boot-server/pom.xml}，彻底摆脱原 profile 单选限制；</li>
+ * <li>新增 {@code <artifactId>-biz} 独立业务扩展模块，通过 {@code AutoConfiguration.imports} 自动装配；</li>
+ * <li>按 7 大数据库方言生成 {@code mugsun-dialect.yml}（{@code on-profile: "!test"}）、{@code scripts/init-db.sh} 等；</li>
+ * <li>严守不改 {@code com.mugsun.boot} 底层包名、不删 {@code V1__baseline.sql} 的架构防线。</li>
+ * </ul>
+ */
+@Component
+public class BootPlatformSlicer {
+
+	private static final Pattern MODULES_BLOCK = Pattern.compile("<modules>[\\s\\S]*?</modules>");
+
+	private final CatalogRepository catalogRepository;
+
+	public BootPlatformSlicer(CatalogRepository catalogRepository) {
+		this.catalogRepository = catalogRepository;
+	}
+
+	public void sliceInto(ResolvedGenerateRequest req, SourceArchive bootArchive, VirtualProject project,
+			String prefix, boolean standaloneRoot) {
+		Catalog catalog = this.catalogRepository.get();
+		DatabaseSpec db = req.database();
+		String bizArtifactId = req.artifactId() + "-biz";
+		String bizPackage = req.effectiveBizPackage();
+
+		// 1. 以轻量引用装入全部非垃圾上游文件
+		for (SourceEntry entry : bootArchive.listEntries()) {
+			project.putSourceRef(prefix + entry.path(), entry);
+		}
+
+		// 2. 按 catalog.json 裁剪未选模块目录、强耦合测试与 Surefire execution
+		Set<String> removedExecutions = new LinkedHashSet<>();
+		for (ModuleSpec mod : catalog.modules().values()) {
+			if (!req.hasModule(mod.id())) {
+				project.removeDirectory(prefix + mod.bootModuleDir());
+				for (String glob : mod.serverTestGlobs()) {
+					project.removeByGlob(prefix + "mugsun-boot-server/", glob);
+				}
+				removedExecutions.addAll(mod.serverSurefireExecutionsRemove());
+			}
+		}
+
+		// 3. 改写根 pom.xml（精确 <modules>：core + 所选模块 + <artifactId>-biz + server）
+		String rootPomPath = prefix + "pom.xml";
+		String rootPom = project.readText(rootPomPath);
+		if (rootPom != null) {
+			project.putText(rootPomPath, rewriteRootPom(rootPom, catalog, req, bizArtifactId));
+			project.addKeyFile(rootPomPath);
+		}
+
+		// 4. 新增 <artifactId>-biz 独立业务扩展模块（自定义 groupId / artifactId / bizPackage）
+		addBizModule(project, prefix, catalog, req, bizArtifactId, bizPackage);
+
+		// 5. 重写 mugsun-boot-server/pom.xml 为精确显式依赖（含 biz + 所选模块 + 所选方言驱动）
+		String serverPomPath = prefix + "mugsun-boot-server/pom.xml";
+		project.putText(serverPomPath,
+				buildServerPom(catalog, req, db, bizArtifactId, removedExecutions));
+		project.addKeyFile(serverPomPath);
+
+		// 6. 方言适配段（mugsun-dialect.yml + application.yml 引入 + application-local.yml.example）
+		String dialectYmlPath = prefix + "mugsun-boot-server/src/main/resources/mugsun-dialect.yml";
+		project.putText(dialectYmlPath, buildDialectYml(req, db));
+		project.addKeyFile(dialectYmlPath);
+
+		String coreAppYmlPath = prefix + "mugsun-boot-core/src/main/resources/application.yml";
+		String coreAppYml = project.readText(coreAppYmlPath);
+		if (coreAppYml != null) {
+			project.putText(coreAppYmlPath, injectDialectImport(coreAppYml));
+		}
+
+		String localExamplePath = prefix + "config/application-local.yml.example";
+		project.putText(localExamplePath, buildLocalExampleYml(req, db));
+
+		// 7. openGauss / KingbaseES 手工建库初始化脚本（0755 可执行）
+		if (db != null && db.initScriptRequired()) {
+			String initScriptPath = prefix + "scripts/init-db.sh";
+			project.putText(initScriptPath, buildInitDbScript(db), true);
+			project.addKeyFile(initScriptPath);
+		}
+
+		// 8. 清理上游自带的冗余编排/CI 文件并按 deliveryOptions 定制
+		if (standaloneRoot) {
+			project.remove(prefix + "docker-compose.demo.yml");
+			project.remove(prefix + "docker-compose.full.yml");
+			project.removeDirectory(prefix + ".github");
+
+			if (req.deliveryOptions().dockerCompose()) {
+				project.putText(prefix + "docker-compose.yml", buildBackendDockerCompose(req, db));
+				project.putText(prefix + ".env.example", buildBackendEnvExample(db));
+				project.addKeyFile(prefix + "docker-compose.yml");
+			}
+			else {
+				project.remove(prefix + "docker-compose.yml");
+			}
+
+			if (!req.deliveryOptions().dockerfile()) {
+				project.remove(prefix + "Dockerfile");
+				project.remove(prefix + "Dockerfile.dockerignore");
+			}
+
+			if (req.deliveryOptions().githubCi()) {
+				project.putText(prefix + ".github/workflows/ci.yml", buildBackendCiYml(bizArtifactId));
+			}
+
+			project.putText(prefix + "README.md", buildBackendReadme(req, catalog, db, bizArtifactId, bizPackage));
+			project.addKeyFile(prefix + "README.md");
+		}
+		else {
+			// 多仓模式（fullstack / backend+app）由根编排统一提供 docker-compose / CI / README
+			project.removeDirectory(prefix + ".github");
+			if (!req.deliveryOptions().dockerfile()) {
+				project.remove(prefix + "Dockerfile");
+				project.remove(prefix + "Dockerfile.dockerignore");
+			}
+		}
+	}
+
+	private String rewriteRootPom(String originalPom, Catalog catalog, ResolvedGenerateRequest req,
+			String bizArtifactId) {
+		StringBuilder modulesXml = new StringBuilder();
+		modulesXml.append("<modules>\n");
+		modulesXml.append("\t\t<module>mugsun-boot-core</module>\n");
+		for (String modId : req.modules()) {
+			ModuleSpec mod = catalog.module(modId);
+			if (mod != null) {
+				modulesXml.append("\t\t<module>").append(mod.bootModuleDir()).append("</module>\n");
+			}
+		}
+		modulesXml.append("\t\t<module>").append(StarterAppGenerator.xmlEscape(bizArtifactId)).append("</module>\n");
+		modulesXml.append("\t\t<module>mugsun-boot-server</module>\n");
+		modulesXml.append("\t</modules>");
+		return MODULES_BLOCK.matcher(originalPom).replaceFirst(Matcher.quoteReplacement(modulesXml.toString()));
+	}
+
+	private void addBizModule(VirtualProject project, String prefix, Catalog catalog, ResolvedGenerateRequest req,
+			String bizArtifactId, String bizPackage) {
+		String bizRoot = prefix + bizArtifactId + "/";
+		String pkgPath = bizPackage.replace('.', '/');
+		String classPrefix = StarterAppGenerator.toPascalCase(req.artifactId());
+
+		// biz pom.xml
+		String bizPom = """
+				<?xml version="1.0" encoding="UTF-8"?>
+				<project xmlns="http://maven.apache.org/POM/4.0.0"
+					xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+					xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+					<modelVersion>4.0.0</modelVersion>
+
+					<parent>
+						<groupId>com.mugsun</groupId>
+						<artifactId>mugsun-boot</artifactId>
+						<version>%s</version>
+					</parent>
+
+					<groupId>%s</groupId>
+					<artifactId>%s</artifactId>
+					<version>%s</version>
+					<name>%s</name>
+					<description>%s</description>
+
+					<dependencies>
+						<dependency>
+							<groupId>com.mugsun</groupId>
+							<artifactId>mugsun-boot-core</artifactId>
+							<version>%s</version>
+						</dependency>
+						<dependency>
+							<groupId>org.springframework.boot</groupId>
+							<artifactId>spring-boot-starter-test</artifactId>
+							<scope>test</scope>
+						</dependency>
+					</dependencies>
+				</project>
+				""".formatted(
+				StarterAppGenerator.xmlEscape(catalog.platform().bootVersion()),
+				StarterAppGenerator.xmlEscape(req.groupId()),
+				StarterAppGenerator.xmlEscape(bizArtifactId),
+				StarterAppGenerator.xmlEscape(req.version()),
+				StarterAppGenerator.xmlEscape(bizArtifactId),
+				StarterAppGenerator.xmlEscape(req.description()),
+				StarterAppGenerator.xmlEscape(catalog.platform().bootVersion()));
+		project.putText(bizRoot + "pom.xml", bizPom);
+		project.addKeyFile(bizRoot + "pom.xml");
+
+		// AutoConfiguration
+		String autoCfgClass = classPrefix + "BizAutoConfiguration";
+		String autoCfgPath = bizRoot + "src/main/java/" + pkgPath + "/" + autoCfgClass + ".java";
+		project.putText(autoCfgPath, """
+				package %s;
+
+				import org.springframework.boot.autoconfigure.AutoConfiguration;
+				import org.springframework.context.annotation.ComponentScan;
+
+				/**
+				 * 业务扩展模块自动装配入口：无需修改 {@code com.mugsun.boot.MugsunApplication}，
+				 * 通过 {@code AutoConfiguration.imports} 自动扫描注册本模块全部组件。
+				 */
+				@AutoConfiguration
+				@ComponentScan("%s")
+				public class %s {
+				}
+				""".formatted(bizPackage, bizPackage, autoCfgClass));
+		project.addKeyFile(autoCfgPath);
+
+		// META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports
+		String importsPath = bizRoot
+				+ "src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports";
+		project.putText(importsPath, bizPackage + "." + autoCfgClass + "\n");
+
+		// DTO
+		String dtoPath = bizRoot + "src/main/java/" + pkgPath + "/dto/BizInfoResponse.java";
+		project.putText(dtoPath, """
+				package %s.dto;
+
+				import java.time.Instant;
+
+				public record BizInfoResponse(String module, String message, Instant timestamp) {
+				}
+				""".formatted(bizPackage));
+
+		// Controller（使用 com.mugsun.core.tool.api.R + Jackson 3）
+		String ctrlClass = classPrefix + "BizController";
+		String ctrlPath = bizRoot + "src/main/java/" + pkgPath + "/controller/" + ctrlClass + ".java";
+		project.putText(ctrlPath, """
+				package %s.controller;
+
+				import java.time.Instant;
+
+				import cn.dev33.satoken.annotation.SaCheckLogin;
+				import com.mugsun.core.tool.api.R;
+				import %s.dto.BizInfoResponse;
+				import org.springframework.web.bind.annotation.GetMapping;
+				import org.springframework.web.bind.annotation.RequestMapping;
+				import org.springframework.web.bind.annotation.RestController;
+
+				/**
+				 * 业务扩展模块示例接口（默认要求登录后访问）。
+				 */
+				@RestController
+				@RequestMapping("/biz/info")
+				@SaCheckLogin
+				public class %s {
+
+					@GetMapping
+					public R<BizInfoResponse> info() {
+						return R.data(new BizInfoResponse("%s", "Business module ready", Instant.now()));
+					}
+
+				}
+				""".formatted(bizPackage, bizPackage, ctrlClass, bizArtifactId));
+		project.addKeyFile(ctrlPath);
+
+		// Unit test（零外部容器、验证控制器响应、Jackson 3 序列化与 AutoConfiguration.imports 声明）
+		String testClass = ctrlClass + "Test";
+		String testPath = bizRoot + "src/test/java/" + pkgPath + "/controller/" + testClass + ".java";
+		project.putText(testPath, """
+				package %s.controller;
+
+				import java.io.InputStream;
+				import java.nio.charset.StandardCharsets;
+
+				import com.mugsun.core.tool.api.R;
+				import %s.dto.BizInfoResponse;
+				import org.junit.jupiter.api.Test;
+				import tools.jackson.databind.json.JsonMapper;
+
+				import static org.assertj.core.api.Assertions.assertThat;
+
+				class %s {
+
+					private final JsonMapper jsonMapper = JsonMapper.builder().findAndAddModules().build();
+
+					@Test
+					void returnsUnifiedEnvelopeAndSerializesWithJackson3() {
+						%s controller = new %s();
+						R<BizInfoResponse> response = controller.info();
+						assertThat(response.isSuccess()).isTrue();
+						assertThat(response.getData().module()).isEqualTo("%s");
+
+						String json = this.jsonMapper.writeValueAsString(response);
+						assertThat(json).contains("\\"success\\":true").contains("%s");
+					}
+
+					@Test
+					void registersAutoConfigurationImports() throws Exception {
+						String resource = "META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports";
+						try (InputStream in = getClass().getClassLoader().getResourceAsStream(resource)) {
+							assertThat(in).isNotNull();
+							String content = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+							assertThat(content).contains("%s.%s");
+						}
+					}
+
+				}
+				""".formatted(bizPackage, bizPackage, testClass, ctrlClass, ctrlClass, bizArtifactId, bizArtifactId,
+				bizPackage, autoCfgClass));
+	}
+
+	private String buildServerPom(Catalog catalog, ResolvedGenerateRequest req, DatabaseSpec db,
+			String bizArtifactId, Set<String> removedExecutions) {
+		StringBuilder deps = new StringBuilder();
+		// 核心与用户业务扩展模块
+		appendDep(deps, "com.mugsun", "mugsun-boot-core", null, null, null);
+		appendDep(deps, req.groupId(), bizArtifactId, req.version(), null, null);
+
+		// 显式写入所选可选模块（支持任意多选组合如 gis+ai）
+		for (String modId : req.modules()) {
+			ModuleSpec mod = catalog.module(modId);
+			if (mod != null) {
+				appendDep(deps, "com.mugsun", mod.bootArtifactId(), null, null, null);
+			}
+		}
+
+		// 显式写入所选数据库方言驱动与 Flyway 适配器（PG 驱动已在 mugsun-boot-core 中）
+		if (db != null) {
+			for (DriverDependencySpec drv : db.driverDependencies()) {
+				if ("org.postgresql".equals(drv.groupId()) && "postgresql".equals(drv.artifactId())) {
+					continue;
+				}
+				if ("org.flywaydb".equals(drv.groupId()) && "flyway-database-postgresql".equals(drv.artifactId())) {
+					continue;
+				}
+				if ("flyway".equals(drv.purpose()) && !db.flywayEnabled()) {
+					continue;
+				}
+				appendDep(deps, drv.groupId(), drv.artifactId(), drv.version(), null,
+						"compile".equals(drv.scope()) ? null : drv.scope());
+			}
+		}
+
+		// 装配壳测试依赖
+		appendDep(deps, "org.springframework.boot", "spring-boot-starter-test", null, null, "test");
+		appendDep(deps, "com.mugsun", "mugsun-boot-core", null, "test-jar", "test");
+		appendDep(deps, "org.springframework.boot", "spring-boot-resttestclient", null, null, "test");
+		appendDep(deps, "org.springframework.boot", "spring-boot-starter-restclient", null, null, "test");
+		appendDep(deps, "org.testcontainers", "testcontainers-junit-jupiter", null, null, "test");
+		appendDep(deps, "org.testcontainers", "testcontainers-postgresql", null, null, "test");
+		appendDep(deps, "com.icegreen", "greenmail", null, null, "test");
+
+		StringBuilder executions = new StringBuilder();
+		executions.append("""
+									<execution>
+										<id>default-test</id>
+										<configuration>
+											<excludes>
+												<exclude>**/DemoAccountsApiTest.java</exclude>
+												<exclude>**/AiDisabledApiTest.java</exclude>
+											</excludes>
+											<environmentVariables>
+												<MUGSUN_AI_MCP_SERVER>true</MUGSUN_AI_MCP_SERVER>
+												<SPRING_AI_MCP_SERVER_ENABLED>true</SPRING_AI_MCP_SERVER_ENABLED>
+											</environmentVariables>
+										</configuration>
+									</execution>
+				""");
+		if (!removedExecutions.contains("ai-disabled-it") && req.hasModule("ai")) {
+			executions.append("""
+									<execution>
+										<id>ai-disabled-it</id>
+										<goals>
+											<goal>test</goal>
+										</goals>
+										<configuration>
+											<includes>
+												<include>**/AiDisabledApiTest.java</include>
+											</includes>
+											<environmentVariables>
+												<MUGSUN_AI_MCP_SERVER>true</MUGSUN_AI_MCP_SERVER>
+												<SPRING_AI_MCP_SERVER_ENABLED>true</SPRING_AI_MCP_SERVER_ENABLED>
+											</environmentVariables>
+										</configuration>
+									</execution>
+					""");
+		}
+		if (!removedExecutions.contains("demo-accounts-it") && req.hasModule("track") && req.hasModule("ai")) {
+			executions.append("""
+									<execution>
+										<id>demo-accounts-it</id>
+										<goals>
+											<goal>test</goal>
+										</goals>
+										<configuration>
+											<includes>
+												<include>**/DemoAccountsApiTest.java</include>
+											</includes>
+											<environmentVariables>
+												<MUGSUN_TEST_USE_SERVICES>${demo.it.use.services}</MUGSUN_TEST_USE_SERVICES>
+											</environmentVariables>
+										</configuration>
+									</execution>
+					""");
+		}
+
+		List<String> includedNames = new ArrayList<>();
+		includedNames.add("core");
+		includedNames.add(bizArtifactId);
+		includedNames.addAll(req.modules());
+		String desc = "Mugsun 定制装配壳（模块：" + String.join("+", includedNames)
+				+ "；方言：" + (db != null ? db.id() : "postgresql") + "）";
+
+		return """
+				<?xml version="1.0" encoding="UTF-8"?>
+				<project xmlns="http://maven.apache.org/POM/4.0.0"
+					xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+					xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+					<modelVersion>4.0.0</modelVersion>
+					<parent>
+						<groupId>com.mugsun</groupId>
+						<artifactId>mugsun-boot</artifactId>
+						<version>%s</version>
+					</parent>
+
+					<properties>
+						<demo.it.use.services>false</demo.it.use.services>
+					</properties>
+					<artifactId>mugsun-boot-server</artifactId>
+					<name>mugsun-boot-server</name>
+					<description>%s</description>
+
+					<dependencies>
+				%s\t</dependencies>
+
+					<build>
+						<finalName>mugsun-boot</finalName>
+						<plugins>
+							<plugin>
+								<groupId>org.apache.maven.plugins</groupId>
+								<artifactId>maven-surefire-plugin</artifactId>
+								<executions>
+				%s\t\t\t\t</executions>
+							</plugin>
+							<plugin>
+								<groupId>org.apache.maven.plugins</groupId>
+								<artifactId>maven-jar-plugin</artifactId>
+								<configuration>
+									<forceCreation>true</forceCreation>
+								</configuration>
+							</plugin>
+							<plugin>
+								<groupId>org.springframework.boot</groupId>
+								<artifactId>spring-boot-maven-plugin</artifactId>
+								<configuration>
+									<mainClass>com.mugsun.boot.MugsunApplication</mainClass>
+									<skip>false</skip>
+									<workingDirectory>${maven.multiModuleProjectDirectory}</workingDirectory>
+									<profiles>
+										<profile>dev</profile>
+									</profiles>
+								</configuration>
+							</plugin>
+						</plugins>
+					</build>
+				</project>
+				""".formatted(
+				StarterAppGenerator.xmlEscape(catalog.platform().bootVersion()),
+				StarterAppGenerator.xmlEscape(desc),
+				deps.toString(),
+				executions.toString());
+	}
+
+	private static void appendDep(StringBuilder sb, String groupId, String artifactId, String version, String type,
+			String scope) {
+		sb.append("\t\t<dependency>\n");
+		sb.append("\t\t\t<groupId>").append(StarterAppGenerator.xmlEscape(groupId)).append("</groupId>\n");
+		sb.append("\t\t\t<artifactId>").append(StarterAppGenerator.xmlEscape(artifactId)).append("</artifactId>\n");
+		if (version != null && !version.isBlank()) {
+			sb.append("\t\t\t<version>").append(StarterAppGenerator.xmlEscape(version)).append("</version>\n");
+		}
+		if (type != null && !type.isBlank()) {
+			sb.append("\t\t\t<type>").append(StarterAppGenerator.xmlEscape(type)).append("</type>\n");
+		}
+		if (scope != null && !scope.isBlank()) {
+			sb.append("\t\t\t<scope>").append(StarterAppGenerator.xmlEscape(scope)).append("</scope>\n");
+		}
+		sb.append("\t\t</dependency>\n");
+	}
+
+	private static String injectDialectImport(String applicationYml) {
+		if (applicationYml.contains("mugsun-dialect.yml")) {
+			return applicationYml;
+		}
+		String marker = "- optional:file:./config/application-local.yml";
+		if (applicationYml.contains(marker)) {
+			return applicationYml.replace(marker,
+					"- optional:classpath:mugsun-dialect.yml\n      " + marker);
+		}
+		return applicationYml;
+	}
+
+	private static String buildDialectYml(ResolvedGenerateRequest req, DatabaseSpec db) {
+		if (db == null) {
+			return "";
+		}
+		String jdbcUrl = db.defaultJdbcUrl()
+			.replace("{host}", "${MUGSUN_DB_HOST:localhost}")
+			.replace("{port}", "${MUGSUN_DB_PORT:" + db.defaultPort() + "}")
+			.replace("{dbName}", "${MUGSUN_DB_NAME:mugsun}")
+			.replace("{dbSchema}", "${MUGSUN_DB_SCHEMA:MUGSUN}");
+
+		StringBuilder sb = new StringBuilder();
+		sb.append("# 由 mugsun-start 自动生成的数据库方言与运行期适配配置（测试 profile 自动跳过以兼容 Testcontainers）\n");
+		sb.append("spring:\n");
+		sb.append("  config:\n");
+		sb.append("    activate:\n");
+		sb.append("      on-profile: \"!test\"\n");
+		sb.append("  application:\n");
+		sb.append("    name: ").append(req.artifactId()).append('\n');
+		sb.append("  flyway:\n");
+		sb.append("    enabled: ").append(db.flywayEnabled()).append('\n');
+		sb.append("    locations: ").append(db.flywayLocations()).append('\n');
+		sb.append("\nmybatis-flex:\n");
+		sb.append("  datasource:\n");
+		sb.append("    primary:\n");
+		sb.append("      url: ${MUGSUN_DB_URL:").append(jdbcUrl).append("}\n");
+
+		boolean needsMugsunBlock = "kingbase".equals(db.id())
+				|| (req.hasModule("track") && !db.trackSupported());
+		if (needsMugsunBlock) {
+			sb.append("\nmugsun:\n");
+			if ("kingbase".equals(db.id())) {
+				sb.append("  db:\n");
+				sb.append("    default-schema: ${MUGSUN_DB_SCHEMA:public}\n");
+			}
+			if (req.hasModule("track") && !db.trackSupported()) {
+				sb.append("  # 所选方言不直接支持埋点库：默认关闭埋点采集；如需启用请通过 TRACK_JDBC_URL 指向独立 PG/MySQL 实例\n");
+				sb.append("  track:\n");
+				sb.append("    enabled: ${MUGSUN_TRACK_ENABLED:false}\n");
+			}
+		}
+		return sb.toString();
+	}
+
+	private static String buildLocalExampleYml(ResolvedGenerateRequest req, DatabaseSpec db) {
+		String dialectName = (db != null) ? db.name().zh() : "PostgreSQL";
+		return """
+				# 本机开发覆盖示例（复制为 config/application-local.yml 生效，已加入 .gitignore，切勿提交密钥）
+				# 当前定制工程：%s（方言：%s）
+				springdoc:
+				  api-docs:
+				    enabled: true
+				  swagger-ui:
+				    enabled: true
+				mugsun:
+				  captcha:
+				    show-code: true
+				  sms:
+				    show-code: true
+				  web:
+				    front-url: ${MUGSUN_FRONT_URL:http://localhost:3006}
+				""".formatted(req.artifactId(), dialectName);
+	}
+
+	private static String buildInitDbScript(DatabaseSpec db) {
+		if ("opengauss".equals(db.id())) {
+			return """
+					#!/usr/bin/env bash
+					set -euo pipefail
+					# openGauss 6 基线初始化脚本（建库须指定 DBCOMPATIBILITY 'PG'）
+					DB_HOST="${MUGSUN_DB_HOST:-127.0.0.1}"
+					DB_PORT="${MUGSUN_DB_PORT:-5432}"
+					DB_NAME="${MUGSUN_DB_NAME:-mugsun}"
+					DB_USER="${MUGSUN_DB_USERNAME:-mugsun}"
+					SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+					BASELINE="${SCRIPT_DIR}/../mugsun-boot-core/src/main/resources/db/migration-og/V1__baseline.sql"
+
+					echo "Initializing openGauss database ${DB_NAME} on ${DB_HOST}:${DB_PORT} ..."
+					gsql -h "${DB_HOST}" -p "${DB_PORT}" -U "${DB_USER}" -d "${DB_NAME}" -1 -v ON_ERROR_STOP=1 -f "${BASELINE}"
+					echo "Done."
+					""";
+		}
+		return """
+				#!/usr/bin/env bash
+				set -euo pipefail
+				# 人大金仓 KingbaseES 9 基线初始化脚本（须运行在 DB_MODE=pg 模式）
+				DB_HOST="${MUGSUN_DB_HOST:-127.0.0.1}"
+				DB_PORT="${MUGSUN_DB_PORT:-54321}"
+				DB_NAME="${MUGSUN_DB_NAME:-mugsun}"
+				DB_USER="${MUGSUN_DB_USERNAME:-system}"
+				SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+				BASELINE="${SCRIPT_DIR}/../mugsun-boot-core/src/main/resources/db/migration/V1__baseline.sql"
+
+				echo "Initializing KingbaseES database ${DB_NAME} on ${DB_HOST}:${DB_PORT} ..."
+				ksql -h "${DB_HOST}" -p "${DB_PORT}" -U "${DB_USER}" -d "${DB_NAME}" -v ON_ERROR_STOP=1 -f "${BASELINE}"
+				echo "Done."
+				""";
+	}
+
+	public static String buildBackendDockerCompose(ResolvedGenerateRequest req, DatabaseSpec db) {
+		StringBuilder sb = new StringBuilder();
+		sb.append("# ").append(req.name()).append(" 本地开发基础设施（所有端口仅绑定 127.0.0.1）\n");
+		sb.append("services:\n");
+		if (db != null && "postgresql".equals(db.id())) {
+			sb.append("""
+					  postgres:
+					    image: ${MUGSUN_PG_IMAGE:-ghcr.io/mugsun/postgis-pgvector:16-3.4}
+					    container_name: %s-pg
+					    environment:
+					      POSTGRES_USER: postgres
+					      POSTGRES_PASSWORD: ${MUGSUN_POSTGRES_SUPER_PASSWORD:?请设置 MUGSUN_POSTGRES_SUPER_PASSWORD}
+					      MUGSUN_DB_PASSWORD: ${MUGSUN_DB_PASSWORD:?请设置 MUGSUN_DB_PASSWORD}
+					    ports:
+					      - "127.0.0.1:${MUGSUN_DB_PORT:-5432}:5432"
+					    volumes:
+					      - pg-data:/var/lib/postgresql/data
+					    healthcheck:
+					      test: ["CMD-SHELL", "pg_isready -U postgres"]
+					      interval: 5s
+					      timeout: 5s
+					      retries: 10
+					""".formatted(req.artifactId()));
+		}
+		else if (db != null && "mysql".equals(db.id())) {
+			sb.append("""
+					  mysql:
+					    image: mysql:8.4
+					    container_name: %s-mysql
+					    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+					    environment:
+					      MYSQL_DATABASE: ${MUGSUN_DB_NAME:-mugsun}
+					      MYSQL_USER: ${MUGSUN_DB_USERNAME:-mugsun}
+					      MYSQL_PASSWORD: ${MUGSUN_DB_PASSWORD:?请设置 MUGSUN_DB_PASSWORD}
+					      MYSQL_ROOT_PASSWORD: ${MUGSUN_DB_ROOT_PASSWORD:?请设置 MUGSUN_DB_ROOT_PASSWORD}
+					    ports:
+					      - "127.0.0.1:${MUGSUN_DB_PORT:-3306}:3306"
+					    volumes:
+					      - mysql-data:/var/lib/mysql
+					    healthcheck:
+					      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+					      interval: 5s
+					      timeout: 5s
+					      retries: 15
+					""".formatted(req.artifactId()));
+		}
+		else if (db != null) {
+			sb.append("  # 当前所选数据库为 ").append(db.name().zh())
+				.append("，请准备外部数据库实例并通过 MUGSUN_DB_URL / MUGSUN_DB_USERNAME / MUGSUN_DB_PASSWORD 接入。\n");
+		}
+		sb.append("""
+				  redis:
+				    image: redis:7-alpine
+				    container_name: %s-redis
+				    command: ["redis-server", "--requirepass", "${MUGSUN_REDIS_PASSWORD:?请设置 MUGSUN_REDIS_PASSWORD}"]
+				    ports:
+				      - "127.0.0.1:${MUGSUN_REDIS_PORT:-6379}:6379"
+				    healthcheck:
+				      test: ["CMD-SHELL", "REDISCLI_AUTH=\\"$$MUGSUN_REDIS_PASSWORD\\" redis-cli ping | grep -q PONG"]
+				      interval: 5s
+				      timeout: 3s
+				      retries: 10
+				""".formatted(req.artifactId()));
+		if (db != null && "postgresql".equals(db.id())) {
+			sb.append("\nvolumes:\n  pg-data:\n");
+		}
+		else if (db != null && "mysql".equals(db.id())) {
+			sb.append("\nvolumes:\n  mysql-data:\n");
+		}
+		return sb.toString();
+	}
+
+	public static String buildBackendEnvExample(DatabaseSpec db) {
+		StringBuilder sb = new StringBuilder("# 复制为 .env 并填写本地口令（切勿提交真实密码）\n");
+		if (db != null) {
+			sb.append("MUGSUN_DB_HOST=localhost\n");
+			sb.append("MUGSUN_DB_PORT=").append(db.defaultPort()).append('\n');
+			sb.append("MUGSUN_DB_NAME=mugsun\n");
+			sb.append("MUGSUN_DB_USERNAME=mugsun\n");
+			sb.append("MUGSUN_DB_PASSWORD=\n");
+			if ("postgresql".equals(db.id())) {
+				sb.append("MUGSUN_POSTGRES_SUPER_PASSWORD=\n");
+			}
+			else if ("mysql".equals(db.id())) {
+				sb.append("MUGSUN_DB_ROOT_PASSWORD=\n");
+			}
+			else if ("dameng".equals(db.id()) || "kingbase".equals(db.id())) {
+				sb.append("MUGSUN_DB_SCHEMA=").append("dameng".equals(db.id()) ? "MUGSUN" : "public").append('\n');
+			}
+		}
+		sb.append("MUGSUN_REDIS_HOST=localhost\n");
+		sb.append("MUGSUN_REDIS_PORT=6379\n");
+		sb.append("MUGSUN_REDIS_PASSWORD=\n");
+		return sb.toString();
+	}
+
+	private static String buildBackendCiYml(String bizArtifactId) {
+		return """
+				name: Backend CI
+
+				on:
+				  push:
+				    branches: [ main ]
+				  pull_request:
+
+				jobs:
+				  build-and-test:
+				    runs-on: ubuntu-latest
+				    steps:
+				      - uses: actions/checkout@v4
+				      - uses: actions/setup-java@v4
+				        with:
+				          distribution: temurin
+				          java-version: '21'
+				          cache: maven
+				      - name: Compile and Fast Unit Tests
+				        run: chmod +x mvnw && ./mvnw -B -pl %s,mugsun-boot-server -am -Pfast test
+				""".formatted(bizArtifactId);
+	}
+
+	private static String buildBackendReadme(ResolvedGenerateRequest req, Catalog catalog, DatabaseSpec db,
+			String bizArtifactId, String bizPackage) {
+		StringBuilder sb = new StringBuilder();
+		sb.append("# ").append(req.name()).append("\n\n");
+		sb.append(req.description()).append("\n\n");
+		sb.append("## 工程结构与定制参数\n\n");
+		sb.append("- **业务扩展模块**：`").append(bizArtifactId).append("`（`").append(req.groupId()).append(':')
+			.append(bizArtifactId).append(':').append(req.version()).append("`，扫描包 `").append(bizPackage)
+			.append("`）\n");
+		sb.append("- **数据库方言**：").append(db != null ? db.name().zh() : "PostgreSQL").append('\n');
+		sb.append("- **已选可选模块**：").append(req.modules().isEmpty() ? "仅核心基座（core）"
+				: String.join(", ", req.modules())).append('\n');
+		sb.append("- **底层框架版本**：`mugsun-boot` ").append(catalog.platform().bootVersion())
+			.append("（JDK ").append(catalog.platform().javaVersion())
+			.append(" / Spring Boot ").append(catalog.platform().springBootVersion()).append("）\n\n");
+		sb.append("## 快速验证\n\n```bash\n");
+		if (db != null && db.initScriptRequired()) {
+			sb.append("# 首次启动前请先执行方言基线初始化脚本\n./scripts/init-db.sh\n\n");
+		}
+		sb.append("./mvnw -B -pl ").append(bizArtifactId).append(",mugsun-boot-server -am test-compile\n");
+		sb.append("./mvnw -B -pl ").append(bizArtifactId).append(" test\n");
+		sb.append("./mvnw -B -pl mugsun-boot-server -am spring-boot:run\n```\n");
+		if (!req.warnings().isEmpty()) {
+			sb.append("\n## 重要提示\n\n");
+			for (var w : req.warnings()) {
+				sb.append("- **").append(w.code()).append("**：").append(w.message().get("zh")).append('\n');
+			}
+		}
+		return sb.toString();
+	}
+
+}

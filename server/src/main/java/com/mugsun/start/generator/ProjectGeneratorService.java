@@ -1,0 +1,497 @@
+package com.mugsun.start.generator;
+
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import com.mugsun.start.catalog.CatalogModels.Catalog;
+import com.mugsun.start.catalog.CatalogModels.DatabaseSpec;
+import com.mugsun.start.catalog.CatalogRepository;
+import com.mugsun.start.config.MugsunStartProperties;
+import com.mugsun.start.model.VirtualProject;
+import com.mugsun.start.request.ResolvedGenerateRequest;
+import com.mugsun.start.source.SourceArchive;
+import com.mugsun.start.source.SourceArchiveProvider;
+import org.springframework.stereotype.Service;
+
+/**
+ * 统一工程生成编排器：协调四大生成器产出同一份 {@link VirtualProject}，
+ * 并生成 {@code nextSteps}、{@code cliCommand} 与 {@code curlCommand}。
+ */
+@Service
+public class ProjectGeneratorService {
+
+	private final CatalogRepository catalogRepository;
+
+	private final MugsunStartProperties properties;
+
+	private final SourceArchiveProvider sourceArchiveProvider;
+
+	private final StarterAppGenerator starterAppGenerator;
+
+	private final BootPlatformSlicer bootPlatformSlicer;
+
+	private final PcFrontendSlicer pcFrontendSlicer;
+
+	private final AppClientSlicer appClientSlicer;
+
+	public ProjectGeneratorService(CatalogRepository catalogRepository, MugsunStartProperties properties,
+			SourceArchiveProvider sourceArchiveProvider, StarterAppGenerator starterAppGenerator,
+			BootPlatformSlicer bootPlatformSlicer, PcFrontendSlicer pcFrontendSlicer,
+			AppClientSlicer appClientSlicer) {
+		this.catalogRepository = catalogRepository;
+		this.properties = properties;
+		this.sourceArchiveProvider = sourceArchiveProvider;
+		this.starterAppGenerator = starterAppGenerator;
+		this.bootPlatformSlicer = bootPlatformSlicer;
+		this.pcFrontendSlicer = pcFrontendSlicer;
+		this.appClientSlicer = appClientSlicer;
+	}
+
+	public VirtualProject generate(ResolvedGenerateRequest req) {
+		VirtualProject project = new VirtualProject(req.baseDir(), req.projectType().id());
+		project.setWarnings(req.warnings());
+
+		switch (req.projectType().id()) {
+			case "starter-service" -> this.starterAppGenerator.generate(req, project);
+			case "backend" -> generateBackend(req, project);
+			case "fullstack" -> generateFullstack(req, project);
+			case "mobile-app" -> generateMobileApp(req, project);
+			default -> throw new IllegalStateException("Unsupported projectType: " + req.projectType().id());
+		}
+
+		populateNextSteps(req, project);
+		project.setCliCommand(buildCliCommand(req));
+		project.setCurlCommand(buildCurlCommand(req));
+		return project;
+	}
+
+	private void generateBackend(ResolvedGenerateRequest req, VirtualProject project) {
+		SourceArchive boot = this.sourceArchiveProvider.requireArchive("boot");
+		SourceArchive app = req.includeApp() ? this.sourceArchiveProvider.requireArchive("app") : null;
+
+		if (!req.includeApp()) {
+			this.bootPlatformSlicer.sliceInto(req, boot, project, "", true);
+		}
+		else {
+			this.bootPlatformSlicer.sliceInto(req, boot, project, "backend/", false);
+			this.appClientSlicer.sliceInto(req, app, project, "mobile/", true);
+			addCompositeRootFiles(req, project, false, true);
+		}
+	}
+
+	private void generateFullstack(ResolvedGenerateRequest req, VirtualProject project) {
+		SourceArchive boot = this.sourceArchiveProvider.requireArchive("boot");
+		SourceArchive pc = this.sourceArchiveProvider.requireArchive("pc");
+		SourceArchive app = req.includeApp() ? this.sourceArchiveProvider.requireArchive("app") : null;
+
+		this.bootPlatformSlicer.sliceInto(req, boot, project, "backend/", false);
+		this.pcFrontendSlicer.sliceInto(req, pc, project, "frontend/");
+		if (app != null) {
+			this.appClientSlicer.sliceInto(req, app, project, "mobile/", true);
+		}
+		addCompositeRootFiles(req, project, true, app != null);
+	}
+
+	private void generateMobileApp(ResolvedGenerateRequest req, VirtualProject project) {
+		SourceArchive app = this.sourceArchiveProvider.requireArchive("app");
+		this.appClientSlicer.sliceInto(req, app, project, "", false);
+		project.addKeyFile("README.md");
+	}
+
+	private void addCompositeRootFiles(ResolvedGenerateRequest req, VirtualProject project, boolean hasFrontend,
+			boolean hasMobile) {
+		Catalog catalog = this.catalogRepository.get();
+		DatabaseSpec db = req.database();
+		String bizArtifactId = req.artifactId() + "-biz";
+
+		if (req.deliveryOptions().dockerCompose()) {
+			project.putText("docker-compose.yml", BootPlatformSlicer.buildBackendDockerCompose(req, db));
+			project.putText(".env.example", BootPlatformSlicer.buildBackendEnvExample(db));
+			project.addKeyFile("docker-compose.yml");
+		}
+		if (req.deliveryOptions().githubCi()) {
+			project.putText(".github/workflows/ci.yml", buildCompositeCi(bizArtifactId, hasFrontend));
+		}
+		project.putText("README.md", buildCompositeReadme(req, catalog, db, bizArtifactId, hasFrontend, hasMobile));
+		project.addKeyFile("README.md");
+	}
+
+	private static String buildCompositeCi(String bizArtifactId, boolean hasFrontend) {
+		StringBuilder sb = new StringBuilder();
+		sb.append("""
+				name: CI
+
+				on:
+				  push:
+				    branches: [ main ]
+				  pull_request:
+
+				jobs:
+				  backend:
+				    runs-on: ubuntu-latest
+				    steps:
+				      - uses: actions/checkout@v4
+				      - uses: actions/setup-java@v4
+				        with:
+				          distribution: temurin
+				          java-version: '21'
+				          cache: maven
+				      - name: Compile and Fast Unit Tests
+				        working-directory: backend
+				        run: chmod +x mvnw && ./mvnw -B -pl %s,mugsun-boot-server -am -Pfast test
+				""".formatted(bizArtifactId));
+		if (hasFrontend) {
+			sb.append("""
+					  frontend:
+					    runs-on: ubuntu-latest
+					    steps:
+					      - uses: actions/checkout@v4
+					      - uses: pnpm/action-setup@v4
+					        with:
+					          version: 11
+					      - uses: actions/setup-node@v4
+					        with:
+					          node-version: 22
+					          cache: pnpm
+					          cache-dependency-path: frontend/package.json
+					      - name: Install and Typecheck
+					        working-directory: frontend
+					        run: pnpm install && pnpm typecheck
+					""");
+		}
+		return sb.toString();
+	}
+
+	private static String buildCompositeReadme(ResolvedGenerateRequest req, Catalog catalog, DatabaseSpec db,
+			String bizArtifactId, boolean hasFrontend, boolean hasMobile) {
+		StringBuilder sb = new StringBuilder();
+		sb.append("# ").append(req.name()).append("\n\n");
+		sb.append(req.description()).append("\n\n");
+		sb.append("## 工程目录\n\n");
+		sb.append("- `backend/`：基于 `mugsun-boot` ").append(catalog.platform().bootVersion())
+			.append(" 裁剪生成的后端工程（含定制业务模块 `").append(bizArtifactId).append("`）\n");
+		if (hasFrontend) {
+			sb.append("- `frontend/`：基于 `mugsun-pc` ").append(catalog.platform().pcVersion())
+				.append(" 裁剪生成的管理台工程\n");
+		}
+		if (hasMobile) {
+			sb.append("- `mobile/`：基于 `mugsun-app` ").append(catalog.platform().appVersion())
+				.append(" 预初始化的跨端移动应用（`").append(req.appOptions().appSlug()).append("`）\n");
+		}
+		sb.append("\n## 配置摘要\n\n");
+		sb.append("- **数据库方言**：").append(db != null ? db.name().zh() : "PostgreSQL").append('\n');
+		sb.append("- **已选业务模块**：")
+			.append(req.modules().isEmpty() ? "仅核心基座（core）" : String.join(", ", req.modules())).append('\n');
+		sb.append("- **业务扩展包**：`").append(req.effectiveBizPackage()).append("`\n");
+		sb.append("\n## 快速启动\n\n```bash\n");
+		if (req.deliveryOptions().dockerCompose()) {
+			sb.append("cp .env.example .env && docker compose up -d\n");
+		}
+		if (db != null && db.initScriptRequired()) {
+			sb.append("cd backend && ./scripts/init-db.sh && cd ..\n");
+		}
+		sb.append("cd backend && ./mvnw -B -pl ").append(bizArtifactId)
+			.append(",mugsun-boot-server -am test-compile\n");
+		if (hasFrontend) {
+			sb.append("cd ../frontend && pnpm install && pnpm dev\n");
+		}
+		sb.append("```\n");
+		if (!req.warnings().isEmpty()) {
+			sb.append("\n## 重要提示\n\n");
+			for (var w : req.warnings()) {
+				sb.append("- **").append(w.code()).append("**：").append(w.message().get("zh")).append('\n');
+			}
+		}
+		return sb.toString();
+	}
+
+	private static void populateNextSteps(ResolvedGenerateRequest req, VirtualProject project) {
+		List<String> zh = new ArrayList<>();
+		List<String> en = new ArrayList<>();
+		String base = req.baseDir();
+		zh.add("unzip " + base + ".zip && cd " + base);
+		en.add("unzip " + base + ".zip && cd " + base);
+
+		DatabaseSpec db = req.database();
+		String biz = req.artifactId() + "-biz";
+
+		switch (req.projectType().id()) {
+			case "starter-service" -> {
+				zh.add("./mvnw -B test");
+				en.add("./mvnw -B test");
+				zh.add("./mvnw spring-boot:run");
+				en.add("./mvnw spring-boot:run");
+			}
+			case "mobile-app" -> {
+				zh.add("使用 HBuilderX 4.x 打开目录，或执行 node scripts/doctor.mjs 检查运行环境");
+				en.add("Open the folder in HBuilderX 4.x, or run node scripts/doctor.mjs to verify your environment");
+				zh.add("执行 npm test 验证预初始化配置与合规检查");
+				en.add("Run npm test to verify initialization and compliance checks");
+			}
+			case "backend" -> {
+				String cdBackend = req.includeApp() ? "cd backend && " : "";
+				if (req.deliveryOptions().dockerCompose()) {
+					zh.add("cp .env.example .env && docker compose up -d");
+					en.add("cp .env.example .env && docker compose up -d");
+				}
+				if (db != null && db.initScriptRequired()) {
+					zh.add(cdBackend + "./scripts/init-db.sh");
+					en.add(cdBackend + "./scripts/init-db.sh");
+				}
+				zh.add(cdBackend + "./mvnw -B -pl " + biz + ",mugsun-boot-server -am test-compile");
+				en.add(cdBackend + "./mvnw -B -pl " + biz + ",mugsun-boot-server -am test-compile");
+				zh.add(cdBackend + "./mvnw -B -pl mugsun-boot-server -am spring-boot:run");
+				en.add(cdBackend + "./mvnw -B -pl mugsun-boot-server -am spring-boot:run");
+			}
+			case "fullstack" -> {
+				if (req.deliveryOptions().dockerCompose()) {
+					zh.add("cp .env.example .env && docker compose up -d");
+					en.add("cp .env.example .env && docker compose up -d");
+				}
+				if (db != null && db.initScriptRequired()) {
+					zh.add("cd backend && ./scripts/init-db.sh");
+					en.add("cd backend && ./scripts/init-db.sh");
+				}
+				zh.add("cd backend && ./mvnw -B -pl " + biz + ",mugsun-boot-server -am test-compile");
+				en.add("cd backend && ./mvnw -B -pl " + biz + ",mugsun-boot-server -am test-compile");
+				zh.add("cd frontend && pnpm install && pnpm dev");
+				en.add("cd frontend && pnpm install && pnpm dev");
+			}
+			default -> {
+			}
+		}
+		project.setNextSteps(zh, en);
+	}
+
+	private String buildCliCommand(ResolvedGenerateRequest req) {
+		var defaults = this.catalogRepository.get().defaults();
+		boolean isMobileOnly = "mobile-app".equals(req.projectType().id());
+
+		StringBuilder sb = new StringBuilder("npx create-mugsun ").append(shellArg(req.baseDir()));
+		sb.append(" --type ").append(shellArg(req.projectType().id()));
+
+		if (!isMobileOnly) {
+			sb.append(" --group-id ").append(shellArg(req.groupId()));
+			sb.append(" --artifact-id ").append(shellArg(req.artifactId()));
+			if (!req.name().equals(req.artifactId())) {
+				sb.append(" --name ").append(shellArg(req.name()));
+			}
+			if (!req.version().isEmpty() && !req.version().equals(defaults.version())) {
+				sb.append(" --version-str ").append(shellArg(req.version()));
+			}
+			if (!req.baseDir().equals(req.artifactId())) {
+				sb.append(" --base-dir ").append(shellArg(req.baseDir()));
+			}
+		}
+		else {
+			if (!req.baseDir().equals(req.appOptions().appSlug())) {
+				sb.append(" --base-dir ").append(shellArg(req.baseDir()));
+			}
+		}
+
+		if (isCustomDescription(req.description(), defaults)) {
+			sb.append(" --description ").append(shellArg(req.description()));
+		}
+
+		if ("starter-service".equals(req.projectType().id())) {
+			sb.append(" --package-name ").append(shellArg(req.packageName()));
+		}
+		if (req.projectType().supportsBizPackage() && !req.bizPackage().isEmpty()) {
+			sb.append(" --biz-package ").append(shellArg(req.bizPackage()));
+		}
+		if (req.projectType().supportsDatabase() && req.database() != null) {
+			sb.append(" --database ").append(shellArg(req.database().id()));
+		}
+		if (req.projectType().supportsModules() && !req.modules().isEmpty()) {
+			sb.append(" --modules ").append(shellArg(String.join(",", req.modules())));
+		}
+		if (req.projectType().supportsStarters()) {
+			// starter-service 显式输出 --starters（空集合时输出 --starters ''，避免 CLI 回退默认 5 项）
+			sb.append(" --starters ").append(shellArg(String.join(",", req.starters())));
+		}
+		if (req.includeApp()) {
+			sb.append(" --include-app");
+		}
+		if (req.needsApp()) {
+			var app = req.appOptions();
+			var appDef = defaults.appOptions();
+			if (!app.appName().isEmpty()) {
+				sb.append(" --app-name ").append(shellArg(app.appName()));
+			}
+			if (!app.appSlug().isEmpty()) {
+				sb.append(" --app-slug ").append(shellArg(app.appSlug()));
+			}
+			if (!app.adapter().isEmpty()) {
+				sb.append(" --app-adapter ").append(shellArg(app.adapter()));
+			}
+			if (!app.apiBaseUrl().isEmpty() && !app.apiBaseUrl().equals(appDef.apiBaseUrl())) {
+				sb.append(" --app-api-url ").append(shellArg(app.apiBaseUrl()));
+			}
+			if (!app.wxAppId().isEmpty()) {
+				sb.append(" --wx-appid ").append(shellArg(app.wxAppId()));
+			}
+			if (!app.harmonyBundleName().isEmpty()) {
+				sb.append(" --harmony-bundle ").append(shellArg(app.harmonyBundleName()));
+			}
+			if (!app.dcloudAppId().isEmpty()) {
+				sb.append(" --dcloud-appid ").append(shellArg(app.dcloudAppId()));
+			}
+			if (!app.companyName().isEmpty()) {
+				sb.append(" --company ").append(shellArg(app.companyName()));
+			}
+			if (!app.icpNumber().isEmpty()) {
+				sb.append(" --icp ").append(shellArg(app.icpNumber()));
+			}
+			if (!app.contactEmail().isEmpty()) {
+				sb.append(" --email ").append(shellArg(app.contactEmail()));
+			}
+			if (app.cleanDemo()) {
+				sb.append(" --clean-demo");
+			}
+		}
+		if (req.projectType().supportsDeliveryOptions()) {
+			if (!req.deliveryOptions().dockerCompose()) {
+				sb.append(" --no-docker-compose");
+			}
+			if (!req.deliveryOptions().dockerfile()) {
+				sb.append(" --no-dockerfile");
+			}
+			if (!req.deliveryOptions().githubCi()) {
+				sb.append(" --no-github-ci");
+			}
+		}
+		sb.append(" --yes");
+		return sb.toString();
+	}
+
+	private String buildCurlCommand(ResolvedGenerateRequest req) {
+		var defaults = this.catalogRepository.get().defaults();
+		boolean isMobileOnly = "mobile-app".equals(req.projectType().id());
+
+		Map<String, String> q = new LinkedHashMap<>();
+		q.put("type", req.projectType().id());
+		if (!isMobileOnly) {
+			q.put("groupId", req.groupId());
+			q.put("artifactId", req.artifactId());
+			if (!req.name().equals(req.artifactId())) {
+				q.put("name", req.name());
+			}
+			if (!req.version().isEmpty() && !req.version().equals(defaults.version())) {
+				q.put("version", req.version());
+			}
+			if (!req.baseDir().equals(req.artifactId())) {
+				q.put("baseDir", req.baseDir());
+			}
+		}
+		else {
+			if (!req.baseDir().equals(req.appOptions().appSlug())) {
+				q.put("baseDir", req.baseDir());
+			}
+		}
+		if (isCustomDescription(req.description(), defaults)) {
+			q.put("description", req.description());
+		}
+		if ("starter-service".equals(req.projectType().id())) {
+			q.put("packageName", req.packageName());
+		}
+		if (req.projectType().supportsBizPackage() && !req.bizPackage().isEmpty()) {
+			q.put("bizPackage", req.bizPackage());
+		}
+		if (req.projectType().supportsDatabase() && req.database() != null) {
+			q.put("database", req.database().id());
+		}
+		if (req.projectType().supportsModules() && !req.modules().isEmpty()) {
+			q.put("modules", String.join(",", req.modules()));
+		}
+		if (req.projectType().supportsStarters()) {
+			q.put("starters", String.join(",", req.starters()));
+		}
+		if (req.includeApp()) {
+			q.put("includeApp", "true");
+		}
+		if (req.needsApp()) {
+			var app = req.appOptions();
+			var appDef = defaults.appOptions();
+			if (!app.appName().isEmpty()) {
+				q.put("appName", app.appName());
+			}
+			if (!app.appSlug().isEmpty()) {
+				q.put("appSlug", app.appSlug());
+			}
+			if (!app.adapter().isEmpty()) {
+				q.put("adapter", app.adapter());
+			}
+			if (!app.apiBaseUrl().isEmpty() && !app.apiBaseUrl().equals(appDef.apiBaseUrl())) {
+				q.put("apiBaseUrl", app.apiBaseUrl());
+			}
+			if (!app.wxAppId().isEmpty()) {
+				q.put("wxAppId", app.wxAppId());
+			}
+			if (!app.harmonyBundleName().isEmpty()) {
+				q.put("harmonyBundleName", app.harmonyBundleName());
+			}
+			if (!app.dcloudAppId().isEmpty()) {
+				q.put("dcloudAppId", app.dcloudAppId());
+			}
+			if (!app.companyName().isEmpty()) {
+				q.put("companyName", app.companyName());
+			}
+			if (!app.icpNumber().isEmpty()) {
+				q.put("icpNumber", app.icpNumber());
+			}
+			if (!app.contactEmail().isEmpty()) {
+				q.put("contactEmail", app.contactEmail());
+			}
+			if (app.cleanDemo()) {
+				q.put("cleanDemo", "true");
+			}
+		}
+		if (req.projectType().supportsDeliveryOptions()) {
+			if (!req.deliveryOptions().dockerCompose()) {
+				q.put("dockerCompose", "false");
+			}
+			if (!req.deliveryOptions().dockerfile()) {
+				q.put("dockerfile", "false");
+			}
+			if (!req.deliveryOptions().githubCi()) {
+				q.put("githubCi", "false");
+			}
+		}
+		StringBuilder query = new StringBuilder();
+		for (Map.Entry<String, String> e : q.entrySet()) {
+			if (query.length() > 0) {
+				query.append('&');
+			}
+			query.append(urlEncode(e.getKey())).append('=').append(urlEncode(e.getValue()));
+		}
+		String url = this.properties.getPublicBaseUrl() + "/starter.zip?" + query;
+		return "curl -fSL -o " + shellArg(req.baseDir() + ".zip") + " '" + url + "'";
+	}
+
+	private static boolean isCustomDescription(String description,
+			com.mugsun.start.catalog.CatalogModels.CatalogDefaults defaults) {
+		if (description == null || description.isBlank()) {
+			return false;
+		}
+		return !description.equals(defaults.description().zh()) && !description.equals(defaults.description().en());
+	}
+
+	static String shellArg(String value) {
+		if (value == null || value.isEmpty()) {
+			return "''";
+		}
+		if (value.matches("^[A-Za-z0-9._/@:,=-]+$")) {
+			return value;
+		}
+		return "'" + value.replace("'", "'\\''") + "'";
+	}
+
+	private static String urlEncode(String s) {
+		return URLEncoder.encode(s, StandardCharsets.UTF_8);
+	}
+
+}

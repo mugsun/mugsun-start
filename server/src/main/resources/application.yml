@@ -1,0 +1,63 @@
+server:
+  port: ${MUGSUN_START_PORT:8090}
+  shutdown: graceful
+  error:
+    whitelabel:
+      enabled: false
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+
+spring:
+  application:
+    name: mugsun-start-server
+  messages:
+    basename: messages
+    encoding: UTF-8
+    fallback-to-system-locale: false
+  threads:
+    virtual:
+      enabled: true
+
+# 显式提供占位传输密钥，阻止 ApiCryptoService 在本机 ~/.mugsun 目录落盘写入密钥文件
+mugsun:
+  crypto:
+    api-key: ${MUGSUN_API_KEY:0123456789abcdef0123456789abcdef}
+  start:
+    catalog-path: ${MUGSUN_START_CATALOG_PATH:}
+    public-base-url: ${MUGSUN_START_PUBLIC_URL:https://start.mugsun.com}
+    static-dir: ${MUGSUN_START_STATIC_DIR:}
+    cors:
+      allowed-origins: ${MUGSUN_START_CORS_ORIGINS:http://localhost:3093}
+    sources:
+      # local-dir | archive-dir | remote-url
+      mode: ${MUGSUN_START_SOURCES_MODE:local-dir}
+      archive-dir: ${MUGSUN_START_ARCHIVE_DIR:}
+      cache-dir: ${MUGSUN_START_CACHE_DIR:}
+      connect-timeout: 10s
+      read-timeout: 60s
+      boot:
+        local-dir: ${MUGSUN_START_SOURCE_BOOT:}
+        url: ${MUGSUN_START_SOURCE_BOOT_URL:}
+        sha256: ${MUGSUN_START_SOURCE_BOOT_SHA256:}
+      pc:
+        local-dir: ${MUGSUN_START_SOURCE_PC:}
+        url: ${MUGSUN_START_SOURCE_PC_URL:}
+        sha256: ${MUGSUN_START_SOURCE_PC_SHA256:}
+      app:
+        local-dir: ${MUGSUN_START_SOURCE_APP:}
+        url: ${MUGSUN_START_SOURCE_APP_URL:}
+        sha256: ${MUGSUN_START_SOURCE_APP_SHA256:}
+    preview:
+      max-nodes: 5000
+      max-file-bytes: 262144
+      max-concurrent: ${MUGSUN_START_MAX_CONCURRENT:4}
+      acquire-timeout: ${MUGSUN_START_ACQUIRE_TIMEOUT:2s}
+      retry-after-seconds: ${MUGSUN_START_RETRY_AFTER_SECONDS:5}
+      cache:
+        max-weight: 200000
+        ttl: 10m
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%X{requestId}] %logger{36} - %msg%n"
