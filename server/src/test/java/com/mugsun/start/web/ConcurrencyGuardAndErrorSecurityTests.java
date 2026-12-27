@@ -89,6 +89,23 @@ class ConcurrencyGuardAndErrorSecurityTests {
 			this.mvc.perform(post("/api/v1/preview").contentType(MediaType.APPLICATION_JSON).content(cachedBody))
 				.andExpect(status().isOk());
 
+			// /api/v1/preview 同轮预热的关键文件直接命中文件缓存，不占名额
+			this.mvc.perform(post("/api/v1/preview/file")
+					.contentType(MediaType.APPLICATION_JSON)
+					.content("{\"request\":" + cachedBody + ",\"path\":\"pom.xml\"}"))
+				.andExpect(status().isOk());
+
+			// 未缓存单文件预览 -> 429 + Retry-After
+			MvcResult rFile = this.mvc.perform(post("/api/v1/preview/file")
+					.contentType(MediaType.APPLICATION_JSON)
+					.content("{\"request\":{\"projectType\":\"starter-service\",\"artifactId\":\"fresh-file-svc\"},\"path\":\"pom.xml\"}"))
+				.andExpect(status().isTooManyRequests())
+				.andExpect(header().string("Retry-After", "5"))
+				.andReturn();
+			JsonNode bFile = this.jsonMapper.readTree(rFile.getResponse().getContentAsString());
+			assertThat(bFile.path("code").asString()).isEqualTo("RATE_LIMITED");
+			assertThat(rFile.getResponse().getHeader(RequestIds.HEADER)).isNotBlank();
+
 			// 未缓存预览 -> 429 + Retry-After
 			MvcResult r1 = this.mvc.perform(post("/api/v1/preview")
 					.contentType(MediaType.APPLICATION_JSON)

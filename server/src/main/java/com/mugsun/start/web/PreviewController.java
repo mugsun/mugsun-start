@@ -11,6 +11,7 @@ import com.mugsun.start.model.FilePreviewReader;
 import com.mugsun.start.model.FilePreviewReader.FilePreview;
 import com.mugsun.start.model.PreviewTreeBuilder;
 import com.mugsun.start.model.PreviewTreeBuilder.PreviewSnapshot;
+import com.mugsun.start.model.VirtualFile;
 import com.mugsun.start.model.VirtualProject;
 import com.mugsun.start.request.GenerateRequest;
 import com.mugsun.start.request.GenerateRequestBinder;
@@ -70,7 +71,7 @@ public class PreviewController {
 		String safePath = FilePreviewReader.validatePath(body.getPath());
 		ResolvedGenerateRequest resolved = this.validator.validateAndResolve(body.getRequest());
 
-		FilePreview preview = this.guard.withPermit(() -> {
+		FilePreview preview = this.guard.getPreviewFile(resolved.cacheKey(), safePath, () -> {
 			VirtualProject project = this.generatorService.generate(resolved);
 			return FilePreviewReader.read(project, safePath, this.properties.getPreview().getMaxFileBytes());
 		});
@@ -92,10 +93,14 @@ public class PreviewController {
 			GenerateRequest raw) {
 		ResolvedGenerateRequest resolved = this.validator.validateAndResolve(raw);
 		int maxNodes = this.properties.getPreview().getMaxNodes();
+		int maxFileBytes = this.properties.getPreview().getMaxFileBytes();
+		String cacheKey = resolved.cacheKey();
 
-		PreviewSnapshot snapshot = this.guard.getPreview(resolved.cacheKey(), () -> {
+		PreviewSnapshot snapshot = this.guard.getPreview(cacheKey, () -> {
 			VirtualProject project = this.generatorService.generate(resolved);
-			return PreviewTreeBuilder.build(project, maxNodes);
+			PreviewSnapshot built = PreviewTreeBuilder.build(project, maxNodes);
+			prewarmKeyFiles(cacheKey, project, built.keyFiles(), maxFileBytes);
+			return built;
 		});
 
 		Map<String, Object> summary = new LinkedHashMap<>();
@@ -125,6 +130,24 @@ public class PreviewController {
 		return ResponseEntity.ok()
 			.contentType(ErrorResponses.JSON_UTF8)
 			.body(payload);
+	}
+
+	private void prewarmKeyFiles(String cacheKey, VirtualProject project, List<String> keyFiles, int maxFileBytes) {
+		for (String keyPath : keyFiles) {
+			VirtualFile file = project.get(keyPath);
+			if (file == null || file.size() > maxFileBytes) {
+				continue;
+			}
+			try {
+				FilePreview preview = FilePreviewReader.read(project, keyPath, maxFileBytes);
+				if (!preview.truncated()) {
+					this.guard.putPreviewFile(cacheKey, preview.path(), preview);
+				}
+			}
+			catch (MugsunRequestException | IOException ignored) {
+				// 跳过二进制、非法路径或不可读取的关键文件，绝不阻塞 /api/v1/preview 主响应
+			}
+		}
 	}
 
 	public static class FilePreviewRequest {

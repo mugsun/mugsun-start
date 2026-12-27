@@ -1,5 +1,6 @@
 package com.mugsun.start.web;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.Semaphore;
@@ -10,6 +11,7 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.stats.CacheStats;
 import com.mugsun.start.config.MugsunStartProperties;
+import com.mugsun.start.model.FilePreviewReader.FilePreview;
 import com.mugsun.start.model.PreviewTreeBuilder.PreviewSnapshot;
 import org.springframework.stereotype.Component;
 
@@ -18,13 +20,16 @@ import org.springframework.stereotype.Component;
  * <ul>
  * <li>公平信号量限制 {@code /api/v1/preview}、{@code /api/v1/preview/file} 与 {@code /starter.zip} 的并发生成数，
  * 超时返回 {@code 429 RATE_LIMITED} 与正整数秒 {@code Retry-After}；</li>
- * <li>Caffeine 按节点权重缓存不可变 {@link PreviewSnapshot}，命中时零并发占用。</li>
+ * <li>Caffeine 按节点权重缓存不可变 {@link PreviewSnapshot}，并按字节权重缓存单文件 {@link FilePreview}，
+ * 命中时零并发占用。</li>
  * </ul>
  */
 @Component
 public class GenerationGuard {
 
 	private final Cache<String, PreviewSnapshot> previewCache;
+
+	private final Cache<FileCacheKey, FilePreview> previewFileCache;
 
 	private final Semaphore permits;
 
@@ -41,19 +46,26 @@ public class GenerationGuard {
 	public GenerationGuard(MugsunStartProperties properties) {
 		MugsunStartProperties.Preview cfg = properties.getPreview();
 		long maxWeight = cfg.getCache().getMaxWeight();
+		long fileMaxWeight = cfg.getCache().getFileMaxWeight();
 		Duration ttl = cfg.getCache().getTtl();
 		int maxConc = cfg.getMaxConcurrent();
 		int maxDownloads = cfg.getMaxConcurrentDownloads();
 		Duration timeout = cfg.getAcquireTimeout();
 		long retryAfter = cfg.getRetryAfterSeconds();
 
-		if (maxWeight < 0 || maxConc < 1 || maxDownloads < 1 || ttl.isNegative() || timeout.isNegative()
-				|| retryAfter < 1) {
+		if (maxWeight < 0 || fileMaxWeight < 0 || maxConc < 1 || maxDownloads < 1 || ttl.isNegative()
+				|| timeout.isNegative() || retryAfter < 1) {
 			throw new IllegalArgumentException("Invalid mugsun.start.preview configuration");
 		}
 		this.previewCache = Caffeine.newBuilder()
 			.maximumWeight(maxWeight)
 			.weigher((String key, PreviewSnapshot value) -> weight(value))
+			.expireAfterWrite(ttl)
+			.recordStats()
+			.build();
+		this.previewFileCache = Caffeine.newBuilder()
+			.maximumWeight(fileMaxWeight)
+			.weigher(GenerationGuard::fileWeight)
 			.expireAfterWrite(ttl)
 			.recordStats()
 			.build();
@@ -72,6 +84,15 @@ public class GenerationGuard {
 
 	}
 
+	private record FileCacheKey(String requestCacheKey, String path) {
+
+		private FileCacheKey {
+			Objects.requireNonNull(requestCacheKey, "requestCacheKey");
+			Objects.requireNonNull(path, "path");
+		}
+
+	}
+
 	public PreviewSnapshot getPreview(String cacheKey, Supplier<PreviewSnapshot> generator) {
 		PreviewSnapshot cached = this.previewCache.getIfPresent(cacheKey);
 		if (cached != null) {
@@ -86,6 +107,34 @@ public class GenerationGuard {
 			this.previewCache.put(cacheKey, created);
 			return created;
 		});
+	}
+
+	/**
+	 * 获取单文件预览内容：先在无锁/无信号量占用状态下检索 {@code previewFileCache}，
+	 * 未命中时再申请构建并发信号量并执行双重检查加载与写入。
+	 */
+	public FilePreview getPreviewFile(String requestCacheKey, String safePath, Work<FilePreview, IOException> loader)
+			throws IOException {
+		FileCacheKey key = new FileCacheKey(requestCacheKey, safePath);
+		FilePreview cached = this.previewFileCache.getIfPresent(key);
+		if (cached != null) {
+			return cached;
+		}
+		return withPermit(() -> {
+			FilePreview again = this.previewFileCache.getIfPresent(key);
+			if (again != null) {
+				return again;
+			}
+			FilePreview loaded = Objects.requireNonNull(loader.run(), "file preview");
+			this.previewFileCache.put(key, loaded);
+			return loaded;
+		});
+	}
+
+	/** 供 {@code /api/v1/preview} 同轮预热关键文件写入 {@code previewFileCache} */
+	public void putPreviewFile(String requestCacheKey, String safePath, FilePreview preview) {
+		Objects.requireNonNull(preview, "file preview");
+		this.previewFileCache.put(new FileCacheKey(requestCacheKey, safePath), preview);
 	}
 
 	public <T, E extends Exception> T withPermit(Work<T, E> work) throws E {
@@ -125,6 +174,12 @@ public class GenerationGuard {
 		return (int) Math.max(1L, Math.min(Integer.MAX_VALUE, nodes));
 	}
 
+	static int fileWeight(FileCacheKey key, FilePreview preview) {
+		long estimatedBytes = ((long) key.requestCacheKey().length() + key.path().length()
+				+ preview.content().length()) * 2L + 512L;
+		return (int) Math.max(1L, Math.min(Integer.MAX_VALUE, estimatedBytes));
+	}
+
 	public int availablePermits() {
 		return this.permits.availablePermits();
 	}
@@ -145,8 +200,23 @@ public class GenerationGuard {
 		return this.previewCache.stats();
 	}
 
+	public CacheStats fileStats() {
+		return this.previewFileCache.stats();
+	}
+
 	public void invalidateAll() {
 		this.previewCache.invalidateAll();
+		this.previewFileCache.invalidateAll();
+	}
+
+	/** 供单测确定性触发权重淘汰后校验容量上限 */
+	void cleanUpCaches() {
+		this.previewCache.cleanUp();
+		this.previewFileCache.cleanUp();
+	}
+
+	long estimatedFileCacheSize() {
+		return this.previewFileCache.estimatedSize();
 	}
 
 	/** 供并发测试占满构建信号量 */

@@ -68,6 +68,7 @@ mugsun:
       retry-after-seconds: ${MUGSUN_START_RETRY_AFTER_SECONDS:5}
       cache:
         max-weight: 200000
+        file-max-weight: 33554432
         ttl: 10m
 
 logging:

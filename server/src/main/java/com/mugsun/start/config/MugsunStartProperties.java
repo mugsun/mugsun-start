@@ -276,6 +276,8 @@ public class MugsunStartProperties {
 
 		private long maxWeight = 200_000L;
 
+		private long fileMaxWeight = 32L * 1024L * 1024L;
+
 		private Duration ttl = Duration.ofMinutes(10);
 
 		public long getMaxWeight() {
@@ -284,6 +286,14 @@ public class MugsunStartProperties {
 
 		public void setMaxWeight(long maxWeight) {
 			this.maxWeight = maxWeight;
+		}
+
+		public long getFileMaxWeight() {
+			return this.fileMaxWeight;
+		}
+
+		public void setFileMaxWeight(long fileMaxWeight) {
+			this.fileMaxWeight = fileMaxWeight;
 		}
 
 		public Duration getTtl() {
