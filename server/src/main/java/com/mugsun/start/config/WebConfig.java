@@ -8,11 +8,16 @@ import java.util.Locale;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import org.springframework.web.filter.CorsFilter;
 import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
@@ -31,13 +36,40 @@ public class WebConfig implements WebMvcConfigurer {
 			HttpHeaders.ETAG,
 			"X-Request-Id",
 			HttpHeaders.RETRY_AFTER,
-			"Server-Timing"
+			"Server-Timing",
+			"X-RateLimit-Limit",
+			"X-RateLimit-Remaining"
 	};
+
+	private static final List<String> ALLOWED_METHODS = List.of("GET", "POST", "OPTIONS", "HEAD");
 
 	private final MugsunStartProperties properties;
 
 	public WebConfig(MugsunStartProperties properties) {
 		this.properties = properties;
+	}
+
+	/**
+	 * 在 {@link com.mugsun.start.web.IpRateLimitFilter}（{@code HIGHEST_PRECEDENCE + 10}）之前注册
+	 * {@link CorsFilter}（{@code HIGHEST_PRECEDENCE + 5}），确保 429 限流短路响应同样携带
+	 * {@code Access-Control-Allow-Origin} 与 {@code Access-Control-Expose-Headers: Retry-After}。
+	 */
+	@Bean
+	public FilterRegistrationBean<CorsFilter> corsFilterRegistration() {
+		UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+		List<String> origins = this.properties.getCors().allowedOriginList();
+		if (!origins.isEmpty()) {
+			CorsConfiguration config = new CorsConfiguration();
+			config.setAllowedOrigins(origins);
+			config.setAllowedMethods(ALLOWED_METHODS);
+			config.setAllowedHeaders(List.of("*"));
+			config.setExposedHeaders(List.of(EXPOSED_HEADERS));
+			config.setMaxAge(3600L);
+			source.registerCorsConfiguration("/**", config);
+		}
+		FilterRegistrationBean<CorsFilter> registration = new FilterRegistrationBean<>(new CorsFilter(source));
+		registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 5);
+		return registration;
 	}
 
 	@Override
@@ -48,7 +80,7 @@ public class WebConfig implements WebMvcConfigurer {
 		}
 		registry.addMapping("/**")
 			.allowedOrigins(origins.toArray(String[]::new))
-			.allowedMethods("GET", "POST", "OPTIONS", "HEAD")
+			.allowedMethods(ALLOWED_METHODS.toArray(String[]::new))
 			.allowedHeaders("*")
 			.exposedHeaders(EXPOSED_HEADERS)
 			.maxAge(3600);

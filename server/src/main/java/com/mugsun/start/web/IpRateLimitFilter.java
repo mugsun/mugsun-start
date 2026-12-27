@@ -52,6 +52,8 @@ public class IpRateLimitFilter extends OncePerRequestFilter {
 
 	private final int previewLimit;
 
+	private final int previewFileLimit;
+
 	private final ErrorResponses errorResponses;
 
 	private final JsonMapper jsonMapper;
@@ -67,20 +69,29 @@ public class IpRateLimitFilter extends OncePerRequestFilter {
 			@Value("${mugsun.start.rate-limit.window-seconds:60}") long windowSeconds,
 			@Value("${mugsun.start.rate-limit.generate-per-window:20}") int generateLimit,
 			@Value("${mugsun.start.rate-limit.preview-per-window:60}") int previewLimit,
+			@Value("${mugsun.start.rate-limit.preview-file-per-window:240}") int previewFileLimit,
 			@Value("${mugsun.start.rate-limit.max-tracked-ips:20000}") long maxTrackedIps,
 			ErrorResponses errorResponses,
 			JsonMapper jsonMapper) {
-		this(enabled, clientIpHeader, windowSeconds, generateLimit, previewLimit, maxTrackedIps,
+		this(enabled, clientIpHeader, windowSeconds, generateLimit, previewLimit, previewFileLimit, maxTrackedIps,
 				errorResponses, jsonMapper, Clock.systemUTC());
 	}
 
 	IpRateLimitFilter(boolean enabled, String clientIpHeader, long windowSeconds, int generateLimit,
 			int previewLimit, long maxTrackedIps, ErrorResponses errorResponses, JsonMapper jsonMapper, Clock clock) {
+		this(enabled, clientIpHeader, windowSeconds, generateLimit, previewLimit, Math.max(previewLimit * 4, 240),
+				maxTrackedIps, errorResponses, jsonMapper, clock);
+	}
+
+	IpRateLimitFilter(boolean enabled, String clientIpHeader, long windowSeconds, int generateLimit,
+			int previewLimit, int previewFileLimit, long maxTrackedIps, ErrorResponses errorResponses,
+			JsonMapper jsonMapper, Clock clock) {
 		this.enabled = enabled;
 		this.clientIpHeader = (clientIpHeader == null) ? "" : clientIpHeader.trim();
 		this.windowSeconds = Math.max(1L, windowSeconds);
 		this.generateLimit = Math.max(1, generateLimit);
 		this.previewLimit = Math.max(1, previewLimit);
+		this.previewFileLimit = Math.max(1, previewFileLimit);
 		this.errorResponses = errorResponses;
 		this.jsonMapper = jsonMapper;
 		this.clock = clock;
@@ -145,6 +156,9 @@ public class IpRateLimitFilter extends OncePerRequestFilter {
 		}
 		if ("/starter.zip".equals(path) || path.startsWith("/api/v1/generate/")) {
 			return new BucketSpec("gen", this.generateLimit);
+		}
+		if ("/api/v1/preview/file".equals(path)) {
+			return new BucketSpec("preview-file", this.previewFileLimit);
 		}
 		if ("/api/v1/preview".equals(path) || path.startsWith("/api/v1/preview/")) {
 			return new BucketSpec("preview", this.previewLimit);

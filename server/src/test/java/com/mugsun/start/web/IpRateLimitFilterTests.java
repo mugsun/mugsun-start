@@ -10,15 +10,39 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.core.Ordered;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.filter.CorsFilter;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
 class IpRateLimitFilterTests {
+
+	@Autowired
+	private WebApplicationContext wac;
+
+	@Autowired
+	private RequestIdFilter requestIdFilter;
+
+	@Autowired
+	private FilterRegistrationBean<CorsFilter> corsFilterRegistration;
+
+	@Autowired
+	private IpRateLimitFilter ipRateLimitFilter;
 
 	@Autowired
 	private ErrorResponses errorResponses;
@@ -99,6 +123,95 @@ class IpRateLimitFilterTests {
 		MockHttpServletResponse r2 = new MockHttpServletResponse();
 		filter.doFilter(post("/api/v1/generate/prepare", "2409:8a00:1234:5678:abcd:ef01::99"), r2, okChain);
 		assertThat(r2.getStatus()).isEqualTo(429);
+	}
+
+	@Test
+	@DisplayName("/api/v1/preview/file 使用独立高频桶（默认 240/min），不挤占 /api/v1/preview 配额")
+	void previewFileUsesDedicatedHigherRateLimitBucket() throws Exception {
+		assertThat(this.ipRateLimitFilter.classify("/api/v1/preview")).isEqualTo(new IpRateLimitFilter.BucketSpec("preview", 60));
+		assertThat(this.ipRateLimitFilter.classify("/api/v1/preview/file")).isEqualTo(new IpRateLimitFilter.BucketSpec("preview-file", 240));
+
+		MutableClock clock = new MutableClock(Instant.parse("2026-12-27T09:00:00Z"));
+		IpRateLimitFilter filter = new IpRateLimitFilter(
+				true, IpRateLimitFilter.DEFAULT_CLIENT_IP_HEADER, 60, 2, 2, 5, 1000,
+				this.errorResponses, this.jsonMapper, clock);
+		FilterChain okChain = (req, res) -> ((MockHttpServletResponse) res).setStatus(200);
+
+		// 耗尽 /api/v1/preview (2/min)
+		for (int i = 0; i < 2; i++) {
+			MockHttpServletResponse res = new MockHttpServletResponse();
+			filter.doFilter(post("/api/v1/preview", "198.51.100.5"), res, okChain);
+			assertThat(res.getStatus()).isEqualTo(200);
+			assertThat(res.getHeader("X-RateLimit-Limit")).isEqualTo("2");
+		}
+		MockHttpServletResponse previewBlocked = new MockHttpServletResponse();
+		filter.doFilter(post("/api/v1/preview", "198.51.100.5"), previewBlocked, okChain);
+		assertThat(previewBlocked.getStatus()).isEqualTo(429);
+
+		// 同 IP 的 /api/v1/preview/file 走独立 preview-file 桶（5/min），连续 5 次成功，第 6 次才 429
+		for (int i = 1; i <= 5; i++) {
+			MockHttpServletResponse fileRes = new MockHttpServletResponse();
+			filter.doFilter(post("/api/v1/preview/file", "198.51.100.5"), fileRes, okChain);
+			assertThat(fileRes.getStatus()).isEqualTo(200);
+			assertThat(fileRes.getHeader("X-RateLimit-Limit")).isEqualTo("5");
+			assertThat(fileRes.getHeader("X-RateLimit-Remaining")).isEqualTo(Integer.toString(5 - i));
+		}
+		MockHttpServletResponse fileBlocked = new MockHttpServletResponse();
+		filter.doFilter(post("/api/v1/preview/file", "198.51.100.5"), fileBlocked, okChain);
+		assertThat(fileBlocked.getStatus()).isEqualTo(429);
+		assertThat(fileBlocked.getHeader("Retry-After")).isEqualTo("60");
+	}
+
+	@Test
+	@DisplayName("CorsFilter 注册在 IpRateLimitFilter 之前：跨域 429 短路仍带 CORS 头与 Retry-After 暴露，正常 200 不重复写头")
+	void corsFilterWrapsRateLimited429AndAvoidsDuplicateHeadersOn200() throws Exception {
+		assertThat(this.corsFilterRegistration.getOrder())
+			.isGreaterThan(Ordered.HIGHEST_PRECEDENCE)
+			.isLessThan(Ordered.HIGHEST_PRECEDENCE + 10);
+
+		MutableClock clock = new MutableClock(Instant.parse("2026-12-27T09:00:00Z"));
+		IpRateLimitFilter strictRateLimit = new IpRateLimitFilter(
+				true, IpRateLimitFilter.DEFAULT_CLIENT_IP_HEADER, 60, 1, 1, 1, 1000,
+				this.errorResponses, this.jsonMapper, clock);
+		MockMvc mvc = MockMvcBuilders.webAppContextSetup(this.wac)
+			.addFilters(this.requestIdFilter, this.corsFilterRegistration.getFilter(), strictRateLimit)
+			.build();
+
+		// 1. 正常跨域 200 请求：单一 Access-Control-Allow-Origin，无重复
+		MvcResult ok = mvc.perform(get("/api/v1/metadata")
+				.header(HttpHeaders.ORIGIN, "http://localhost:3093"))
+			.andExpect(status().isOk())
+			.andReturn();
+		assertThat(ok.getResponse().getHeaders(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN))
+			.containsExactly("http://localhost:3093");
+
+		// 2. 第 1 次 POST /api/v1/preview 放行（即使业务参数为空返回 400 也已消耗配额）
+		mvc.perform(MockMvcRequestBuilders.post("/api/v1/preview")
+				.header(HttpHeaders.ORIGIN, "http://localhost:3093")
+				.header(IpRateLimitFilter.DEFAULT_CLIENT_IP_HEADER, "198.51.100.99")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"projectType\":\"mobile-app\"}"))
+			.andReturn();
+
+		// 3. 第 2 次 POST /api/v1/preview 被 IpRateLimitFilter 短路返回 429，必须携带 CORS 与 Retry-After
+		MvcResult limited = mvc.perform(MockMvcRequestBuilders.post("/api/v1/preview")
+				.header(HttpHeaders.ORIGIN, "http://localhost:3093")
+				.header(IpRateLimitFilter.DEFAULT_CLIENT_IP_HEADER, "198.51.100.99")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"projectType\":\"mobile-app\"}"))
+			.andExpect(status().isTooManyRequests())
+			.andReturn();
+		assertThat(limited.getResponse().getHeaders(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN))
+			.containsExactly("http://localhost:3093");
+		assertThat(limited.getResponse().getHeader(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS))
+			.contains("Retry-After")
+			.contains("X-Request-Id")
+			.contains("X-RateLimit-Limit")
+			.contains("X-RateLimit-Remaining");
+		assertThat(limited.getResponse().getHeader(HttpHeaders.RETRY_AFTER)).isEqualTo("60");
+		assertThat(limited.getResponse().getHeader(RequestIds.HEADER)).isNotBlank();
+		JsonNode err = this.jsonMapper.readTree(limited.getResponse().getContentAsString());
+		assertThat(err.path("code").asString()).isEqualTo("RATE_LIMITED");
 	}
 
 	private static MockHttpServletRequest post(String uri, String clientIp) {

@@ -781,6 +781,13 @@ public class BootPlatformSlicer {
 				  exit 1
 				fi
 
+				# 提前以当前用户身份创建应用日志目录，防止 Docker 挂卷（如 Grafana Alloy）自动以 root:root 建目录
+				if [ -d "${ROOT_DIR}/backend" ]; then
+				  mkdir -p "${ROOT_DIR}/backend/logs"
+				elif [ -f "${ROOT_DIR}/pom.xml" ]; then
+				  mkdir -p "${ROOT_DIR}/logs"
+				fi
+
 				if [ ! -f "${ENV_FILE}" ]; then
 				  cp "${ENV_EXAMPLE}" "${ENV_FILE}"
 				fi
@@ -810,6 +817,7 @@ public class BootPlatformSlicer {
 				TMP_FILE="$(mktemp "${ENV_FILE}.tmp.XXXXXX")"
 				trap 'rm -f "${TMP_FILE}"' EXIT
 				FILLED=""
+				MUGSUN_REDIS_PW=""
 
 				while IFS= read -r line || [ -n "${line}" ]; do
 				  case "${line}" in
@@ -827,7 +835,25 @@ public class BootPlatformSlicer {
 				      printf 'NACOS_AUTH_IDENTITY_KEY=mugsun_dev_id\\n' >> "${TMP_FILE}"
 				      FILLED="${FILLED} NACOS_AUTH_IDENTITY_KEY"
 				      ;;
-				    MUGSUN_DB_PASSWORD=|MUGSUN_POSTGRES_SUPER_PASSWORD=|MUGSUN_DB_ROOT_PASSWORD=|MUGSUN_REDIS_PASSWORD=|MUGSUN_MINIO_ROOT_PASSWORD=|MUGSUN_GRAFANA_PASSWORD=|POWERJOB_OPENAPI_PASSWORD=|DB_PASSWORD=|DB_ROOT_PASSWORD=|REDIS_PASSWORD=|NACOS_AUTH_IDENTITY_VALUE=)
+				    MUGSUN_REDIS_PASSWORD=)
+				      MUGSUN_REDIS_PW="$(rand_hex 12)"
+				      printf 'MUGSUN_REDIS_PASSWORD=%s\\n' "${MUGSUN_REDIS_PW}" >> "${TMP_FILE}"
+				      FILLED="${FILLED} MUGSUN_REDIS_PASSWORD"
+				      ;;
+				    MUGSUN_REDIS_PASSWORD=*)
+				      MUGSUN_REDIS_PW="${line#MUGSUN_REDIS_PASSWORD=}"
+				      printf '%s\\n' "${line}" >> "${TMP_FILE}"
+				      ;;
+				    REDIS_PASSWORD=)
+				      if [ -n "${MUGSUN_REDIS_PW}" ]; then
+				        val="${MUGSUN_REDIS_PW}"
+				      else
+				        val="$(rand_hex 12)"
+				      fi
+				      printf 'REDIS_PASSWORD=%s\\n' "${val}" >> "${TMP_FILE}"
+				      FILLED="${FILLED} REDIS_PASSWORD"
+				      ;;
+				    MUGSUN_DB_PASSWORD=|MUGSUN_POSTGRES_SUPER_PASSWORD=|MUGSUN_DB_ROOT_PASSWORD=|MUGSUN_MINIO_ROOT_PASSWORD=|MUGSUN_GRAFANA_PASSWORD=|POWERJOB_OPENAPI_PASSWORD=|DB_PASSWORD=|DB_ROOT_PASSWORD=|NACOS_AUTH_IDENTITY_VALUE=)
 				      key="${line%=}"
 				      val="$(rand_hex 12)"
 				      printf '%s=%s\\n' "${key}" "${val}" >> "${TMP_FILE}"
@@ -1033,7 +1059,7 @@ public class BootPlatformSlicer {
 					    entrypoint: ["/bin/sh", "-c"]
 					    command:
 					      - |
-					        code="$$(curl -sS -o /dev/null -w '%%{http_code}' -X PUT --aws-sigv4 'aws:amz:us-east-1:s3' --user "$$MUGSUN_MINIO_ROOT_USER:$$MUGSUN_MINIO_ROOT_PASSWORD" "http://minio:9000/$$MUGSUN_MINIO_BUCKET")"
+					        code="$$(printf 'user = "%%s:%%s"\\n' "$$MUGSUN_MINIO_ROOT_USER" "$$MUGSUN_MINIO_ROOT_PASSWORD" | curl -sS -o /dev/null -w '%%{http_code}' -K - -X PUT --aws-sigv4 'aws:amz:us-east-1:s3' "http://minio:9000/$$MUGSUN_MINIO_BUCKET")"
 					        [ "$$code" = "200" ] || [ "$$code" = "409" ]
 					    restart: "no"
 					""".formatted(req.artifactId()));
@@ -1128,6 +1154,9 @@ public class BootPlatformSlicer {
 		sb.append("MUGSUN_REDIS_HOST=localhost\n");
 		sb.append("MUGSUN_REDIS_PORT=6379\n");
 		sb.append("MUGSUN_REDIS_PASSWORD=\n");
+		sb.append("# 供 JetCache 早期启动读取（scripts/init-env.sh 自动与 MUGSUN_REDIS_PASSWORD 同步）\n");
+		sb.append("REDIS_PASSWORD=\n");
+		sb.append("REDIS_DB=3\n");
 
 		if (req.hasInfraService("minio")) {
 			sb.append("\n# RustFS 本地对象存储（S3 / MinIO 兼容；API :9000 / 控制台 :9001/rustfs/console/index.html）\n");

@@ -255,6 +255,8 @@ class InfraServicesAndComposeTests {
 			.contains("MUGSUN_REDIS_PASSWORD: ${MUGSUN_REDIS_PASSWORD:?")
 			.contains("rustfs/rustfs:1.1.0")
 			.contains("--aws-sigv4")
+			.contains("-K -")
+			.doesNotContain("--user")
 			.contains("powerjob/powerjob-server:5.1.0")
 			.contains("${MUGSUN_POWERJOB_AKKA_PORT:-10086}:10086")
 			.contains("${MUGSUN_POWERJOB_HTTP_PORT:-10010}:10010")
@@ -292,20 +294,34 @@ class InfraServicesAndComposeTests {
 
 		Path envFile = workDir.resolve(".env");
 		assertThat(Files.isRegularFile(envFile)).isTrue();
+		assertThat(Files.isDirectory(workDir.resolve("backend/logs"))).isTrue();
 		Set<PosixFilePermission> perms = Files.getPosixFilePermissions(envFile);
 		assertThat(perms).containsExactlyInAnyOrder(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE);
 
 		Map<String, String> env1 = parseEnv(envFile);
 		for (String secretKey : List.of("MUGSUN_DB_PASSWORD", "MUGSUN_POSTGRES_SUPER_PASSWORD",
-				"MUGSUN_REDIS_PASSWORD", "MUGSUN_MINIO_ROOT_PASSWORD", "MUGSUN_GRAFANA_PASSWORD",
+				"MUGSUN_REDIS_PASSWORD", "REDIS_PASSWORD", "MUGSUN_MINIO_ROOT_PASSWORD", "MUGSUN_GRAFANA_PASSWORD",
 				"POWERJOB_OPENAPI_PASSWORD")) {
 			assertThat(env1.get(secretKey)).as(secretKey).hasSizeGreaterThanOrEqualTo(24);
 		}
+		assertThat(env1.get("REDIS_PASSWORD")).isEqualTo(env1.get("MUGSUN_REDIS_PASSWORD"));
+		assertThat(env1.get("REDIS_DB")).isEqualTo("3");
 		assertThat(env1.get("POWERJOB_APP_NAME")).isEqualTo("acme-ops");
 
 		// 二次执行 scripts/init-env.sh：完全幂等，保留已有口令
 		runBash(workDir, "bash", "scripts/init-env.sh");
 		assertThat(parseEnv(envFile)).isEqualTo(env1);
+
+		// 已有自定义 MUGSUN_REDIS_PASSWORD 且 REDIS_PASSWORD 留空时，精确镜像同一口令
+		String customEnv = Files.readString(envFile, StandardCharsets.UTF_8)
+			.replace("MUGSUN_REDIS_PASSWORD=" + env1.get("MUGSUN_REDIS_PASSWORD"),
+					"MUGSUN_REDIS_PASSWORD=custom-redis-secret-01")
+			.replace("REDIS_PASSWORD=" + env1.get("REDIS_PASSWORD"), "REDIS_PASSWORD=");
+		Files.writeString(envFile, customEnv, StandardCharsets.UTF_8);
+		runBash(workDir, "bash", "scripts/init-env.sh");
+		Map<String, String> mirrored = parseEnv(envFile);
+		assertThat(mirrored.get("MUGSUN_REDIS_PASSWORD")).isEqualTo("custom-redis-secret-01");
+		assertThat(mirrored.get("REDIS_PASSWORD")).isEqualTo("custom-redis-secret-01");
 
 		// 若本机安装了 docker compose，直接实跑 docker compose config 验证生成 YAML（含 include）100% 合法
 		if (isDockerComposeAvailable()) {
@@ -344,6 +360,12 @@ class InfraServicesAndComposeTests {
 		materializeProject(project, workDir);
 		runBash(workDir, "bash", "-n", "docker/mysql/01-init-track.sh");
 		runBash(workDir, "bash", "scripts/init-env.sh");
+		assertThat(Files.isDirectory(workDir.resolve("logs"))).isTrue();
+		Map<String, String> backendEnv = parseEnv(workDir.resolve(".env"));
+		assertThat(backendEnv.get("REDIS_PASSWORD"))
+			.isNotBlank()
+			.isEqualTo(backendEnv.get("MUGSUN_REDIS_PASSWORD"));
+		assertThat(backendEnv.get("REDIS_DB")).isEqualTo("3");
 		if (isDockerComposeAvailable()) {
 			String configOut = runBash(workDir, "docker", "compose", "config");
 			assertThat(configOut).contains("mysql:").contains("redis:");
@@ -393,6 +415,7 @@ class InfraServicesAndComposeTests {
 		assertThat(env.get("MUGSUN_API_KEY")).matches("^[0-9a-f]{32}$");
 		assertThat(env.get("DB_ROOT_PASSWORD")).hasSizeGreaterThanOrEqualTo(24);
 		assertThat(env.get("REDIS_PASSWORD")).hasSizeGreaterThanOrEqualTo(24);
+		assertThat(env).doesNotContainKey("MUGSUN_REDIS_PASSWORD");
 
 		if (isDockerComposeAvailable()) {
 			String configOut = runBash(workDir, "docker", "compose", "config");

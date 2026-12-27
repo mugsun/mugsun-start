@@ -2,3 +2,6 @@
 bac2bddc223d7ee4c5e49d1221d7bc341ae17781:catalog/catalog.json:generic-api-key:629
 9f659f2d6f76ea2f678db824ad1138e3610e3789:web/src/api/mockCatalog.json:generic-api-key:629
 9f659f2d6f76ea2f678db824ad1138e3610e3789:web/src/api/mock.ts:generic-api-key:484
+
+# Historical shell env-var template (--user "$$MUGSUN_MINIO_ROOT_USER:$$MUGSUN_MINIO_ROOT_PASSWORD") replaced by curl -K - stdin in HEAD.
+6af835ea16bbbf8c5b8d3b393f97c66f83d1c422:server/src/main/java/com/mugsun/start/generator/BootPlatformSlicer.java:curl-auth-user:1036

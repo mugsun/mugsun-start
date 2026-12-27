@@ -70,6 +70,12 @@ mugsun:
         max-weight: 200000
         file-max-weight: 33554432
         ttl: 10m
+    rate-limit:
+      enabled: ${MUGSUN_START_RATE_LIMIT_ENABLED:true}
+      window-seconds: ${MUGSUN_START_RATE_LIMIT_WINDOW_SECONDS:60}
+      generate-per-window: ${MUGSUN_START_RATE_LIMIT_GENERATE_PER_WINDOW:20}
+      preview-per-window: ${MUGSUN_START_RATE_LIMIT_PREVIEW_PER_WINDOW:60}
+      preview-file-per-window: ${MUGSUN_START_RATE_LIMIT_PREVIEW_FILE_PER_WINDOW:240}
 
 logging:
   pattern:
