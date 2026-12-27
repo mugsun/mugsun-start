@@ -1,0 +1,88 @@
+name: server-ci
+
+on:
+  push:
+    branches: ['**']
+    paths: ['server/**', 'catalog/**', '.github/workflows/server-ci.yml']
+  pull_request:
+    paths: ['server/**', 'catalog/**', '.github/workflows/server-ci.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Build, Verify & Generated Project Gate (JDK 21)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: server/pom.xml
+
+      - name: Maven verify
+        run: ./mvnw -B -ntp verify
+
+      # 真实端到端门禁：启动刚构建的 server jar -> 生成 starter-service ZIP -> 解压 -> 真实执行 mvn test
+      - name: Generated starter-service real mvn test gate
+        run: |
+          set -euo pipefail
+          jar="$(find target -maxdepth 1 -type f -name '*.jar' ! -name '*.jar.original' ! -name '*-sources.jar' ! -name '*-javadoc.jar' | head -n 1)"
+          if [ -z "$jar" ]; then
+            echo "::error::No executable server jar found under server/target"
+            exit 1
+          fi
+
+          port=18090
+          log_file="$RUNNER_TEMP/mugsun-start-server.log"
+          MUGSUN_START_PORT="$port" java -jar "$jar" > "$log_file" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
+
+          ready=0
+          for _ in $(seq 1 60); do
+            if curl -fsS "http://127.0.0.1:${port}/healthz" >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "::error::mugsun-start server failed to become healthy on :${port}"
+            cat "$log_file"
+            exit 1
+          fi
+
+          zip_path="$RUNNER_TEMP/ci-smoke-svc.zip"
+          out_dir="$RUNNER_TEMP/ci-smoke-out"
+          rm -rf "$out_dir" "$zip_path"
+          mkdir -p "$out_dir"
+
+          curl -fsSL -o "$zip_path" \
+            -X POST "http://127.0.0.1:${port}/starter.zip" \
+            -H 'Content-Type: application/json' \
+            -d '{"projectType":"starter-service","groupId":"com.acme","artifactId":"ci-smoke-svc","database":"postgresql","starters":["web","i18n","mybatis","cache","trace","observability","doc"]}'
+
+          unzip -q "$zip_path" -d "$out_dir"
+          cd "$out_dir/ci-smoke-svc"
+          if [ -f ./mvnw ]; then
+            test -x ./mvnw || { echo "::error::Generated mvnw is missing executable permission (0755)"; exit 1; }
+            ./mvnw -B -ntp test
+          else
+            mvn -B -ntp test
+          fi

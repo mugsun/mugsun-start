@@ -12,3 +12,12 @@
 - 新增 `docs/api-contract.md` 统一接口契约，定义元数据、目录与单文件预览、
   ZIP 流式生成、健康检查、错误规范及 `create-mugsun` CLI 参数映射。
 - 建立 MIT `LICENSE`、`.gitignore`、`AGENTS.md`、`CLAUDE.md` 软链及中英文 README。
+- 新增 `server/` 无状态生成引擎（Spring Boot 4.1.3 + Jackson 3，自举
+  `mugsun-core:1.0.0`），支持四类工程生成、模块物理裁剪、7 方言适配、
+  独立业务模块、`mugsun-app` 联动、Explore 单文件预览与确定性流式 ZIP。
+- 新增 `web/` Vue 3 向导界面，支持亮暗双主题、中英文切换、4 形态动态表单、
+  7 方言防呆提示、Explore 代码预览、URL 分享与 CLI/cURL 一键复制。
+- 新增 `cli/`（`create-mugsun`）动态元数据交互/非交互 CLI，内置 Zip-Slip
+  双阶段安全解压与定制启动指引。
+- 新增 `deploy/` 单容器只读部署编排、`prepare-archives.sh` 与 4 套钉死
+  40 位 SHA 的 GitHub Actions 门禁工作流。

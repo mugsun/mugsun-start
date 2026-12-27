@@ -1,0 +1,44 @@
+# ============================================================
+# mugsun-start 零数据库单容器编排
+#
+# 使用方式（在 deploy/ 目录执行）：
+#   1. （可选）准备上游模板源码归档以启用 fullstack / backend / mobile-app：
+#      ./prepare-archives.sh --mode local    # 从同级本地仓库打包
+#      # 或：./prepare-archives.sh --mode release  # 从 GitHub Release 下载
+#      准备好 ./archives/ 后取消下方 volumes 中 ./archives:/app/archives:ro 注释。
+#      若不挂载归档，starter-service 仍可零依赖独立运行。
+#   2. 构建并启动：
+#      docker compose up -d --build
+#   3. 宿主机默认仅监听 127.0.0.1:8090，建议前置 Nginx / Caddy 反代并终结 TLS。
+# ============================================================
+
+services:
+  mugsun-start:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        VITE_API_BASE: /
+    image: mugsun/start:latest
+    restart: unless-stopped
+    stop_grace_period: 15s
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=128m
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      - "127.0.0.1:${MUGSUN_START_BIND_PORT:-8090}:8090"
+    environment:
+      MUGSUN_START_PORT: "8090"
+      MUGSUN_START_STATIC_DIR: /app/static
+      MUGSUN_START_SOURCES_MODE: ${MUGSUN_START_SOURCES_MODE:-archive-dir}
+      MUGSUN_START_ARCHIVE_DIR: /app/archives
+      MUGSUN_START_CORS_ORIGINS: ${MUGSUN_START_CORS_ORIGINS:-http://localhost:8090}
+      TZ: ${TZ:-Asia/Shanghai}
+    # 挂载上游发布快照归档（由 ./prepare-archives.sh 生成），只读挂载：
+    # volumes:
+    #   - ./archives:/app/archives:ro

@@ -1,0 +1,153 @@
+name: repo-checks
+
+# 全仓轻检查：不加 paths 过滤，任何分支推送与 PR 都执行
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  files:
+    name: CHANGELOG, AGENTS symlink, catalog JSON & workflow SHA pinning
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check CHANGELOG line width (<= 80 chars)
+        shell: python3 {0}
+        run: |
+          import sys
+          from pathlib import Path
+          bad = []
+          files = []
+          for f in sorted(Path('.').rglob('CHANGELOG.md')):
+              if any(p in ('node_modules', '.git', 'target', 'dist') for p in f.parts):
+                  continue
+              files.append(f)
+              for i, line in enumerate(f.read_text(encoding='utf-8').splitlines(), 1):
+                  if len(line) > 80:
+                      bad.append(f'{f}:{i} exceeds 80 chars ({len(line)})')
+                      print(f'::error file={f},line={i}::exceeds 80 chars ({len(line)})')
+          if bad:
+              print('\n'.join(bad))
+              sys.exit(1)
+          if not files:
+              print('::notice::No CHANGELOG.md found; skipping line-width check')
+          else:
+              print(f'OK: {len(files)} CHANGELOG.md file(s) within 80 chars/line')
+
+      - name: Check AGENTS.md and CLAUDE.md symlink
+        run: |
+          set -euo pipefail
+          if [ ! -f AGENTS.md ] || [ -L AGENTS.md ]; then
+            echo "::error::AGENTS.md missing or not a regular file"; exit 1
+          fi
+          test -L CLAUDE.md || { echo "::error::CLAUDE.md is not a symlink"; exit 1; }
+          target="$(readlink CLAUDE.md)"
+          [ "$target" = "AGENTS.md" ] || { echo "::error::CLAUDE.md points to '$target', expected AGENTS.md"; exit 1; }
+          echo "OK: AGENTS.md present, CLAUDE.md -> AGENTS.md"
+
+      - name: Validate catalog/catalog.json
+        shell: python3 {0}
+        run: |
+          import json, sys
+          from pathlib import Path
+          p = Path('catalog/catalog.json')
+          if not p.is_file():
+              print('::error::catalog/catalog.json is missing')
+              sys.exit(1)
+          data = json.loads(p.read_text(encoding='utf-8'))
+          required = [
+              'schemaVersion', 'catalogVersion', 'platform', 'projectTypes',
+              'modules', 'databases', 'starters', 'appOptions',
+              'deliveryOptions', 'fields', 'defaults',
+          ]
+          missing = [k for k in required if k not in data]
+          if missing:
+              print(f'::error::catalog/catalog.json missing keys: {missing}')
+              sys.exit(1)
+          print(f"OK: catalog/catalog.json valid (catalogVersion={data['catalogVersion']}, projectTypes={len(data['projectTypes'])}, databases={len(data['databases'])}, starters={len(data['starters'])})")
+
+      - name: Verify all GitHub Actions are pinned to 40-char commit SHA
+        shell: python3 {0}
+        run: |
+          import re, sys
+          from pathlib import Path
+          uses_re = re.compile(r'^\s*-?\s*uses:\s*([^\s#]+)')
+          sha_re = re.compile(r'^[^@]+@[0-9a-f]{40}$')
+          bad = []
+          for wf in sorted(Path('.github/workflows').glob('*.yml')):
+              for lineno, line in enumerate(wf.read_text(encoding='utf-8').splitlines(), 1):
+                  m = uses_re.match(line)
+                  if not m:
+                      continue
+                  ref = m.group(1)
+                  if ref.startswith('./'):
+                      continue
+                  if not sha_re.match(ref):
+                      bad.append(f'{wf}:{lineno}: unpinned action {ref}')
+                      print(f'::error file={wf},line={lineno}::Action must be pinned to 40-char commit SHA: {ref}')
+          if bad:
+              sys.exit(1)
+          print('OK: all GitHub Actions pinned to 40-char commit SHAs')
+
+  gitleaks:
+    name: Gitleaks secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # 工具钉死版本并校验 SHA-256；禁止 curl | sh
+      - name: Install gitleaks (pinned + sha256)
+        env:
+          GITLEAKS_VERSION: '8.30.1'
+          GITLEAKS_SHA256: '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tgz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+          sudo install -m 755 "$RUNNER_TEMP/gitleaks" /usr/local/bin/gitleaks
+          gitleaks version
+
+      # 仅输出位置与规则名，不打印匹配值；报告落盘在 RUNNER_TEMP，不上传
+      - name: Scan git history
+        env:
+          REF: ${{ github.ref }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -uo pipefail
+          report="$RUNNER_TEMP/gitleaks.json"
+          opts=HEAD
+          if [ "$REF" = refs/heads/main ] || [ "$EVENT" = workflow_dispatch ]; then
+            opts=--all
+          fi
+          echo "gitleaks --log-opts=$opts ($(git rev-list --count $opts) commits)"
+          gitleaks detect --source . --log-opts="$opts" --redact --no-banner \
+            --log-level error --report-format json --report-path "$report"
+          rc=$?
+          [ -f "$report" ] || { echo "::error::gitleaks produced no report (exit $rc)"; exit 1; }
+          python3 - "$report" <<'PY'
+          import json, sys
+          items = json.load(open(sys.argv[1])) or []
+          for x in items:
+              print(f"{x.get('File')}:{x.get('StartLine')} rule={x.get('RuleID')} commit={(x.get('Commit') or '')[:7]}")
+          print(f"gitleaks findings: {len(items)}")
+          PY
+          exit $rc
