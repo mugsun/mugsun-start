@@ -1,0 +1,152 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { createHttpApi } from './http'
+import { MOCK_BASE, buildMockMetadata, mockFetch, setMockMode } from './mock'
+import mockCatalog from './mockCatalog.json'
+
+const siblingCatalogs = import.meta.glob('../../../catalog/catalog.json', { eager: true, import: 'default' })
+
+afterEach(() => {
+  setMockMode(null)
+})
+
+describe('mock API & catalog SSOT alignment', () => {
+  it('mockCatalog.json matches ../catalog/catalog.json exactly when sibling catalog exists', () => {
+    const ssot = Object.values(siblingCatalogs)[0]
+    if (ssot) {
+      expect(mockCatalog).toEqual(ssot)
+    }
+    const meta = buildMockMetadata()
+    expect(meta.platform.springBootVersion).toBe('4.1.3')
+    expect(meta.platform.mugsunCoreVersion).toBe('1.0.0')
+    expect(meta.databases.map((d) => d.id)).toEqual([
+      'postgresql',
+      'mysql',
+      'dameng',
+      'opengauss',
+      'kingbase',
+      'oracle',
+      'sqlserver'
+    ])
+    expect(meta.starters.length).toBe(16)
+  })
+
+  it('supports preview, preview/file, and zip across all 4 active project types', async () => {
+    const client = createHttpApi(MOCK_BASE, mockFetch)
+
+    // 1. fullstack with gis+ai, bizPackage, includeApp
+    const fsReq = {
+      projectType: 'fullstack',
+      groupId: 'com.acme',
+      artifactId: 'acme-erp',
+      bizPackage: 'com.acme.erp',
+      database: 'mysql',
+      modules: ['gis', 'ai'],
+      includeApp: true,
+      appOptions: {
+        appName: 'Acme Mobile',
+        appSlug: 'acme-mobile',
+        adapter: 'mugsun-boot',
+        apiBaseUrl: 'https://api.acme.com',
+        harmonyBundleName: 'com.acme.mobile'
+      }
+    }
+    const fsPreview = await client.preview(fsReq, { locale: 'zh-CN' })
+    expect(fsPreview.warnings.some((w) => w.code === 'DIALECT_EXTENSION_FALLBACK')).toBe(true)
+    expect(fsPreview.keyFiles).toContain('backend/pom.xml')
+    expect(fsPreview.keyFiles).toContain('mobile/config/env.ts')
+    expect(fsPreview.cliCommand).toContain('--include-app')
+
+    const bizFile = await client.previewFile(fsReq, 'backend/acme-erp-biz/src/main/java/com/acme/erp/AcmeErpBizController.java', {
+      locale: 'zh-CN'
+    })
+    expect(bizFile.language).toBe('java')
+    expect(bizFile.content).toContain('package com.acme.erp;')
+
+    // 2. backend with opengauss + track -> two warnings
+    const bkPreview = await client.preview(
+      { projectType: 'backend', groupId: 'com.acme', artifactId: 'erp-api', database: 'opengauss', modules: ['track'] },
+      { locale: 'en' }
+    )
+    expect(bkPreview.warnings.map((w) => w.code)).toEqual(
+      expect.arrayContaining(['TRACK_UNSUPPORTED_DATABASE', 'FLYWAY_MANUAL_INIT_REQUIRED'])
+    )
+
+    // 3. starter-service with mybatis + cache + cloud
+    const stReq = {
+      projectType: 'starter-service',
+      groupId: 'com.acme',
+      artifactId: 'order-svc',
+      packageName: 'com.acme.order',
+      database: 'dameng',
+      starters: ['web', 'mybatis', 'cache', 'cloud']
+    }
+    const stPreview = await client.preview(stReq, { locale: 'zh-CN' })
+    expect(stPreview.warnings.map((w) => w.code)).toEqual(
+      expect.arrayContaining(['STARTER_DATABASE_TEST_H2', 'STARTER_REDIS_DEV_FALLBACK', 'STARTER_CLOUD_OFFLINE_TEST'])
+    )
+    const pom = await client.previewFile(stReq, 'pom.xml', { locale: 'zh-CN' })
+    expect(pom.content).toContain('DmJdbcDriver18')
+    expect(pom.content).toContain('mugsun-starter-mybatis')
+
+    // 4. mobile-app standalone
+    const mobReq = {
+      projectType: 'mobile-app',
+      baseDir: 'shop-mobile',
+      appOptions: {
+        appName: 'Shop Mobile',
+        appSlug: 'shop-mobile',
+        adapter: 'rest',
+        apiBaseUrl: 'https://shop.acme.com',
+        harmonyBundleName: 'com.acme.shop'
+      }
+    }
+    const mobPreview = await client.preview(mobReq, { locale: 'zh-CN' })
+    expect(mobPreview.summary.database).toBeNull()
+    const harmony = await client.previewFile(mobReq, 'harmony-configs/AppScope/app.json5', { locale: 'zh-CN' })
+    expect(harmony.content).toContain('"bundleName": "com.acme.shop"')
+
+    const zip = await client.generate(mobReq, { locale: 'zh-CN' })
+    expect(zip.fileName).toBe('shop-mobile.zip')
+  })
+
+  it('enforces contract error rules: planned cloud, path traversal, binary file, forbidden harmony prefix, truncation', async () => {
+    const client = createHttpApi(MOCK_BASE, mockFetch)
+
+    await expect(client.preview({ projectType: 'cloud' }, { locale: 'en' })).rejects.toMatchObject({
+      status: 400,
+      code: 'UNSUPPORTED_OPTION'
+    })
+
+    await expect(
+      client.previewFile({ projectType: 'starter-service', starters: ['web'] }, '../etc/passwd', { locale: 'en' })
+    ).rejects.toMatchObject({
+      status: 400,
+      code: 'INVALID_PARAMETER'
+    })
+
+    await expect(
+      client.previewFile({ projectType: 'fullstack', artifactId: 'demo' }, 'frontend/public/favicon.ico', { locale: 'en' })
+    ).rejects.toMatchObject({
+      status: 400,
+      code: 'BINARY_FILE_NOT_PREVIEWABLE'
+    })
+
+    await expect(
+      client.preview(
+        {
+          projectType: 'mobile-app',
+          appOptions: { appName: 'A', appSlug: 'my-app', adapter: 'rest', harmonyBundleName: 'com.example.bad' }
+        },
+        { locale: 'en' }
+      )
+    ).rejects.toMatchObject({
+      status: 400,
+      code: 'INVALID_PARAMETER'
+    })
+
+    setMockMode('preview-file-truncated')
+    const trunc = await client.previewFile({ projectType: 'starter-service', starters: ['web'] }, 'pom.xml', { locale: 'zh-CN' })
+    expect(trunc.truncated).toBe(true)
+    expect(trunc.sizeBytes).toBeGreaterThan(262_144)
+  })
+})

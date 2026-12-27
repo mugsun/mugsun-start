@@ -1,0 +1,54 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { BOOT_ERROR_CSS, bootstrap } from './bootstrap'
+import indexHtml from '../index.html?raw'
+import { API_BASE_MISSING_MESSAGE, resolveApiMode } from './api/mode'
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  document.documentElement.className = ''
+})
+
+describe('bootstrap', () => {
+  it('displays API_BASE_MISSING_MESSAGE as plain text when boot fails', async () => {
+    document.body.innerHTML = '<div id="app"></div>'
+    const root = document.getElementById('app')!
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await bootstrap(root, async () => {
+      resolveApiMode({ production: true })
+    })
+    const alert = root.querySelector('[role="alert"]')!
+    expect(alert).not.toBeNull()
+    expect(alert.textContent).toBe(API_BASE_MISSING_MESSAGE)
+  })
+
+  it('inserts error via textContent without parsing HTML', async () => {
+    document.body.innerHTML = '<div id="app"></div>'
+    const root = document.getElementById('app')!
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await bootstrap(root, async () => {
+      throw new Error('<img src=x onerror=alert(1)>')
+    })
+    expect(root.querySelector('img')).toBeNull()
+    expect(root.textContent).toBe('<img src=x onerror=alert(1)>')
+  })
+
+  it('injects theme-aware boot error CSS once and aligns with index.html anti-FOUC script', async () => {
+    const match = /<script>([\s\S]*?)<\/script>/.exec(indexHtml)
+    expect(match).not.toBeNull()
+    localStorage.setItem('start-mugsun-theme', 'dark')
+    vi.stubGlobal('matchMedia', () => ({ matches: false }))
+    new Function(match![1])()
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+
+    document.head.innerHTML = ''
+    document.body.innerHTML = '<div id="app"></div>'
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await bootstrap(document.getElementById('app'), async () => {
+      throw new Error('boom')
+    })
+    expect(document.head.querySelectorAll('style#boot-error-style')).toHaveLength(1)
+    expect(document.getElementById('boot-error-style')!.textContent).toBe(BOOT_ERROR_CSS)
+  })
+})

@@ -1,0 +1,570 @@
+import { reactive, ref, computed, watch } from 'vue'
+import { api, apiBase, isAbort, ApiError } from '@/api'
+import type {
+  AppOptionsRequest,
+  DeliveryOptionsRequest,
+  FieldsMeta,
+  GenerateRequest,
+  Metadata,
+  PreviewFileResult,
+  PreviewResult,
+  ProjectTypeMeta
+} from '@/api'
+import { derivePackage } from './validate'
+import { fromQuery } from './share'
+import { loc } from './l10n'
+import { fieldErrorKey, formDetails, type FormFieldKey } from './fieldErrors'
+import { safeServerMessage } from './messageGuard'
+import { i18n } from '@/i18n'
+import { createCooldown, COOLDOWN_DEFAULT_S } from './cooldown'
+import { computeInstantWarnings, mergeWarnings } from './warnings'
+import { buildCliCommand, buildCurlCommand, buildNextSteps } from './commands'
+
+const locale = () => String(i18n.global.locale.value)
+
+export const metadata = ref<Metadata | null>(null)
+export const metaState = ref<'loading' | 'ready' | 'error'>('loading')
+
+export const fields = computed<FieldsMeta>(() => metadata.value?.fields ?? {})
+
+export interface WizardFormState {
+  projectType: string
+  groupId: string
+  artifactId: string
+  name: string
+  description: string
+  packageName: string
+  bizPackage: string
+  version: string
+  baseDir: string
+  database: string
+  modules: string[]
+  starters: string[]
+  includeApp: boolean
+  appOptions: AppOptionsRequest
+  deliveryOptions: DeliveryOptionsRequest
+}
+
+function emptyAppOptions(): AppOptionsRequest {
+  return {
+    appName: '',
+    appSlug: '',
+    adapter: '',
+    apiBaseUrl: '',
+    wxAppId: '',
+    harmonyBundleName: '',
+    dcloudAppId: '',
+    companyName: '',
+    icpNumber: '',
+    contactEmail: '',
+    cleanDemo: false
+  }
+}
+
+function emptyDeliveryOptions(): DeliveryOptionsRequest {
+  return {
+    dockerCompose: true,
+    dockerfile: true,
+    githubCi: true
+  }
+}
+
+export const form = reactive<WizardFormState>({
+  projectType: '',
+  groupId: '',
+  artifactId: '',
+  name: '',
+  description: '',
+  packageName: '',
+  bizPackage: '',
+  version: '',
+  baseDir: '',
+  database: '',
+  modules: [],
+  starters: [],
+  includeApp: false,
+  appOptions: emptyAppOptions(),
+  deliveryOptions: emptyDeliveryOptions()
+})
+
+/** 手动改过之后不再自动联动 */
+export const manual = reactive({
+  name: false,
+  baseDir: false,
+  packageName: false,
+  description: false
+})
+
+/** 服务端 INVALID_PARAMETER 的 details，按表单键（含 appOptions.*）显示在字段下方 */
+export const serverErrors = reactive<Partial<Record<FormFieldKey, string>>>({})
+
+/* ---------- 元数据派生视图（零硬编码类型/模块/方言白名单） ---------- */
+export const activeProjectTypes = computed<ProjectTypeMeta[]>(() =>
+  (metadata.value?.projectTypes ?? []).filter((t) => !t.comingSoon && t.status === 'active')
+)
+export const plannedProjectTypes = computed<ProjectTypeMeta[]>(() =>
+  (metadata.value?.projectTypes ?? []).filter((t) => t.comingSoon || t.status === 'planned')
+)
+export const futureExtensions = computed(() => metadata.value?.futureExtensions ?? {})
+export const currentTypeMeta = computed<ProjectTypeMeta | null>(
+  () => metadata.value?.projectTypes.find((t) => t.id === form.projectType) ?? activeProjectTypes.value[0] ?? null
+)
+export const isMobileOnly = computed(() => {
+  const t = currentTypeMeta.value
+  return Boolean(t && !t.supportsDatabase && !t.supportsModules && !t.supportsStarters && t.supportsAppOptions)
+})
+export const showAppOptions = computed(() => {
+  const t = currentTypeMeta.value
+  if (!t || !t.supportsAppOptions) return false
+  return t.supportsAppAddon ? form.includeApp : true
+})
+export const alwaysOnModules = computed(() => metadata.value?.alwaysOnModules ?? [])
+export const optionalModules = computed(() => metadata.value?.modules ?? [])
+export const databases = computed(() => metadata.value?.databases ?? [])
+export const currentDatabaseMeta = computed(
+  () => metadata.value?.databases.find((d) => d.id === form.database) ?? metadata.value?.databases.find((d) => d.default) ?? null
+)
+export const starterCategories = computed(() => metadata.value?.starterCategories ?? [])
+export const starters = computed(() => metadata.value?.starters ?? [])
+export const appOptionFields = computed(() => metadata.value?.appOptions.fields ?? [])
+export const deliveryOptionsMeta = computed(() => metadata.value?.deliveryOptions ?? [])
+export const docsLinks = computed(
+  () =>
+    metadata.value?.docs ?? {
+      home: 'https://docs.mugsun.com/',
+      gettingStarted: 'https://docs.mugsun.com/guide/getting-started'
+    }
+)
+
+/** 检查当前所选形态依赖的上游源码是否就绪 */
+export const missingSources = computed<string[]>(() => {
+  const ready = metadata.value?.sourcesReady
+  const t = currentTypeMeta.value
+  if (!ready || !t) return []
+  const req = [...t.sourcesRequired]
+  if (t.supportsAppAddon && form.includeApp && !req.includes('app')) req.push('app')
+  return req.filter((s) => ready[s] === false)
+})
+
+/* ---------- 表单联动 ---------- */
+watch(
+  () => [form.groupId, form.artifactId] as const,
+  ([g, a]) => {
+    if (!manual.packageName) form.packageName = derivePackage(g, a)
+    if (!isMobileOnly.value) {
+      if (!manual.name) form.name = a
+      if (!manual.baseDir) form.baseDir = a
+    }
+  }
+)
+
+watch(
+  () => form.appOptions.appSlug,
+  (slug) => {
+    if (isMobileOnly.value && !manual.baseDir) form.baseDir = slug
+  }
+)
+
+watch(isMobileOnly, (mobile) => {
+  if (!manual.baseDir) form.baseDir = mobile ? form.appOptions.appSlug : form.artifactId
+})
+
+watch(
+  () => i18n.global.locale.value,
+  () => {
+    if (!manual.description && metadata.value) {
+      form.description = loc(metadata.value.defaults.description, locale())
+    }
+  }
+)
+
+// 编辑字段时清掉该字段的服务端错误
+const topClearKeys: Array<keyof Pick<WizardFormState, 'groupId' | 'artifactId' | 'name' | 'baseDir' | 'packageName' | 'bizPackage' | 'version' | 'description'>> = [
+  'groupId',
+  'artifactId',
+  'name',
+  'baseDir',
+  'packageName',
+  'bizPackage',
+  'version',
+  'description'
+]
+for (const k of topClearKeys) {
+  watch(() => form[k], () => {
+    delete serverErrors[k]
+  })
+}
+const appClearKeys: Array<keyof AppOptionsRequest> = [
+  'appName',
+  'appSlug',
+  'adapter',
+  'apiBaseUrl',
+  'wxAppId',
+  'harmonyBundleName',
+  'dcloudAppId',
+  'companyName',
+  'icpNumber',
+  'contactEmail'
+]
+for (const k of appClearKeys) {
+  watch(
+    () => form.appOptions[k],
+    () => {
+      delete serverErrors[`appOptions.${k}` as FormFieldKey]
+    }
+  )
+}
+
+export function restorePackage() {
+  manual.packageName = false
+  form.packageName = derivePackage(form.groupId, form.artifactId)
+}
+
+export function restoreBaseDir() {
+  manual.baseDir = false
+  form.baseDir = isMobileOnly.value ? form.appOptions.appSlug : form.artifactId
+}
+
+export function restoreName() {
+  manual.name = false
+  form.name = form.artifactId
+}
+
+export function resetDefaultStarters() {
+  if (!metadata.value) return
+  form.starters = [...metadata.value.defaults.starters]
+}
+
+export function clearStarters() {
+  form.starters = []
+}
+
+/* ---------- 分享链接参数：等 metadata 加载完成后用真实元数据进行校验与回填 ---------- */
+let pendingSearch = ''
+export function applyQuery(search: string) {
+  pendingSearch = search
+  if (metadata.value) applyParsedShare(metadata.value, search)
+}
+
+function applyParsedShare(m: Metadata, search: string) {
+  const q = fromQuery(search, m)
+  if (Object.keys(q).length === 0) return
+  if (q.projectType) form.projectType = q.projectType
+  if (q.groupId !== undefined) form.groupId = q.groupId
+  if (q.artifactId !== undefined) form.artifactId = q.artifactId
+  if (q.name !== undefined) {
+    form.name = q.name
+    manual.name = q.name !== form.artifactId
+  }
+  if (q.baseDir !== undefined) {
+    form.baseDir = q.baseDir
+    const autoDir = form.projectType === 'mobile-app' ? (q.appOptions?.appSlug ?? form.appOptions.appSlug) : form.artifactId
+    manual.baseDir = q.baseDir !== autoDir
+  }
+  if (q.packageName !== undefined) {
+    form.packageName = q.packageName
+    manual.packageName = q.packageName !== derivePackage(form.groupId, form.artifactId)
+  }
+  if (q.bizPackage !== undefined) form.bizPackage = q.bizPackage
+  if (q.version !== undefined) form.version = q.version
+  if (q.description !== undefined) {
+    form.description = q.description
+    manual.description = true
+  }
+  if (q.database !== undefined) form.database = q.database
+  if (q.modules !== undefined) form.modules = [...q.modules]
+  if (q.starters !== undefined) form.starters = [...q.starters]
+  if (q.includeApp !== undefined) form.includeApp = q.includeApp
+  if (q.appOptions) Object.assign(form.appOptions, q.appOptions)
+  if (q.deliveryOptions) Object.assign(form.deliveryOptions, q.deliveryOptions)
+}
+
+function hydrateDefaultsFromMetadata(m: Metadata) {
+  const d = m.defaults
+  const defaultType = m.projectTypes.find((t) => t.default && !t.comingSoon)?.id ?? m.projectTypes.find((t) => !t.comingSoon)?.id ?? d.projectType
+  form.projectType = defaultType
+  form.groupId = d.groupId
+  form.artifactId = d.artifactId
+  form.name = d.name
+  form.baseDir = d.baseDir
+  form.packageName = d.packageName || derivePackage(d.groupId, d.artifactId)
+  form.bizPackage = d.bizPackage
+  form.version = d.version
+  form.description = loc(d.description, locale())
+  form.database = d.database
+  form.modules = [...d.modules]
+  form.starters = [...d.starters]
+  form.includeApp = d.includeApp
+  Object.assign(form.appOptions, d.appOptions)
+  Object.assign(form.deliveryOptions, d.deliveryOptions)
+  Object.assign(manual, { name: false, baseDir: false, packageName: false, description: false })
+}
+
+/* ---------- metadata 加载（只采用最新一次，取消旧请求） ---------- */
+let metaCtrl: AbortController | null = null
+let hydratedOnce = false
+export async function loadMetadata() {
+  metaCtrl?.abort()
+  const ctrl = (metaCtrl = new AbortController())
+  metaState.value = 'loading'
+  try {
+    const m = await api.getMetadata({ locale: locale(), signal: ctrl.signal })
+    if (ctrl !== metaCtrl) return
+    metadata.value = m
+    if (!hydratedOnce) {
+      hydratedOnce = true
+      hydrateDefaultsFromMetadata(m)
+      if (pendingSearch) applyParsedShare(m, pendingSearch)
+    }
+    metaState.value = 'ready'
+  } catch (e) {
+    if (isAbort(e) || ctrl !== metaCtrl) return
+    metadata.value = null
+    metaState.value = 'error'
+  }
+}
+
+/* ---------- 构建契约 GenerateRequest（仅带当前形态适用字段） ---------- */
+export function toRequest(): GenerateRequest {
+  const t = currentTypeMeta.value
+  const projectType = form.projectType || metadata.value?.defaults.projectType || 'fullstack'
+  const mobileOnly = t ? !t.supportsDatabase && !t.supportsModules && !t.supportsStarters && t.supportsAppOptions : projectType === 'mobile-app'
+
+  const req: GenerateRequest = { projectType }
+  if (mobileOnly) {
+    req.name = form.appOptions.appName || form.name
+    req.baseDir = form.baseDir || form.appOptions.appSlug
+    if (form.description) req.description = form.description
+    req.appOptions = { ...form.appOptions }
+    return req
+  }
+
+  req.groupId = form.groupId
+  req.artifactId = form.artifactId
+  req.name = form.name || form.artifactId
+  req.baseDir = form.baseDir || form.artifactId
+  if (form.version) req.version = form.version
+  if (form.description) req.description = form.description
+
+  if (!t || t.supportsStarters) {
+    req.packageName = form.packageName || derivePackage(form.groupId, form.artifactId)
+    req.starters = [...form.starters]
+  }
+  if (!t || t.supportsBizPackage) {
+    if (form.bizPackage.trim()) req.bizPackage = form.bizPackage.trim()
+  }
+  if (!t || t.supportsDatabase) {
+    req.database = form.database
+  }
+  if (t?.supportsModules) {
+    req.modules = [...form.modules]
+  }
+  if (t?.supportsAppAddon) {
+    req.includeApp = form.includeApp
+    if (form.includeApp) req.appOptions = { ...form.appOptions }
+  }
+  if (!t || t.supportsDeliveryOptions) {
+    req.deliveryOptions = { ...form.deliveryOptions }
+  }
+  return req
+}
+
+export function applyServerErrors(e: unknown): number {
+  if (!(e instanceof ApiError) || e.code !== 'INVALID_PARAMETER') return 0
+  const mapped = formDetails(e.details)
+  for (const d of mapped) {
+    const msg = safeServerMessage(d.message, {
+      locale: locale(),
+      status: e.status,
+      code: e.code,
+      requestId: e.requestId,
+      field: d.field
+    })
+    const key = fieldErrorKey(d.field, d.reason)
+    serverErrors[d.formField] = msg || (key ? String(i18n.global.t(key)) : (d.reason ?? ''))
+  }
+  return mapped.length
+}
+
+/* ---------- 目录预览（POST /api/v1/preview）与实时冲突提示 ---------- */
+export const preview = ref<PreviewResult | null>(null)
+export const previewRequestKey = ref('')
+export const previewState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
+export const previewError = ref<ApiError | null>(null)
+let previewCtrl: AbortController | null = null
+export const previewCooldown = createCooldown()
+export const previewCooldownUntil = previewCooldown.until
+export const PREVIEW_COOLDOWN_DEFAULT = COOLDOWN_DEFAULT_S
+let pendingAfterCooldown: ReturnType<typeof setTimeout> | undefined
+let limitedKey: string | null = null
+
+export const requestKey = () => JSON.stringify(toRequest())
+export const previewMatchesForm = computed(() => preview.value !== null && previewRequestKey.value === requestKey())
+
+export const instantWarnings = computed(() => computeInstantWarnings(toRequest(), metadata.value))
+export const activeWarnings = computed(() =>
+  mergeWarnings(instantWarnings.value, previewMatchesForm.value ? preview.value?.warnings : undefined)
+)
+
+export const effectiveCliCommand = computed(() =>
+  previewMatchesForm.value && preview.value?.cliCommand
+    ? preview.value.cliCommand
+    : buildCliCommand(toRequest(), metadata.value)
+)
+export const effectiveCurlCommand = computed(() => {
+  if (previewMatchesForm.value && preview.value?.curlCommand) return preview.value.curlCommand
+  const origin =
+    apiBase === '/'
+      ? typeof location !== 'undefined'
+        ? location.origin
+        : 'https://start.mugsun.com'
+      : apiBase || 'https://start.mugsun.com'
+  return buildCurlCommand(toRequest(), origin, metadata.value)
+})
+export const effectiveNextSteps = computed(() =>
+  previewMatchesForm.value && preview.value?.nextSteps
+    ? preview.value.nextSteps
+    : buildNextSteps(toRequest(), metadata.value)
+)
+
+export async function loadPreview() {
+  if (metaState.value !== 'ready') return
+  const wait = previewCooldownUntil.value - Date.now()
+  if (wait > 0) {
+    clearTimeout(pendingAfterCooldown)
+    pendingAfterCooldown = setTimeout(() => {
+      pendingAfterCooldown = undefined
+      if (requestKey() !== limitedKey) void loadPreview()
+    }, wait)
+    return
+  }
+  previewCtrl?.abort()
+  const ctrl = (previewCtrl = new AbortController())
+  const req = toRequest()
+  const key = JSON.stringify(req)
+  previewState.value = 'loading'
+  try {
+    const r = await api.preview(req, { locale: locale(), signal: ctrl.signal })
+    if (ctrl !== previewCtrl) return
+    preview.value = r
+    previewRequestKey.value = key
+    previewError.value = null
+    previewState.value = 'ready'
+  } catch (e) {
+    if (isAbort(e) || ctrl !== previewCtrl) return
+    previewError.value = e instanceof ApiError ? e : null
+    if (e instanceof ApiError && e.code === 'RATE_LIMITED') {
+      limitedKey = requestKey()
+      previewCooldown.start(e.retryAfter)
+    }
+    applyServerErrors(e)
+    previewState.value = 'error'
+  }
+}
+
+/* ---------- 单文件代码预览（POST /api/v1/preview/file，独立 AbortController 与 429 冷却） ---------- */
+export const previewFilePath = ref<string | null>(null)
+export const previewFileData = ref<PreviewFileResult | null>(null)
+export const previewFileState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
+export const previewFileError = ref<ApiError | null>(null)
+export const previewFileCooldown = createCooldown()
+let previewFileCtrl: AbortController | null = null
+
+export async function loadPreviewFile(path: string) {
+  previewFilePath.value = path
+  if (previewFileCooldown.active.value) return
+  previewFileCtrl?.abort()
+  const ctrl = (previewFileCtrl = new AbortController())
+  previewFileState.value = 'loading'
+  previewFileError.value = null
+  try {
+    const r = await api.previewFile(toRequest(), path, { locale: locale(), signal: ctrl.signal })
+    if (ctrl !== previewFileCtrl) return
+    previewFileData.value = r
+    previewFileState.value = 'ready'
+  } catch (e) {
+    if (isAbort(e) || ctrl !== previewFileCtrl) return
+    previewFileData.value = null
+    previewFileError.value = e instanceof ApiError ? e : null
+    if (e instanceof ApiError && e.code === 'RATE_LIMITED') {
+      previewFileCooldown.start(e.retryAfter)
+    }
+    previewFileState.value = 'error'
+  }
+}
+
+export function resetPreviewFile() {
+  previewFileCtrl?.abort()
+  previewFileCtrl = null
+  previewFilePath.value = null
+  previewFileData.value = null
+  previewFileError.value = null
+  previewFileState.value = 'idle'
+}
+
+/* ---------- 下载 429 冷却（与预览互相独立） ---------- */
+export const downloadCooldown = createCooldown()
+export const downloadError = ref<ApiError | null>(null)
+
+export function beginDownload(): boolean {
+  if (downloadCooldown.active.value) return false
+  downloadError.value = null
+  return true
+}
+
+watch(
+  () => requestKey(),
+  () => {
+    if (!downloadCooldown.active.value) downloadError.value = null
+  }
+)
+
+export function onDownloadRateLimited(e: ApiError) {
+  downloadError.value = e
+  downloadCooldown.start(e.retryAfter)
+}
+
+/** 测试用：重置全部模块级状态 */
+export function __resetForTest() {
+  metaCtrl?.abort()
+  previewCtrl?.abort()
+  previewFileCtrl?.abort()
+  clearTimeout(pendingAfterCooldown)
+  previewCooldown.reset()
+  previewFileCooldown.reset()
+  downloadCooldown.reset()
+  downloadError.value = null
+  metaCtrl = previewCtrl = previewFileCtrl = null
+  hydratedOnce = false
+  pendingSearch = ''
+  limitedKey = null
+  metadata.value = null
+  metaState.value = 'loading'
+  preview.value = null
+  previewRequestKey.value = ''
+  previewError.value = null
+  previewState.value = 'idle'
+  previewFilePath.value = null
+  previewFileData.value = null
+  previewFileError.value = null
+  previewFileState.value = 'idle'
+  Object.assign(manual, { name: false, baseDir: false, packageName: false, description: false })
+  Object.assign(form, {
+    projectType: '',
+    groupId: '',
+    artifactId: '',
+    name: '',
+    description: '',
+    packageName: '',
+    bizPackage: '',
+    version: '',
+    baseDir: '',
+    database: '',
+    modules: [],
+    starters: [],
+    includeApp: false
+  })
+  Object.assign(form.appOptions, emptyAppOptions())
+  Object.assign(form.deliveryOptions, emptyDeliveryOptions())
+  for (const k of Object.keys(serverErrors)) delete serverErrors[k as FormFieldKey]
+}
