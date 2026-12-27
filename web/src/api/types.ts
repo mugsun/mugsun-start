@@ -326,6 +326,8 @@ export interface PreviewFileResult {
   sizeBytes: number
 }
 
+export type WarningItem = PreviewWarning
+
 export interface PrepareGenerateResult {
   downloadUrl: string
   filename: string
@@ -339,9 +341,41 @@ export interface PrepareGenerateResult {
   requestId?: string
 }
 
+export interface OverlayBundleRef {
+  id: 'boot' | 'pc' | 'app'
+  url: string
+  sha256: string
+  sizeBytes: number
+  prefix: string
+}
+
+export interface OverlayFileEntry {
+  path: string
+  contentBase64: string
+  executable: boolean
+}
+
+export interface OverlayResponse {
+  requestId: string
+  filename: string
+  rootDir: string
+  rev: string
+  fallbackDownloadUrl: string
+  sizeBytes: number
+  fileCount: number
+  warnings: WarningItem[]
+  nextSteps: PreviewNextSteps
+  cliCommand: string
+  curlCommand: string
+  bundles: OverlayBundleRef[]
+  keepEntries: Record<string, string[]>
+  overlayFiles: OverlayFileEntry[]
+}
+
 export interface DownloadProgress {
   loaded: number
   total: number | null
+  phase?: 'bundles' | 'splicing' | 'legacy'
 }
 
 export interface GenerateResult {
@@ -392,6 +426,7 @@ export interface StartApi {
   getMetadata(options: CallOptions): Promise<Metadata>
   preview(req: GenerateRequest, options: CallOptions): Promise<PreviewResult>
   previewFile(req: GenerateRequest, path: string, options: CallOptions): Promise<PreviewFileResult>
+  generateOverlay(req: GenerateRequest, options: CallOptions): Promise<OverlayResponse>
   prepareGenerate(req: GenerateRequest, options: CallOptions): Promise<PrepareGenerateResult>
   generate(req: GenerateRequest, options: GenerateOptions): Promise<GenerateResult>
 }

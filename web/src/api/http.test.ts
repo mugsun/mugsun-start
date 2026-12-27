@@ -189,4 +189,42 @@ describe('http helpers', () => {
       { loaded: 10, total: 10 }
     ])
   })
+
+  it('calls POST /api/v1/generate/overlay and rejects malformed overlay payload with BAD_RESPONSE', async () => {
+    const okClient = createHttpApi('/', async (url, init) => {
+      expect(url).toBe('/api/v1/generate/overlay')
+      expect(init?.method).toBe('POST')
+      return new Response(
+        JSON.stringify({
+          requestId: '01OVL',
+          filename: 'demo.zip',
+          rootDir: 'demo',
+          rev: 'rev123',
+          fallbackDownloadUrl: '/starter.zip?rev=rev123',
+          sizeBytes: 4096,
+          fileCount: 2,
+          warnings: [],
+          nextSteps: { zh: ['unzip demo.zip'], en: ['unzip demo.zip'] },
+          cliCommand: 'npx create-mugsun demo',
+          curlCommand: 'curl -fSL -o demo.zip https://start.mugsun.com/starter.zip',
+          bundles: [{ id: 'boot', url: '/api/v1/bundles/boot/rev123.zip', sha256: 'a'.repeat(64), sizeBytes: 2048, prefix: '' }],
+          keepEntries: { boot: ['mvnw'] },
+          overlayFiles: [{ path: 'README.md', contentBase64: 'SGVsbG8=', executable: false }]
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json', 'X-Request-Id': '01OVL' } }
+      )
+    })
+
+    const ovl = await okClient.generateOverlay({ projectType: 'backend', artifactId: 'demo' }, { locale: 'zh-CN' })
+    expect(ovl.rootDir).toBe('demo')
+    expect(ovl.bundles).toHaveLength(1)
+    expect(ovl.overlayFiles).toHaveLength(1)
+
+    const badClient = createHttpApi('/', async () =>
+      new Response(JSON.stringify({ filename: 'demo.zip' }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    )
+    await expect(badClient.generateOverlay({ projectType: 'backend' }, { locale: 'en' })).rejects.toMatchObject({
+      code: 'BAD_RESPONSE'
+    })
+  })
 })

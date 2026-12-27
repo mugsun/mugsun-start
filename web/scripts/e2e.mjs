@@ -2,7 +2,8 @@
 // 本地：VITE_USE_MOCK=1 pnpm build 后 pnpm e2e:ci；或先起 dev server 再 node scripts/e2e.mjs。
 // 自动优先使用本机 /usr/bin/google-chrome（若存在），CI 环境自动回落到 Playwright 内置 Chromium。
 import { chromium } from '@playwright/test'
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { unzipSync } from 'fflate'
 
 const BASE = process.env.BASE ?? 'http://127.0.0.1:3093'
 const OUT = process.env.E2E_OUT ?? 'e2e-artifacts'
@@ -102,11 +103,25 @@ await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name
   check(visualLight.promptText === '$ ' && visualLight.promptSelect === 'none', `1440 zh: non-selectable $ prompt (${visualLight.promptText}/${visualLight.promptSelect})`)
   check(visualLight.logoSrc.length > 0 && !visualLight.logoSrc.includes('mugsun-icon-dark'), '1440 zh: light blue brand mark loaded')
 
-  // 点击下载主按钮验证 pre-flight prepare + 抽屉准确文案（「已开始下载 ...」）
-  await page.locator('[data-testid="bar-download-btn"]').click()
+  // 点击下载主按钮验证浏览器 Web Worker 本地秒拼真实有效 ZIP + 抽屉准确文案（「本地秒拼完成，已保存 ...」）
+  const [download] = await Promise.all([
+    page.waitForEvent('download', { timeout: 5000 }),
+    page.locator('[data-testid="bar-download-btn"]').click()
+  ])
   await page.waitForSelector('[data-testid="drawer-downloaded-banner"]', { timeout: 5000 })
   const dlBanner = await page.locator('[data-testid="drawer-downloaded-banner"]').innerText()
-  check(dlBanner.includes('已开始下载') && dlBanner.includes('.zip'), `1440 zh: StartDrawer banner reports exact download (${dlBanner})`)
+  check(
+    dlBanner.includes('本地秒拼完成') && dlBanner.includes('已保存') && dlBanner.includes('.zip'),
+    `1440 zh: StartDrawer banner reports instant local splice (${dlBanner})`
+  )
+  const dlPath = await download.path()
+  const dlBytes = dlPath ? new Uint8Array(readFileSync(dlPath)) : new Uint8Array(0)
+  const unzipped = dlBytes.byteLength > 22 ? unzipSync(dlBytes) : {}
+  const unzippedKeys = Object.keys(unzipped)
+  check(
+    dlBytes[0] === 0x50 && dlBytes[1] === 0x4b && unzippedKeys.some((k) => k.endsWith('/README.md')) && unzippedKeys.some((k) => k.endsWith('/backend/pom.xml')),
+    `1440 zh: Web Worker spliced valid ZIP (${download.suggestedFilename()}, ${dlBytes.byteLength} bytes, ${unzippedKeys.length} files)`
+  )
   await page.keyboard.press('Escape')
   await page.waitForSelector('[data-testid="drawer-downloaded-banner"]', { state: 'hidden' })
 

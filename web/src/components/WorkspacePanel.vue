@@ -39,6 +39,18 @@ const props = defineProps<{
 
 const generatingLabel = computed(() => {
   const p = props.downloadProgress
+  if (p?.phase === 'splicing') {
+    return t('bar.splicing')
+  }
+  if (p?.phase === 'bundles') {
+    if (p.total && p.total > 0) {
+      const pct = Math.min(100, Math.max(0, Math.round((p.loaded / p.total) * 100)))
+      return t('bar.cachingProgress', { loaded: formatBytes(p.loaded), total: formatBytes(p.total), pct })
+    }
+    if (p.loaded > 0) {
+      return t('bar.cachingLoaded', { loaded: formatBytes(p.loaded) })
+    }
+  }
   if (p && p.total && p.total > 0) {
     return t('bar.downloadingProgress', { loaded: formatBytes(p.loaded), total: formatBytes(p.total) })
   }
@@ -528,7 +540,7 @@ const previewErrorText = computed(() => {
   font-weight: 600;
   border-radius: 6px;
 }
-.cta-inner { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.cta-inner { display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-variant-numeric: tabular-nums; }
 .kbd {
   font-family: var(--mono);
   font-size: 11px;

@@ -27,6 +27,18 @@ const { t, te, locale } = useI18n()
 
 const generatingLabel = computed(() => {
   const p = props.downloadProgress
+  if (p?.phase === 'splicing') {
+    return t('bar.splicing')
+  }
+  if (p?.phase === 'bundles') {
+    if (p.total && p.total > 0) {
+      const pct = Math.min(100, Math.max(0, Math.round((p.loaded / p.total) * 100)))
+      return t('bar.cachingCompactPct', { pct })
+    }
+    if (p.loaded > 0) {
+      return t('bar.cachingCompactLoaded', { loaded: formatBytes(p.loaded) })
+    }
+  }
   if (p && p.total && p.total > 0) {
     return t('bar.downloadingProgress', { loaded: formatBytes(p.loaded), total: formatBytes(p.total) })
   }
@@ -172,7 +184,7 @@ const downloadTip = computed(() => {
 @media (max-width: 320px) { .rid { white-space: normal; } }
 .btns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 .btns .el-button + .el-button, .btns > * { margin: 0; }
-.b, .tipwrap, .tipwrap .el-button { width: 100%; min-width: 0; height: 40px; box-sizing: border-box; }
+.b, .tipwrap, .tipwrap .el-button { width: 100%; min-width: 0; height: 40px; box-sizing: border-box; font-variant-numeric: tabular-nums; }
 .tipwrap { display: inline-flex; }
 .tipwrap:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
 .sub {

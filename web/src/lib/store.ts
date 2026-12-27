@@ -6,6 +6,7 @@ import type {
   FieldsMeta,
   GenerateRequest,
   Metadata,
+  OverlayResponse,
   PrepareGenerateResult,
   PreviewFileResult,
   PreviewNextSteps,
@@ -538,10 +539,19 @@ export const PREVIEW_COOLDOWN_DEFAULT = COOLDOWN_DEFAULT_S
 let pendingAfterCooldown: ReturnType<typeof setTimeout> | undefined
 let limitedKey: string | null = null
 
+export type LastDownloadMode =
+  | 'spliced-cached'
+  | 'spliced-fetched'
+  | 'fallback-native'
+  | 'native'
+  | 'mock-blob'
+  | 'legacy-fallback'
+
 export interface LastDownloadInfo {
   filename: string
   sizeBytes: number | null
   fileCount: number | null
+  mode?: LastDownloadMode
 }
 
 interface PreparedGuideState {
@@ -559,11 +569,39 @@ export const requestKey = () => JSON.stringify(toRequest())
 export const previewMatchesForm = computed(() => preview.value !== null && previewRequestKey.value === requestKey())
 const preparedMatchesForm = computed(() => preparedGuide.value !== null && preparedGuide.value.requestKey === requestKey())
 
-export function applyPreparedResult(key: string, res: PrepareGenerateResult) {
+export function applyPreparedResult(key: string, res: PrepareGenerateResult, mode: LastDownloadMode = 'native') {
   lastDownload.value = {
     filename: res.filename,
     sizeBytes: Number.isFinite(res.sizeBytes) ? res.sizeBytes : null,
-    fileCount: Number.isFinite(res.fileCount) ? res.fileCount : null
+    fileCount: Number.isFinite(res.fileCount) ? res.fileCount : null,
+    mode
+  }
+  preparedGuide.value = {
+    requestKey: key,
+    warnings: Array.isArray(res.warnings) ? res.warnings : [],
+    nextSteps: res.nextSteps,
+    cliCommand: res.cliCommand,
+    curlCommand: res.curlCommand
+  }
+}
+
+export function applyOverlayResult(
+  key: string,
+  res: OverlayResponse,
+  mode: LastDownloadMode,
+  actualSizeBytes?: number | null
+) {
+  const finalSize =
+    actualSizeBytes !== undefined && actualSizeBytes !== null && Number.isFinite(actualSizeBytes)
+      ? actualSizeBytes
+      : Number.isFinite(res.sizeBytes)
+        ? res.sizeBytes
+        : null
+  lastDownload.value = {
+    filename: res.filename,
+    sizeBytes: finalSize,
+    fileCount: Number.isFinite(res.fileCount) ? res.fileCount : null,
+    mode
   }
   preparedGuide.value = {
     requestKey: key,
@@ -575,7 +613,7 @@ export function applyPreparedResult(key: string, res: PrepareGenerateResult) {
 }
 
 export function setFallbackDownloadInfo(filename: string, sizeBytes: number | null) {
-  lastDownload.value = { filename, sizeBytes, fileCount: null }
+  lastDownload.value = { filename, sizeBytes, fileCount: null, mode: 'legacy-fallback' }
 }
 
 export const instantWarnings = computed(() => computeInstantWarnings(toRequest(), metadata.value))

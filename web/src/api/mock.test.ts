@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { unzipSync } from 'fflate'
 import { createHttpApi } from './http'
 import { MOCK_BASE, buildMockMetadata, mockFetch, setMockMode } from './mock'
+import { spliceZip } from '../lib/zipSplice'
 import mockCatalog from './mockCatalog.json'
 
 const siblingCatalogs = import.meta.glob('../../../catalog/catalog.json', { eager: true, import: 'default' })
@@ -178,6 +180,49 @@ describe('mock API & catalog SSOT alignment', () => {
 
     setMockMode('prepare-404')
     await expect(client.prepareGenerate({ projectType: 'fullstack' }, { locale: 'zh-CN' })).rejects.toMatchObject({
+      status: 404,
+      code: 'NOT_FOUND'
+    })
+  })
+
+  it('supports POST /api/v1/generate/overlay producing real unzippable ZIPs and all fault modes', async () => {
+    const client = createHttpApi(MOCK_BASE, mockFetch)
+    const ovl = await client.generateOverlay(
+      { projectType: 'fullstack', groupId: 'com.acme', artifactId: 'acme-erp', baseDir: 'acme-erp', database: 'postgresql' },
+      { locale: 'zh-CN' }
+    )
+    expect(ovl.filename).toBe('acme-erp.zip')
+    expect(ovl.rootDir).toBe('acme-erp')
+    expect(ovl.bundles).toEqual([])
+    expect(ovl.overlayFiles.length).toBeGreaterThan(5)
+    expect(ovl.fallbackDownloadUrl).toMatch(/^\/starter\.zip\?rev=mock[0-9a-f]{8}&/)
+
+    const zipBytes = spliceZip({
+      rootDir: ovl.rootDir,
+      bundles: [],
+      keepEntries: ovl.keepEntries,
+      overlayFiles: ovl.overlayFiles
+    })
+    const entries = unzipSync(zipBytes)
+    expect(entries['acme-erp/README.md']).toBeDefined()
+    expect(entries['acme-erp/backend/pom.xml']).toBeDefined()
+    expect(entries['acme-erp/frontend/package.json']).toBeDefined()
+
+    setMockMode('download-429')
+    await expect(client.generateOverlay({ projectType: 'fullstack' }, { locale: 'zh-CN' })).rejects.toMatchObject({
+      status: 429,
+      code: 'RATE_LIMITED',
+      retryAfter: 2
+    })
+
+    setMockMode('download-500')
+    await expect(client.generateOverlay({ projectType: 'fullstack' }, { locale: 'zh-CN' })).rejects.toMatchObject({
+      status: 500,
+      code: 'GENERATION_FAILED'
+    })
+
+    setMockMode('overlay-404')
+    await expect(client.generateOverlay({ projectType: 'fullstack' }, { locale: 'zh-CN' })).rejects.toMatchObject({
       status: 404,
       code: 'NOT_FOUND'
     })

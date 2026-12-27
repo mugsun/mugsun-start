@@ -38,6 +38,7 @@ import {
   requestKey,
   applyQuery,
   toRequest,
+  applyOverlayResult,
   applyPreparedResult,
   setFallbackDownloadInfo,
   applyServerErrors,
@@ -140,7 +141,11 @@ async function download() {
       onProgress: (p) => (downloadProgress.value = p),
       onPrepared: (res) => applyPreparedResult(key, res)
     })
-    if (outcome.mode === 'legacy-fallback') {
+    if (outcome.overlay) {
+      applyOverlayResult(key, outcome.overlay, outcome.mode, outcome.sizeBytes)
+    } else if (outcome.prepared) {
+      applyPreparedResult(key, outcome.prepared, outcome.mode)
+    } else if (outcome.mode === 'legacy-fallback') {
       setFallbackDownloadInfo(outcome.filename, outcome.sizeBytes)
     }
     downloadError.value = null

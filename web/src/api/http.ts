@@ -6,6 +6,7 @@ import type {
   GenerateRequest,
   GenerateResult,
   Metadata,
+  OverlayResponse,
   PrepareGenerateResult,
   PreviewFileResult,
   PreviewResult,
@@ -19,6 +20,7 @@ export const TIMEOUT = {
   metadata: 10_000,
   preview: 15_000,
   previewFile: 10_000,
+  overlay: 15_000,
   prepare: 15_000,
   generate: 60_000
 }
@@ -242,6 +244,35 @@ export function createHttpApi(base: string, fetchFn: FetchLike): StartApi {
         o,
         TIMEOUT.previewFile,
         (res) => res.json() as Promise<PreviewFileResult>
+      )
+    },
+    generateOverlay(req, o): Promise<OverlayResponse> {
+      return call(
+        fetchFn,
+        `${b}/api/v1/generate/overlay`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: toJsonBody(req)
+        },
+        o,
+        TIMEOUT.overlay,
+        async (res) => {
+          const data = (await res.json()) as OverlayResponse
+          const headerId = res.headers.get('X-Request-Id') ?? undefined
+          if (
+            !data ||
+            typeof data.filename !== 'string' ||
+            typeof data.rootDir !== 'string' ||
+            !Array.isArray(data.bundles) ||
+            !data.keepEntries ||
+            typeof data.keepEntries !== 'object' ||
+            !Array.isArray(data.overlayFiles)
+          ) {
+            throw new ApiError(res.status, 'BAD_RESPONSE', 'Malformed overlay response', headerId)
+          }
+          return { ...data, requestId: data.requestId || headerId || '' }
+        }
       )
     },
     prepareGenerate(req, o): Promise<PrepareGenerateResult> {

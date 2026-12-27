@@ -22,6 +22,8 @@ import type {
   GenerateRequest,
   L10n,
   Metadata,
+  OverlayFileEntry,
+  OverlayResponse,
   PrepareGenerateResult,
   PreviewFileResult,
   PreviewNode,
@@ -30,6 +32,7 @@ import type {
 import { buildCliCommand, buildCurlCommand, buildNextSteps, requestToQueryParams } from '../lib/commands'
 import { checkAppOptionField, checkField, derivePackage, isReservedSegment } from '../lib/validate'
 import { computeInstantWarnings } from '../lib/warnings'
+import { bytesToBase64, spliceZip } from '../lib/zipSplice'
 
 export const MOCK_BASE = 'mock://start.mugsun.com'
 export const MAX_PREVIEW_BYTES = 262_144
@@ -1249,6 +1252,79 @@ export async function mockFetch(url: string, init?: RequestInit): Promise<Respon
     return json(200, res, id)
   }
 
+const MOCK_PNG_BYTES = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+  0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+  0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
+  0x42, 0x60, 0x82
+])
+const MOCK_BIN_PLACEHOLDER = new Uint8Array([0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x01, 0x00, 0x00])
+
+function virtualFilesToOverlayEntries(files: VirtualFile[]): OverlayFileEntry[] {
+  const enc = new TextEncoder()
+  return files.map((f) => {
+    const bytes = f.binary
+      ? f.path.toLowerCase().endsWith('.png')
+        ? MOCK_PNG_BYTES
+        : MOCK_BIN_PLACEHOLDER
+      : enc.encode(f.content)
+    const executable = f.path === 'mvnw' || f.path.endsWith('/mvnw') || f.path.endsWith('.sh')
+    return {
+      path: f.path,
+      contentBase64: bytesToBase64(bytes),
+      executable
+    }
+  })
+}
+
+function sortedStarterQuery(raw: GenerateRequest, meta: Metadata, rev: string): string {
+  const params = requestToQueryParams(raw, meta)
+  const sorted = new URLSearchParams()
+  sorted.set('rev', rev)
+  for (const key of [...new Set(params.keys())].sort()) {
+    for (const val of params.getAll(key)) sorted.append(key, val)
+  }
+  return sorted.toString()
+}
+
+  if (path === '/api/v1/generate/overlay') {
+    if (mode === 'gen-slow') await hang(signal)
+    await wait(50, signal)
+    if (mode === 'overlay-404') return problemResponse(404, 'NOT_FOUND', [], lang, id)
+    const fault = checkGenerateFault(mode, lang, id)
+    if (fault) return fault
+
+    const raw = readBodyJson<GenerateRequest>(init)
+    if (!raw) return problemResponse(400, 'INVALID_PARAMETER', [{ field: 'body', reason: 'invalid' }], lang, id)
+    const bad = validateServerRequest(raw, meta, lang, id)
+    if (bad) return bad
+
+    const norm = normalizeRequest(raw, lang, meta)
+    const files = buildVirtualFiles(norm, meta, lang)
+    const { totalSizeBytes } = toPreviewTree(files)
+    const rev = mockRev(meta.catalogVersion)
+    const overlayFiles = virtualFilesToOverlayEntries(files)
+
+    const res: OverlayResponse = {
+      requestId: id,
+      filename: `${norm.baseDir}.zip`,
+      rootDir: norm.baseDir,
+      rev,
+      fallbackDownloadUrl: `/starter.zip?${sortedStarterQuery(raw, meta, rev)}`,
+      sizeBytes: Math.max(2048, Math.round(totalSizeBytes * 0.42)),
+      fileCount: files.length,
+      warnings: computeInstantWarnings(raw, meta),
+      nextSteps: buildNextSteps(raw, meta),
+      cliCommand: buildCliCommand(raw, meta),
+      curlCommand: buildCurlCommand(raw, 'https://start.mugsun.com', meta),
+      bundles: [],
+      keepEntries: {},
+      overlayFiles
+    }
+    return json(200, res, id, { 'Cache-Control': 'no-store', 'Server-Timing': 'overlay;dur=4' })
+  }
+
   if (path === '/api/v1/generate/prepare') {
     if (mode === 'gen-slow') await hang(signal)
     await wait(60, signal)
@@ -1265,16 +1341,10 @@ export async function mockFetch(url: string, init?: RequestInit): Promise<Respon
     const files = buildVirtualFiles(norm, meta, lang)
     const { totalSizeBytes } = toPreviewTree(files)
     const rev = mockRev(meta.catalogVersion)
-    const params = requestToQueryParams(raw, meta)
-    const sorted = new URLSearchParams()
-    sorted.set('rev', rev)
-    for (const key of [...new Set(params.keys())].sort()) {
-      for (const val of params.getAll(key)) sorted.append(key, val)
-    }
 
     const res: PrepareGenerateResult = {
       requestId: id,
-      downloadUrl: `/starter.zip?${sorted.toString()}`,
+      downloadUrl: `/starter.zip?${sortedStarterQuery(raw, meta, rev)}`,
       filename: `${norm.baseDir}.zip`,
       sizeBytes: Math.max(2048, Math.round(totalSizeBytes * 0.42)),
       fileCount: files.length,
@@ -1302,13 +1372,18 @@ export async function mockFetch(url: string, init?: RequestInit): Promise<Respon
     if (bad) return bad
 
     const norm = normalizeRequest(raw, lang, meta)
-    const payload = `Mugsun Start Mock Archive\n${JSON.stringify(norm, null, 2)}\n`
-    const byteLength = new TextEncoder().encode(payload).byteLength
-    return new Response(payload, {
+    const files = buildVirtualFiles(norm, meta, lang)
+    const zipBytes = spliceZip({
+      rootDir: norm.baseDir,
+      bundles: [],
+      keepEntries: {},
+      overlayFiles: virtualFilesToOverlayEntries(files)
+    })
+    return new Response(zipBytes as BodyInit, {
       status: 200,
       headers: {
         'Content-Type': 'application/zip',
-        'Content-Length': String(byteLength),
+        'Content-Length': String(zipBytes.byteLength),
         'Content-Disposition': `attachment; filename="${norm.baseDir}.zip"; filename*=UTF-8''${encodeURIComponent(norm.baseDir)}.zip`,
         'X-Request-Id': id,
         'Cache-Control': 'no-store'

@@ -19,6 +19,11 @@
 
 ### Added
 
+- 新增 `GET /api/v1/bundles/{repo}/{rev}.zip` 不可变静态基础分片与
+  `POST /api/v1/generate/overlay` 轻量增量补丁端点（gzip 压缩与 1 年强缓存），
+  补齐 `docs/api-contract.md` 接口契约。
+- `web/` 实现 Web Worker 原始字节无重压秒拼与 Cache API 分片持久化缓存，
+  二次改配零重拉分片秒出 ZIP，并在异常时静默回退原生 `GET /starter.zip`。
 - 从零重建 `mugsun-start` 仓库骨架，移除 Spring Initializr 与 Apache NOTICE 遗留。
 - 新增 `catalog/catalog.json`（v1.0.0）声明式单一真源，覆盖四类工程、7 大方言、
   16 个 `mugsun-core:1.0.0` Starter、3 个可选模块裁剪规则与移动端初始化配置。

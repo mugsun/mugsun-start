@@ -7,6 +7,7 @@ import { i18n } from '@/i18n'
 import { buildMockMetadata } from '@/api/mock'
 import {
   __resetForTest,
+  applyOverlayResult,
   applyPreparedResult,
   form,
   loadMetadata,
@@ -274,5 +275,61 @@ describe('wizard Vue components', () => {
     expect(banner.text()).toContain('acme-erp.zip')
     expect(banner.text()).toContain('5.00 MB')
     expect(banner.text()).toContain('2')
+  })
+
+  it('WorkspacePanel shows live base-bundle cache progress with percentage and StartDrawer shows cached vs first-fetch splice banners', async () => {
+    const prevLocale = i18n.global.locale.value
+    try {
+      i18n.global.locale.value = 'zh-CN'
+      await loadMetadata()
+      const panel = mount(WorkspacePanel, {
+        props: {
+          compactLayout: false,
+          generating: true,
+          slow: false,
+          downloadProgress: { loaded: 2_202_009, total: 4_718_592, phase: 'bundles' },
+          invalidCount: 0,
+          showGuide: false
+        },
+        global: { plugins: [ElementPlus, i18n] }
+      })
+      const ctaText = panel.find('[data-testid="bar-download-btn"]').text()
+      expect(ctaText).toContain('首次加载基础缓存')
+      expect(ctaText).toContain('47%')
+
+      const overlayStub = {
+        requestId: '01OVL',
+        filename: 'acme-erp.zip',
+        rootDir: 'acme-erp',
+        rev: 'rev123',
+        fallbackDownloadUrl: '/starter.zip?rev=rev123',
+        sizeBytes: 4_500_000,
+        fileCount: 1715,
+        warnings: [],
+        nextSteps: { zh: ['unzip acme-erp.zip', 'docker compose up -d'], en: ['unzip acme-erp.zip', 'docker compose up -d'] },
+        cliCommand: 'npx create-mugsun acme-erp',
+        curlCommand: 'curl -fSL https://start.mugsun.com/starter.zip',
+        bundles: [],
+        keepEntries: {},
+        overlayFiles: []
+      }
+
+      applyOverlayResult(requestKey(), overlayStub, 'spliced-cached', 4_500_000)
+      const cachedDrawer = mount(StartDrawer, {
+        props: { modelValue: true, narrow: false, downloaded: true },
+        global: {
+          plugins: [ElementPlus, i18n],
+          stubs: { ElDrawer: { template: '<div class="stub-drawer"><slot /></div>' } }
+        }
+      })
+      await nextTick()
+      expect(cachedDrawer.find('[data-testid="drawer-downloaded-banner"]').text()).toContain('本地秒拼完成，已保存 acme-erp.zip')
+
+      applyOverlayResult(requestKey(), overlayStub, 'spliced-fetched', 4_500_000)
+      await nextTick()
+      expect(cachedDrawer.find('[data-testid="drawer-downloaded-banner"]').text()).toContain('基础包已缓存，下次换配置将本地秒出')
+    } finally {
+      i18n.global.locale.value = prevLocale
+    }
   })
 })

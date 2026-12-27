@@ -36,7 +36,26 @@ const steps = computed(() => {
 
 const downloadedBannerText = computed(() => {
   const info = lastDownload.value
-  if (info?.filename && info.sizeBytes && info.sizeBytes > 0) {
+  const hasSize = Boolean(info?.sizeBytes && info.sizeBytes > 0)
+  if (info?.filename && info.mode === 'spliced-cached') {
+    return hasSize
+      ? t('drawer.splicedCachedBannerDetail', {
+          file: info.filename,
+          size: formatBytes(info.sizeBytes),
+          n: steps.value.length
+        })
+      : t('drawer.splicedCachedBannerFile', { file: info.filename, n: steps.value.length })
+  }
+  if (info?.filename && info.mode === 'spliced-fetched') {
+    return hasSize
+      ? t('drawer.splicedFetchedBannerDetail', {
+          file: info.filename,
+          size: formatBytes(info.sizeBytes),
+          n: steps.value.length
+        })
+      : t('drawer.splicedFetchedBannerFile', { file: info.filename, n: steps.value.length })
+  }
+  if (info?.filename && hasSize) {
     return t('drawer.downloadedBannerDetail', {
       file: info.filename,
       size: formatBytes(info.sizeBytes),
