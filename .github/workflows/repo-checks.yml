@@ -139,9 +139,11 @@ jobs:
             opts=--all
           fi
           echo "gitleaks --log-opts=$opts ($(git rev-list --count $opts) commits)"
+          set +e
           gitleaks detect --source . --log-opts="$opts" --redact --no-banner \
             --log-level error --report-format json --report-path "$report"
           rc=$?
+          set -e
           [ -f "$report" ] || { echo "::error::gitleaks produced no report (exit $rc)"; exit 1; }
           python3 - "$report" <<'PY'
           import json, sys

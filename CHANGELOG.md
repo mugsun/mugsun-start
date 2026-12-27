@@ -21,3 +21,8 @@
   双阶段安全解压与定制启动指引。
 - 新增 `deploy/` 单容器只读部署编排、`prepare-archives.sh` 与 4 套钉死
   40 位 SHA 的 GitHub Actions 门禁工作流。
+
+### Fixed
+
+- 将测试用 `mugsun.crypto.api-key` 占位符改为低熵全零 32 位 hex，避免触发
+  gitleaks 误报，并修正 `repo-checks` 扫描脚本错误报告输出。

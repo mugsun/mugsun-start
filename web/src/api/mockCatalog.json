@@ -626,7 +626,7 @@
         "en": "Unified R<T> envelope, global exception handling, Jackson 3 safe-number serialization, @MugsunView, Sa-Token auth, and SM4-GCM crypto; zero DB/Redis dependencies."
       },
       "testProperties": {
-        "mugsun.crypto.api-key": "0123456789abcdef0123456789abcdef"
+        "mugsun.crypto.api-key": "00000000000000000000000000000000"
       },
       "notes": null
     },

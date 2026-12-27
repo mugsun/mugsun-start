@@ -481,7 +481,7 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
       content: [
         `mugsun:`,
         `  crypto:`,
-        `    api-key: 0123456789abcdef0123456789abcdef`,
+        `    api-key: 00000000000000000000000000000000`,
         ...(needsRedis ? [`  cache:`, `    dev-fallback-mode: mock`] : []),
         ...(needsDb
           ? [

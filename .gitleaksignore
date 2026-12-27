@@ -1,0 +1,4 @@
+# Historical dummy 32-hex test placeholder ("0123456789abcdef" x 2) replaced by low-entropy all-zero test key in HEAD.
+bac2bddc223d7ee4c5e49d1221d7bc341ae17781:catalog/catalog.json:generic-api-key:629
+9f659f2d6f76ea2f678db824ad1138e3610e3789:web/src/api/mockCatalog.json:generic-api-key:629
+9f659f2d6f76ea2f678db824ad1138e3610e3789:web/src/api/mock.ts:generic-api-key:484
