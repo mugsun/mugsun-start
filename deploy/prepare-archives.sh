@@ -153,7 +153,7 @@ audit_archive() {
   local tar_file="$1"
   local repo_name="$2"
   local leaks
-  leaks="$(tar -tzf "${tar_file}" | grep -iE '(^|/)(\.git|target|node_modules|oh_modules|dist|logs|unpackage|\.hvigor|\.vapor|\.codex|\.impeccable|\.gemini|\.agents|\.mugsun|\.stryker-tmp|__pycache__)(/|$)|(^|/)(\.jqwik-database|\.auto-import\.json|\.env\.local|\.env\.[^/]+\.local)$|^[^/]+/.+/\.env$|(^|/)harmony-configs/build-profile\.json5$|(^|/)harmony-configs/AppScope/app\.json5$|(^|/)config/application-local\.yml$|(^|/)config/application-[^/]+-lab\.yml$|(^|/)config/env\.local\.[^/]+$|(^|/)\.hbuilderx/launch\.json$|(^|/)uni-config-center/uni-pay/config\.[^/]+$|\.(p12|pem|p8|crt|key|pfx|cer|der|jks|keystore|p7b|csr)$' || true)"
+  leaks="$(tar -tzf "${tar_file}" | grep -iE '(^|/)(\.git|target|node_modules|oh_modules|dist|logs|unpackage|\.hvigor|\.vapor|\.codex|\.impeccable|\.gemini|\.agents|\.mugsun|\.stryker-tmp|__pycache__)(/|$)|(^|/)(\.jqwik-database|\.auto-import\.json|\.env\.local|\.env\.[^/]+\.local)$|^[^/]+/.+/\.env$|(^|/)harmony-configs/build-profile\.json5$|(^|/)harmony-configs/AppScope/app\.json5$|(^|/)config/application-local\.yml$|(^|/)config/application-[^/]+-lab\.yml$|(^|/)config/env\.local\.(ts|js|json)$|(^|/)\.hbuilderx/launch\.json$|(^|/)uni-config-center/uni-pay/config\.[^/]+$|\.(p12|pem|p8|crt|key|pfx|cer|der|jks|keystore|p7b|csr)$' || true)"
   if [ "${repo_name}" != "mugsun-pc" ]; then
     local root_env_leaks
     root_env_leaks="$(tar -tzf "${tar_file}" | grep -iE '^[^/]+/\.env$' || true)"
