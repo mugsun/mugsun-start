@@ -18,8 +18,9 @@ import WorkspacePanel from './components/WorkspacePanel.vue'
 import ExploreModal from './components/ExploreModal.vue'
 import ActionBar from './components/ActionBar.vue'
 import StartDrawer from './components/StartDrawer.vue'
-import { api, ApiError, isAbort } from './api'
+import { api, apiBase, usingMock, ApiError, isAbort, type DownloadProgress } from './api'
 import { generateErrorMessage } from './lib/errors'
+import { runDownloadFlow } from './lib/download'
 import { hasClientValidationErrors } from './lib/validate'
 import {
   form,
@@ -37,6 +38,8 @@ import {
   requestKey,
   applyQuery,
   toRequest,
+  applyPreparedResult,
+  setFallbackDownloadInfo,
   applyServerErrors,
   beginDownload,
   downloadError,
@@ -59,6 +62,7 @@ const moduleListRef = ref<InstanceType<typeof ModuleList>>()
 
 const generating = ref(false)
 const slow = ref(false)
+const downloadProgress = ref<DownloadProgress | null>(null)
 const invalidCount = ref(0)
 const drawer = ref(false)
 const downloaded = ref(false)
@@ -124,13 +128,21 @@ async function download() {
 
   generating.value = true
   slow.value = false
-  const slowTimer = setTimeout(() => (slow.value = true), 10_000)
+  downloadProgress.value = null
+  const req = toRequest()
+  const key = JSON.stringify(req)
   try {
-    const r = await api.generate(toRequest(), { locale: locale.value })
-    const url = URL.createObjectURL(r.blob)
-    const a = Object.assign(document.createElement('a'), { href: url, download: r.fileName })
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    const outcome = await runDownloadFlow(req, locale.value, {
+      api,
+      apiBase,
+      usingMock,
+      onSlowChange: (v) => (slow.value = v),
+      onProgress: (p) => (downloadProgress.value = p),
+      onPrepared: (res) => applyPreparedResult(key, res)
+    })
+    if (outcome.mode === 'legacy-fallback') {
+      setFallbackDownloadInfo(outcome.filename, outcome.sizeBytes)
+    }
     downloadError.value = null
     guideAvailable.value = true
     openGuide(true)
@@ -138,9 +150,9 @@ async function download() {
     if (isAbort(e)) return
     handleGenerateError(e)
   } finally {
-    clearTimeout(slowTimer)
     generating.value = false
     slow.value = false
+    downloadProgress.value = null
   }
 }
 
@@ -189,96 +201,101 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
     <AppHeader :narrow="narrow" :dark="isDark" @toggle-dark="toggleDark()" />
     <div v-if="!online" class="offline" role="alert">{{ t('offline') }}</div>
 
-    <main class="page" :class="{ 'has-mobile-bar': compactLayout }">
-      <div class="hero">
-        <h1>{{ t('title') }}</h1>
-        <p>{{ t('subtitle') }}</p>
-      </div>
-
-      <div v-if="metaState === 'error'" class="meta-error" role="alert">
-        <el-icon :size="30" class="err-icon" aria-hidden="true"><WarningFilled /></el-icon>
-        <p>{{ t('modules.loadError') }}</p>
-        <el-button type="primary" @click="loadMetadata()">{{ t('modules.retry') }}</el-button>
-      </div>
-
-      <template v-else>
-        <QuickPresets v-if="metaState === 'ready'" />
-
-        <div v-if="metaState === 'loading'" class="workbench">
-          <div class="sk-box"><el-skeleton :rows="8" animated /></div>
-          <div class="sk-box"><el-skeleton :rows="6" animated /></div>
+    <div class="page-shell">
+      <div class="hero-grid-bg" aria-hidden="true" />
+      <main class="page" :class="{ 'has-mobile-bar': compactLayout }">
+        <div class="hero">
+          <h1>{{ t('title') }}</h1>
+          <p>{{ t('subtitle') }}</p>
         </div>
 
-        <div v-else class="workbench">
-          <!-- 左栏（61%）：1 / 2 / 3 极简分步流，以 1px 细分割线建立层级 -->
-          <div class="steps-col">
-            <!-- Step 1: 项目形态 -->
-            <ProjectTypeCards
-              v-model="form.projectType"
-              :types="activeProjectTypes"
-              :planned-types="plannedProjectTypes"
-              :future-extensions="futureExtensions"
-              :loading="false"
-            />
+        <div v-if="metaState === 'error'" class="meta-error" role="alert">
+          <el-icon :size="30" class="err-icon" aria-hidden="true"><WarningFilled /></el-icon>
+          <p>{{ t('modules.loadError') }}</p>
+          <el-button type="primary" @click="loadMetadata()">{{ t('modules.retry') }}</el-button>
+        </div>
 
-            <!-- Step 2: 命名与数据库（或 mobile-app 基础信息 + 折叠第 3 步） -->
-            <section class="step-section" aria-labelledby="h-step2">
-              <div class="step-head">
-                <span class="step-num" aria-hidden="true">2</span>
-                <h2 id="h-step2">{{ isMobileOnly ? t('step.s2Mobile') : t('step.s2') }}</h2>
-              </div>
+        <template v-else>
+          <QuickPresets v-if="metaState === 'ready'" />
 
-              <template v-if="isMobileOnly">
-                <AppOptionsForm ref="standaloneAppRef" :standalone="true">
-                  <template #extra-identity>
-                    <ProjectForm ref="formRef" />
-                  </template>
-                </AppOptionsForm>
-              </template>
-
-              <template v-else>
-                <ProjectForm ref="formRef" />
-                <DatabaseSelector
-                  v-if="currentTypeMeta?.supportsDatabase"
-                  v-model="form.database"
-                  :databases="databases"
-                />
-              </template>
-            </section>
-
-            <!-- Step 3: 扩展功能（fullstack/backend）或 Starter 选择（starter-service） -->
-            <section v-if="!isMobileOnly" class="step-section">
-              <StarterSelector v-if="currentTypeMeta?.supportsStarters" />
-              <ModuleList v-else ref="moduleListRef" />
-            </section>
+          <div v-if="metaState === 'loading'" class="workbench">
+            <div class="sk-box"><el-skeleton :rows="8" animated /></div>
+            <div class="sk-box"><el-skeleton :rows="6" animated /></div>
           </div>
 
-          <!-- 右栏（39%）：桌面端 Sticky 工作台（摘要 + 冲突一键化解 + CTA + 3 步跑起来 + 关键文件） -->
-          <WorkspacePanel
-            :compact-layout="compactLayout"
-            :generating="generating"
-            :slow="slow"
-            :invalid-count="invalidCount"
-            :show-guide="guideAvailable && !drawer"
-            @download="download"
-            @share="share"
-            @explore="openExplore"
-            @guide="openGuide(false)"
-            @close-alert="invalidCount = 0"
-          />
-        </div>
+          <div v-else class="workbench">
+            <!-- 左栏（61%）：1 / 2 / 3 极简分步流，以 1px 细分割线建立层级 -->
+            <div class="steps-col">
+              <!-- Step 1: 项目形态 -->
+              <ProjectTypeCards
+                v-model="form.projectType"
+                :types="activeProjectTypes"
+                :planned-types="plannedProjectTypes"
+                :future-extensions="futureExtensions"
+                :loading="false"
+              />
 
-        <footer v-if="footerBaseline" class="page-footer">
-          <span>{{ footerBaseline }}</span>
-        </footer>
-      </template>
-    </main>
+              <!-- Step 2: 命名与数据库（或 mobile-app 基础信息 + 折叠第 3 步） -->
+              <section class="step-section" aria-labelledby="h-step2">
+                <div class="step-head">
+                  <span class="step-num" aria-hidden="true">2</span>
+                  <h2 id="h-step2">{{ isMobileOnly ? t('step.s2Mobile') : t('step.s2') }}</h2>
+                </div>
+
+                <template v-if="isMobileOnly">
+                  <AppOptionsForm ref="standaloneAppRef" :standalone="true">
+                    <template #extra-identity>
+                      <ProjectForm ref="formRef" />
+                    </template>
+                  </AppOptionsForm>
+                </template>
+
+                <template v-else>
+                  <ProjectForm ref="formRef" />
+                  <DatabaseSelector
+                    v-if="currentTypeMeta?.supportsDatabase"
+                    v-model="form.database"
+                    :databases="databases"
+                  />
+                </template>
+              </section>
+
+              <!-- Step 3: 扩展功能（fullstack/backend）或 Starter 选择（starter-service） -->
+              <section v-if="!isMobileOnly" class="step-section">
+                <StarterSelector v-if="currentTypeMeta?.supportsStarters" />
+                <ModuleList v-else ref="moduleListRef" />
+              </section>
+            </div>
+
+            <!-- 右栏（39%）：桌面端 Sticky 工作台（摘要 + 冲突一键化解 + CTA + 3 步跑起来 + 关键文件） -->
+            <WorkspacePanel
+              :compact-layout="compactLayout"
+              :generating="generating"
+              :slow="slow"
+              :download-progress="downloadProgress"
+              :invalid-count="invalidCount"
+              :show-guide="guideAvailable && !drawer"
+              @download="download"
+              @share="share"
+              @explore="openExplore"
+              @guide="openGuide(false)"
+              @close-alert="invalidCount = 0"
+            />
+          </div>
+
+          <footer v-if="footerBaseline" class="page-footer">
+            <span>{{ footerBaseline }}</span>
+          </footer>
+        </template>
+      </main>
+    </div>
 
     <!-- 仅平板/移动端 (<1024px) 展示底部吸底操作条；桌面端已由右侧 Sticky 工作台承接 -->
     <ActionBar
       v-if="compactLayout"
       :generating="generating"
       :slow="slow"
+      :download-progress="downloadProgress"
       :invalid-count="invalidCount"
       :show-guide="guideAvailable && !drawer"
       @download="download"
@@ -294,7 +311,25 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 </template>
 
 <style scoped>
+.page-shell {
+  position: relative;
+  overflow-x: clip;
+}
+/* 顶部极淡 24px 工程点阵渐隐背景（纯 CSS，0 图片、0 JS） */
+.hero-grid-bg {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 240px;
+  pointer-events: none;
+  z-index: 0;
+  background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
+  background-size: 24px 24px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, transparent 100%);
+}
 .page {
+  position: relative;
+  z-index: 1;
   max-width: var(--page-max);
   margin: 0 auto;
   padding: 20px var(--gutter) 44px;
@@ -305,15 +340,15 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 .hero h1 {
   font-size: 24px;
   font-weight: 600;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   margin: 0 0 4px;
   line-height: 1.3;
-  color: var(--text-primary);
+  color: var(--text);
 }
 .hero p {
   margin: 0;
   font-size: 14px;
-  color: var(--text-secondary);
+  color: var(--text-2);
   line-height: 1.5;
 }
 
@@ -331,16 +366,16 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 .step-section {
   margin-top: 22px;
   padding-top: 22px;
-  border-top: 1px solid var(--border-subtle);
+  border-top: 1px solid var(--border);
 }
 .step-head { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; }
 .step-num {
   width: 22px;
   height: 22px;
-  border-radius: 50%;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-default);
-  color: var(--text-regular);
+  border-radius: 6px;
+  background: var(--brand-tint);
+  border: 1px solid var(--brand-border);
+  color: var(--link);
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -349,9 +384,9 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   justify-content: center;
   flex: none;
 }
-.step-head h2 { font-size: 15px; font-weight: 600; margin: 0; color: var(--text-primary); line-height: 1.4; }
+.step-head h2 { font-size: 15px; font-weight: 600; margin: 0; color: var(--text); line-height: 1.4; }
 
-.sk-box { padding: 18px; border-radius: 10px; background: var(--bg-surface); border: 1px solid var(--border-subtle); }
+.sk-box { padding: 18px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); }
 .meta-error {
   min-height: 240px;
   display: flex;
@@ -360,12 +395,12 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   justify-content: center;
   gap: 12px;
   text-align: center;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 10px;
   padding: 24px;
 }
-.meta-error p { margin: 0; color: var(--text-regular); max-width: 420px; }
+.meta-error p { margin: 0; color: var(--text-2); max-width: 420px; }
 .err-icon { color: var(--el-color-danger); }
 .offline {
   background: var(--warn-bg);
@@ -379,10 +414,10 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 .page-footer {
   margin-top: 36px;
   padding-top: 14px;
-  border-top: 1px solid var(--border-subtle);
+  border-top: 1px solid var(--border);
   font-family: var(--mono);
   font-size: 12px;
-  color: var(--text-muted);
+  color: var(--text-3);
 }
 
 @media (max-width: 639px) {

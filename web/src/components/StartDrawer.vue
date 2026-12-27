@@ -11,9 +11,10 @@ import {
   docsLinks,
   effectiveCliCommand,
   effectiveCurlCommand,
-  effectiveNextSteps
+  effectiveNextSteps,
+  lastDownload
 } from '@/lib/store'
-import { loc } from '@/lib/l10n'
+import { loc, formatBytes } from '@/lib/l10n'
 import { parseRunStep } from '@/lib/slugify'
 
 const props = defineProps<{ narrow: boolean; downloaded: boolean }>()
@@ -31,6 +32,21 @@ const steps = computed(() => {
   const ns = effectiveNextSteps.value
   const list = locale.value.toLowerCase().startsWith('zh') ? ns.zh : ns.en
   return list.map(parseRunStep)
+})
+
+const downloadedBannerText = computed(() => {
+  const info = lastDownload.value
+  if (info?.filename && info.sizeBytes && info.sizeBytes > 0) {
+    return t('drawer.downloadedBannerDetail', {
+      file: info.filename,
+      size: formatBytes(info.sizeBytes),
+      n: steps.value.length
+    })
+  }
+  if (info?.filename) {
+    return t('drawer.downloadedBannerFile', { file: info.filename, n: steps.value.length })
+  }
+  return t('drawer.downloadedBanner', { n: steps.value.length })
 })
 
 const initCommand = computed(() => {
@@ -68,9 +84,9 @@ async function copyAll() {
     append-to-body
   >
     <div class="drawer-body" data-testid="start-drawer-content">
-      <div v-if="downloaded" class="dl-banner" role="status">
+      <div v-if="downloaded" class="dl-banner" role="status" data-testid="drawer-downloaded-banner">
         <el-icon :size="16" aria-hidden="true"><CircleCheck /></el-icon>
-        <span>{{ t('drawer.downloadedBanner', { n: steps.length }) }}</span>
+        <span>{{ downloadedBannerText }}</span>
       </div>
 
       <section v-if="reqSummary" class="sec">
@@ -87,7 +103,7 @@ async function copyAll() {
           <li v-for="(s, idx) in steps" :key="idx" class="step-row">
             <span class="step-idx" aria-hidden="true">{{ idx + 1 }}</span>
             <div class="step-content">
-              <code :class="{ prose: !s.copyable }">{{ s.command }}</code>
+              <code :class="{ prose: !s.copyable }"><span v-if="s.copyable" class="cmd-prompt" aria-hidden="true">$ </span>{{ s.command }}</code>
               <span v-if="s.note" class="step-note">{{ s.note }}</span>
             </div>
             <button
@@ -220,14 +236,14 @@ async function copyAll() {
   margin: 0;
   padding: 8px 10px;
   border-radius: 8px;
-  background: var(--code-bg);
-  border: 1px solid var(--border-subtle);
+  background: var(--surface-code);
+  border: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 .step-row { display: flex; align-items: flex-start; gap: 8px; }
-.step-row + .step-row { padding-top: 8px; border-top: 1px solid var(--border-subtle); }
+.step-row + .step-row { padding-top: 8px; border-top: 1px solid var(--border); }
 .step-idx {
   font-family: var(--mono);
   font-size: 11px;
@@ -243,10 +259,15 @@ async function copyAll() {
   font-family: var(--mono);
   font-size: 12px;
   line-height: 1.5;
-  color: var(--text-primary);
+  color: var(--text);
   word-break: break-word;
 }
-.step-content code.prose { font-family: var(--el-font-family); color: var(--text-regular); }
+.cmd-prompt {
+  color: var(--text-3);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.step-content code.prose { font-family: var(--el-font-family); color: var(--text-2); }
 .step-note { font-size: 11.5px; color: var(--text-muted); }
 .copy-ico {
   appearance: none;
@@ -269,8 +290,8 @@ async function copyAll() {
   gap: 4px;
   padding: 3px;
   border-radius: 8px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
   margin-bottom: 10px;
 }
 .tab-btn {
@@ -282,21 +303,21 @@ async function copyAll() {
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 500;
-  color: var(--text-secondary);
+  color: var(--text-2);
   cursor: pointer;
 }
 .tab-btn.active {
-  background: var(--bg-page);
-  color: var(--text-primary);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.08);
 }
-.cmd-hint { margin: 0 0 6px; font-size: 12px; color: var(--text-secondary); }
+.cmd-hint { margin: 0 0 6px; font-size: 12px; color: var(--text-2); }
 .cmd { position: relative; }
 .cmd-pre {
   margin: 0;
   padding: 11px 74px 11px 12px;
-  background: var(--code-bg);
-  border: 1px solid var(--border-subtle);
+  background: var(--surface-code);
+  border: 1px solid var(--border);
   border-radius: 8px;
   overflow-x: auto;
   white-space: pre-wrap;
@@ -304,7 +325,7 @@ async function copyAll() {
   font-family: var(--mono);
   font-size: 12px;
   line-height: 1.6;
-  color: var(--text-primary);
+  color: var(--text);
 }
 .cmd-pre:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .copy { position: absolute; top: 8px; right: 8px; }

@@ -105,10 +105,10 @@ const plannedItems = computed(() =>
 .step-num {
   width: 22px;
   height: 22px;
-  border-radius: 50%;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-default);
-  color: var(--text-regular);
+  border-radius: 6px;
+  background: var(--brand-tint);
+  border: 1px solid var(--brand-border);
+  color: var(--link);
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -129,14 +129,14 @@ const plannedItems = computed(() =>
   height: auto;
   margin: 0;
   padding: 12px 14px;
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--bg-page);
+  background: var(--surface);
   align-items: flex-start;
   white-space: normal;
   transition: border-color 0.15s, background-color 0.15s;
 }
-.type-card.el-radio:hover { border-color: var(--border-strong); }
+.type-card.el-radio:hover { border-color: var(--border-hover); }
 .type-card.on {
   border: 1.5px solid var(--sel-border);
   background: var(--brand-tint);

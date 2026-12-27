@@ -152,10 +152,10 @@ defineExpose({ validateAddon, focusFirstAddonServerError })
 .step-num {
   width: 22px;
   height: 22px;
-  border-radius: 50%;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-default);
-  color: var(--text-regular);
+  border-radius: 6px;
+  background: var(--brand-tint);
+  border: 1px solid var(--brand-border);
+  color: var(--link);
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -177,14 +177,14 @@ defineExpose({ validateAddon, focusFirstAddonServerError })
   height: auto;
   margin: 0;
   padding: 11px 14px;
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--bg-page);
+  background: var(--surface);
   align-items: flex-start;
   white-space: normal;
   transition: border-color 0.15s, background-color 0.15s;
 }
-.mod-row.el-checkbox:hover { border-color: var(--border-strong); }
+.mod-row.el-checkbox:hover { border-color: var(--border-hover); }
 .mod-row.on {
   border: 1.5px solid var(--sel-border);
   background: var(--brand-tint);
@@ -219,11 +219,11 @@ defineExpose({ validateAddon, focusFirstAddonServerError })
 
 .app-addon-box {
   border-radius: 8px;
-  border: 1px solid var(--border-default);
-  background: var(--bg-page);
+  border: 1px solid var(--border);
+  background: var(--surface);
   transition: border-color 0.15s, background-color 0.15s;
 }
-.app-addon-box:hover { border-color: var(--border-strong); }
+.app-addon-box:hover { border-color: var(--border-hover); }
 .app-addon-box.on {
   border: 1.5px solid var(--sel-border);
   background: var(--brand-tint);
@@ -238,8 +238,8 @@ defineExpose({ validateAddon, focusFirstAddonServerError })
   margin: 0 14px 14px;
   padding: 14px;
   border-radius: 8px;
-  background: var(--bg-page);
-  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  border: 1px solid var(--border);
 }
 
 .always-on-wrap { margin-top: 14px; }

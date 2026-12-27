@@ -353,23 +353,23 @@ async function copyCode() {
   font-size: 11.5px;
   padding: 4px 9px;
   border-radius: 6px;
-  border: 1px solid var(--border-default);
-  background: var(--bg-page);
-  color: var(--text-regular);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-soft);
+  color: var(--text-2);
   cursor: pointer;
   white-space: nowrap;
   transition: border-color 0.15s, color 0.15s, background-color 0.15s;
 }
-.qchip:hover { border-color: var(--border-strong); color: var(--text-primary); }
+.qchip:hover { border-color: var(--border-hover); color: var(--text); }
 .qchip.active { border-color: var(--sel-border); background: var(--brand-tint); color: var(--link); font-weight: 600; }
 
 .mobile-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .mtab {
   padding: 7px 10px;
   border-radius: 6px;
-  border: 1px solid var(--border-default);
-  background: var(--bg-surface);
-  color: var(--text-regular);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-soft);
+  color: var(--text-2);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -380,10 +380,10 @@ async function copyCode() {
   display: grid;
   grid-template-columns: 290px minmax(0, 1fr);
   height: min(72vh, 660px);
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
   overflow: hidden;
-  background: var(--code-bg);
+  background: var(--surface-code);
 }
 @media (max-width: 767px) {
   .ide-frame { grid-template-columns: minmax(0, 1fr); height: 64vh; }
@@ -391,12 +391,12 @@ async function copyCode() {
 .pane-tree {
   display: flex;
   flex-direction: column;
-  background: var(--bg-surface);
-  border-right: 1px solid var(--border-subtle);
+  background: var(--surface-soft);
+  border-right: 1px solid var(--border);
   min-height: 0;
 }
 @media (max-width: 767px) { .pane-tree { border-right: 0; } }
-.tree-search { padding: 10px 10px 8px; border-bottom: 1px solid var(--border-subtle); }
+.tree-search { padding: 10px 10px 8px; border-bottom: 1px solid var(--border); }
 .tree-scroll { flex: 1; overflow: auto; min-height: 0; padding: 6px 4px; }
 .etree { background: transparent; font-family: var(--mono); font-size: 12px; min-width: max-content; }
 .enode { display: inline-flex; align-items: center; gap: 5px; padding: 0 4px; border-radius: 4px; }
@@ -416,7 +416,7 @@ async function copyCode() {
 .pane-code {
   display: flex;
   flex-direction: column;
-  background: var(--code-bg);
+  background: var(--surface-code);
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -427,8 +427,8 @@ async function copyCode() {
   justify-content: space-between;
   gap: 10px;
   padding: 8px 12px;
-  background: var(--bg-surface);
-  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-soft);
+  border-bottom: 1px solid var(--border);
   flex-wrap: nowrap;
 }
 .file-meta { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 4px 8px; flex-wrap: wrap; }

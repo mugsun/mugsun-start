@@ -11,12 +11,30 @@ import {
   downloadCooldown,
   downloadError
 } from '@/lib/store'
-import { loc } from '@/lib/l10n'
+import { loc, formatBytes } from '@/lib/l10n'
 import { useCooldownView } from '@/lib/cooldown'
+import type { DownloadProgress } from '@/api'
 
-defineProps<{ generating: boolean; slow: boolean; invalidCount: number; showGuide: boolean }>()
+const props = defineProps<{
+  generating: boolean
+  slow: boolean
+  downloadProgress?: DownloadProgress | null
+  invalidCount: number
+  showGuide: boolean
+}>()
 const emit = defineEmits<{ download: []; share: []; explore: []; guide: []; closeAlert: [] }>()
 const { t, te, locale } = useI18n()
+
+const generatingLabel = computed(() => {
+  const p = props.downloadProgress
+  if (p && p.total && p.total > 0) {
+    return t('bar.downloadingProgress', { loaded: formatBytes(p.loaded), total: formatBytes(p.total) })
+  }
+  if (p && p.loaded > 0) {
+    return t('bar.downloadingLoaded', { loaded: formatBytes(p.loaded) })
+  }
+  return t('bar.generating')
+})
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iP(hone|ad)/.test(navigator.platform)
 const key = isMac ? '⌘' : 'Ctrl'
@@ -101,7 +119,7 @@ const downloadTip = computed(() => {
                 data-testid="bar-download-btn"
                 @click="emit('download')"
               >
-                {{ generating ? t('bar.generating') : cooling ? coolLabel : t('bar.download') }}
+                {{ generating ? generatingLabel : cooling ? coolLabel : t('bar.download') }}
               </el-button>
             </span>
           </el-tooltip>
@@ -128,9 +146,9 @@ const downloadTip = computed(() => {
 .bar-wrap { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; }
 .alert-row { max-width: var(--page-max); margin: 0 auto 8px; padding: 0 var(--gutter); }
 .bar {
-  background: var(--bg-page);
-  border-top: 1px solid var(--border-subtle);
-  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.06);
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -4px 16px rgba(17, 24, 39, 0.06);
 }
 .inner {
   max-width: var(--page-max);

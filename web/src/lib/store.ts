@@ -6,8 +6,11 @@ import type {
   FieldsMeta,
   GenerateRequest,
   Metadata,
+  PrepareGenerateResult,
   PreviewFileResult,
+  PreviewNextSteps,
   PreviewResult,
+  PreviewWarning,
   ProjectTypeMeta
 } from '@/api'
 import { derivePackage } from './validate'
@@ -535,20 +538,64 @@ export const PREVIEW_COOLDOWN_DEFAULT = COOLDOWN_DEFAULT_S
 let pendingAfterCooldown: ReturnType<typeof setTimeout> | undefined
 let limitedKey: string | null = null
 
+export interface LastDownloadInfo {
+  filename: string
+  sizeBytes: number | null
+  fileCount: number | null
+}
+
+interface PreparedGuideState {
+  requestKey: string
+  warnings: PreviewWarning[]
+  nextSteps: PreviewNextSteps
+  cliCommand: string
+  curlCommand: string
+}
+
+export const lastDownload = ref<LastDownloadInfo | null>(null)
+const preparedGuide = ref<PreparedGuideState | null>(null)
+
 export const requestKey = () => JSON.stringify(toRequest())
 export const previewMatchesForm = computed(() => preview.value !== null && previewRequestKey.value === requestKey())
+const preparedMatchesForm = computed(() => preparedGuide.value !== null && preparedGuide.value.requestKey === requestKey())
+
+export function applyPreparedResult(key: string, res: PrepareGenerateResult) {
+  lastDownload.value = {
+    filename: res.filename,
+    sizeBytes: Number.isFinite(res.sizeBytes) ? res.sizeBytes : null,
+    fileCount: Number.isFinite(res.fileCount) ? res.fileCount : null
+  }
+  preparedGuide.value = {
+    requestKey: key,
+    warnings: Array.isArray(res.warnings) ? res.warnings : [],
+    nextSteps: res.nextSteps,
+    cliCommand: res.cliCommand,
+    curlCommand: res.curlCommand
+  }
+}
+
+export function setFallbackDownloadInfo(filename: string, sizeBytes: number | null) {
+  lastDownload.value = { filename, sizeBytes, fileCount: null }
+}
 
 export const instantWarnings = computed(() => computeInstantWarnings(toRequest(), metadata.value))
-export const activeWarnings = computed(() =>
-  mergeWarnings(instantWarnings.value, previewMatchesForm.value ? preview.value?.warnings : undefined)
-)
+export const activeWarnings = computed(() => {
+  const serverWarns = preparedMatchesForm.value
+    ? preparedGuide.value?.warnings
+    : previewMatchesForm.value
+      ? preview.value?.warnings
+      : undefined
+  return mergeWarnings(instantWarnings.value, serverWarns)
+})
 
-export const effectiveCliCommand = computed(() =>
-  previewMatchesForm.value && preview.value?.cliCommand
+export const effectiveCliCommand = computed(() => {
+  if (preparedMatchesForm.value && preparedGuide.value?.cliCommand) return preparedGuide.value.cliCommand
+  return previewMatchesForm.value && preview.value?.cliCommand
     ? preview.value.cliCommand
     : buildCliCommand(toRequest(), metadata.value)
-)
+})
 export const effectiveCurlCommand = computed(() => {
+  if (preparedMatchesForm.value && preparedGuide.value?.curlCommand) return preparedGuide.value.curlCommand
   if (previewMatchesForm.value && preview.value?.curlCommand) return preview.value.curlCommand
   const origin =
     apiBase === '/'
@@ -558,11 +605,12 @@ export const effectiveCurlCommand = computed(() => {
       : apiBase || 'https://start.mugsun.com'
   return buildCurlCommand(toRequest(), origin, metadata.value)
 })
-export const effectiveNextSteps = computed(() =>
-  previewMatchesForm.value && preview.value?.nextSteps
+export const effectiveNextSteps = computed(() => {
+  if (preparedMatchesForm.value && preparedGuide.value?.nextSteps) return preparedGuide.value.nextSteps
+  return previewMatchesForm.value && preview.value?.nextSteps
     ? preview.value.nextSteps
     : buildNextSteps(toRequest(), metadata.value)
-)
+})
 
 export async function loadPreview() {
   if (metaState.value !== 'ready') return
@@ -671,6 +719,8 @@ export function __resetForTest() {
   previewFileCooldown.reset()
   downloadCooldown.reset()
   downloadError.value = null
+  lastDownload.value = null
+  preparedGuide.value = null
   metaCtrl = previewCtrl = previewFileCtrl = null
   hydratedOnce = false
   pendingSearch = ''

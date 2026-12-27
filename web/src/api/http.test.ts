@@ -7,6 +7,7 @@ import {
   isAbort,
   parseContentDisposition,
   parseRetryAfter,
+  resolveDownloadUrl,
   type FetchLike
 } from './http'
 import { ApiError } from './types'
@@ -111,5 +112,81 @@ describe('http helpers', () => {
     vi.advanceTimersByTime(60)
     await expect(tp).rejects.toMatchObject({ code: 'TIMEOUT' })
     vi.useRealTimers()
+  })
+
+  it('resolves prepare downloadUrl safely and rejects unsafe URL schemes', () => {
+    expect(resolveDownloadUrl('/', '/starter.zip?rev=abc123&type=fullstack')).toBe('/starter.zip?rev=abc123&type=fullstack')
+    expect(resolveDownloadUrl('', '/starter.zip?rev=abc123')).toBe('/starter.zip?rev=abc123')
+    expect(resolveDownloadUrl('https://start.mugsun.com/', '/starter.zip?rev=abc123')).toBe('https://start.mugsun.com/starter.zip?rev=abc123')
+    expect(resolveDownloadUrl('https://start.mugsun.com', 'starter.zip?rev=abc123')).toBe('https://start.mugsun.com/starter.zip?rev=abc123')
+    expect(resolveDownloadUrl('/', 'https://cdn.mugsun.com/starter.zip?rev=abc123')).toBe('https://cdn.mugsun.com/starter.zip?rev=abc123')
+    expect(() => resolveDownloadUrl('/', 'javascript:alert(1)')).toThrow(ApiError)
+    expect(() => resolveDownloadUrl('/', '//evil.example/starter.zip')).toThrow(ApiError)
+    expect(() => resolveDownloadUrl('/', '')).toThrow(ApiError)
+  })
+
+  it('calls POST /api/v1/generate/prepare and streams progress in generate() fallback', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = []
+    const fetchStub: FetchLike = async (url, init) => {
+      calls.push({ url, init })
+      if (url === '/api/v1/generate/prepare') {
+        return new Response(
+          JSON.stringify({
+            downloadUrl: '/starter.zip?rev=deadbeef0001&type=fullstack',
+            filename: 'acme-erp.zip',
+            sizeBytes: 5_242_880,
+            fileCount: 1906,
+            rev: 'deadbeef0001',
+            warnings: [],
+            nextSteps: { zh: ['unzip acme-erp.zip'], en: ['unzip acme-erp.zip'] },
+            cliCommand: 'npx create-mugsun acme-erp',
+            curlCommand: "curl -fSL -o acme-erp.zip 'https://start.mugsun.com/starter.zip?type=fullstack'"
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json', 'X-Request-Id': '01PREP' } }
+        )
+      }
+      if (url === '/starter.zip') {
+        const chunk1 = new Uint8Array([80, 75, 3, 4])
+        const chunk2 = new Uint8Array([1, 2, 3, 4, 5, 6])
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(chunk1)
+            controller.enqueue(chunk2)
+            controller.close()
+          }
+        })
+        return new Response(stream, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/zip',
+            'Content-Length': '10',
+            'Content-Disposition': 'attachment; filename="acme-erp.zip"',
+            'X-Request-Id': '01STREAM'
+          }
+        })
+      }
+      return new Response('not found', { status: 404 })
+    }
+
+    const client = createHttpApi('/', fetchStub)
+    const prep = await client.prepareGenerate({ projectType: 'fullstack', artifactId: 'acme-erp' }, { locale: 'zh-CN' })
+    expect(prep.filename).toBe('acme-erp.zip')
+    expect(prep.sizeBytes).toBe(5_242_880)
+    expect(prep.requestId).toBe('01PREP')
+    expect(calls[0].url).toBe('/api/v1/generate/prepare')
+    expect(new Headers(calls[0].init?.headers).get('Accept-Language')).toBe('zh')
+
+    const progressEvents: Array<{ loaded: number; total: number | null }> = []
+    const zip = await client.generate(
+      { projectType: 'fullstack', artifactId: 'acme-erp' },
+      { locale: 'zh-CN', onProgress: (p) => progressEvents.push(p) }
+    )
+    expect(zip.fileName).toBe('acme-erp.zip')
+    expect(zip.blob.size).toBe(10)
+    expect(progressEvents).toEqual([
+      { loaded: 0, total: 10 },
+      { loaded: 4, total: 10 },
+      { loaded: 10, total: 10 }
+    ])
   })
 })

@@ -399,12 +399,12 @@ defineExpose({ validateAll, focusFirstServerError })
   height: auto;
   padding: 9px 12px;
   border-radius: 8px;
-  border: 1px solid var(--border-default);
-  background: var(--bg-page);
+  border: 1px solid var(--border);
+  background: var(--surface);
   justify-content: center;
   white-space: normal;
 }
-.adapter-opt.el-radio:hover { border-color: var(--border-strong); }
+.adapter-opt.el-radio:hover { border-color: var(--border-hover); }
 .adapter-opt.on {
   border: 1.5px solid var(--sel-border);
   background: var(--brand-tint);
@@ -423,10 +423,10 @@ defineExpose({ validateAll, focusFirstServerError })
 .step-num {
   width: 22px;
   height: 22px;
-  border-radius: 50%;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-default);
-  color: var(--text-regular);
+  border-radius: 6px;
+  background: var(--brand-tint);
+  border: 1px solid var(--brand-border);
+  color: var(--link);
   font-size: 12px;
   font-weight: 600;
   display: inline-flex;

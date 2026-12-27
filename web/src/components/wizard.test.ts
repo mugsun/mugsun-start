@@ -7,6 +7,7 @@ import { i18n } from '@/i18n'
 import { buildMockMetadata } from '@/api/mock'
 import {
   __resetForTest,
+  applyPreparedResult,
   form,
   loadMetadata,
   nameSlugFallback,
@@ -19,12 +20,14 @@ import {
   serverErrors,
   uiState
 } from '@/lib/store'
+import BrandLogo from './BrandLogo.vue'
 import ProjectTypeCards from './ProjectTypeCards.vue'
 import QuickPresets from './QuickPresets.vue'
 import DatabaseSelector from './DatabaseSelector.vue'
 import ProjectForm from './ProjectForm.vue'
 import ModuleList from './ModuleList.vue'
 import WorkspacePanel from './WorkspacePanel.vue'
+import StartDrawer from './StartDrawer.vue'
 
 const meta = buildMockMetadata()
 
@@ -214,5 +217,62 @@ describe('wizard Vue components', () => {
     }
     previewFileState.value = 'ready'
     expect(previewFileData.value.truncated).toBe(true)
+  })
+
+  it('BrandLogo switches between 2b5ae0 light (B) and dark (A) marks without warm orange', async () => {
+    const lightLogo = mount(BrandLogo, { props: { dark: false } })
+    const darkLogo = mount(BrandLogo, { props: { dark: true } })
+    expect(lightLogo.find('img').attributes('src')).toContain('2b5ae0-B-icon')
+    expect(darkLogo.find('img').attributes('src')).toContain('2b5ae0-A-icon')
+  })
+
+  it('WorkspacePanel shows non-selectable $ prompt on copyable commands and live fallback download progress', async () => {
+    await loadMetadata()
+    const wrapper = mount(WorkspacePanel, {
+      props: {
+        compactLayout: false,
+        generating: true,
+        slow: false,
+        downloadProgress: { loaded: 2_621_440, total: 5_242_880 },
+        invalidCount: 0,
+        showGuide: false
+      },
+      global: { plugins: [ElementPlus, i18n] }
+    })
+
+    expect(wrapper.find('[data-testid="bar-download-btn"]').text()).toContain('2.50 MB')
+    expect(wrapper.find('[data-testid="bar-download-btn"]').text()).toContain('5.00 MB')
+    const prompts = wrapper.findAll('.cmd-prompt')
+    expect(prompts.length).toBeGreaterThan(0)
+    expect(prompts[0].element.textContent).toBe('$ ')
+  })
+
+  it('StartDrawer shows exact prepared filename and size in downloaded banner', async () => {
+    await loadMetadata()
+    applyPreparedResult(requestKey(), {
+      downloadUrl: '/starter.zip?rev=1234567890ab&type=fullstack',
+      filename: 'acme-erp.zip',
+      sizeBytes: 5_242_880,
+      fileCount: 1906,
+      rev: '1234567890ab',
+      warnings: [],
+      nextSteps: { zh: ['unzip acme-erp.zip && cd acme-erp', 'docker compose up -d'], en: ['unzip acme-erp.zip && cd acme-erp', 'docker compose up -d'] },
+      cliCommand: 'npx create-mugsun acme-erp',
+      curlCommand: 'curl -fSL https://start.mugsun.com/starter.zip'
+    })
+
+    const wrapper = mount(StartDrawer, {
+      props: { modelValue: true, narrow: false, downloaded: true },
+      global: {
+        plugins: [ElementPlus, i18n],
+        stubs: { ElDrawer: { template: '<div class="stub-drawer"><slot /></div>' } }
+      }
+    })
+    await nextTick()
+    const banner = wrapper.find('[data-testid="drawer-downloaded-banner"]')
+    expect(banner.exists()).toBe(true)
+    expect(banner.text()).toContain('acme-erp.zip')
+    expect(banner.text()).toContain('5.00 MB')
+    expect(banner.text()).toContain('2')
   })
 })

@@ -85,6 +85,31 @@ await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name
   check(layout.dlBottom <= 900 && layout.stepsBottom <= 900, `1440 zh: CTA & 3-step run block above the fold (dl=${Math.round(layout.dlBottom)}, steps=${Math.round(layout.stepsBottom)})`)
   check(layout.totalHeight <= 1450, `1440 zh: compact total page height (${layout.totalHeight}px)`)
 
+  // 企业蓝主题 + 微质感核验（#2b5ae0 主色、#f4f6f9 画布、冷调代码区、$ 不可选中提示符、蓝标 B 版）
+  const visualLight = await page.evaluate(() => {
+    const bodyBg = getComputedStyle(document.body).backgroundColor
+    const cta = document.querySelector('[data-testid="bar-download-btn"]')
+    const ctaBg = cta ? getComputedStyle(cta).backgroundColor : ''
+    const logoSrc = document.querySelector('.brand img')?.getAttribute('src') || ''
+    const prompt = document.querySelector('.cmd-prompt')
+    const promptSelect = prompt ? getComputedStyle(prompt).userSelect : ''
+    const cmdBg = document.querySelector('.cmd-list') ? getComputedStyle(document.querySelector('.cmd-list')).backgroundColor : ''
+    return { bodyBg, ctaBg, logoSrc, promptText: prompt?.textContent || '', promptSelect, cmdBg }
+  })
+  check(visualLight.bodyBg === 'rgb(244, 246, 249)', `1440 zh: light cool canvas #f4f6f9 (${visualLight.bodyBg})`)
+  check(visualLight.ctaBg === 'rgb(43, 90, 224)', `1440 zh: Enterprise Blue CTA #2b5ae0 (${visualLight.ctaBg})`)
+  check(visualLight.cmdBg === 'rgb(243, 246, 251)', `1440 zh: cool code surface #f3f6fb (${visualLight.cmdBg})`)
+  check(visualLight.promptText === '$ ' && visualLight.promptSelect === 'none', `1440 zh: non-selectable $ prompt (${visualLight.promptText}/${visualLight.promptSelect})`)
+  check(visualLight.logoSrc.length > 0 && !visualLight.logoSrc.includes('mugsun-icon-dark'), '1440 zh: light blue brand mark loaded')
+
+  // 点击下载主按钮验证 pre-flight prepare + 抽屉准确文案（「已开始下载 ...」）
+  await page.locator('[data-testid="bar-download-btn"]').click()
+  await page.waitForSelector('[data-testid="drawer-downloaded-banner"]', { timeout: 5000 })
+  const dlBanner = await page.locator('[data-testid="drawer-downloaded-banner"]').innerText()
+  check(dlBanner.includes('已开始下载') && dlBanner.includes('.zip'), `1440 zh: StartDrawer banner reports exact download (${dlBanner})`)
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('[data-testid="drawer-downloaded-banner"]', { state: 'hidden' })
+
   // 4 个快捷起步预设 + 4 种活动形态 + 规划中扩展行
   const presetCount = await page.locator('[data-preset-id]').count()
   check(presetCount === 4, `1440 zh: 4 quick presets rendered (${presetCount})`)
@@ -208,11 +233,19 @@ await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name
   check(curlText.includes('curl -fSL') && curlText.includes('type=mobile-app'), '1440 zh: cURL tab command matches state')
   await page.keyboard.press('Escape')
 
-  // 切换到暗黑主题验证对比度与 html.dark
+  // 切换到暗黑主题验证对比度、企业蓝暗色画布 #0b0d12 与 html.dark
   await page.locator('.app-header .icon-btn').first().click()
-  const darkActive = await page.evaluate(() => document.documentElement.classList.contains('dark'))
-  const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
-  check(darkActive && bg === 'rgb(27, 27, 31)', `1440 zh: dark theme active (dark=${darkActive}, bg=${bg})`)
+  const darkCheck = await page.evaluate(() => {
+    const darkActive = document.documentElement.classList.contains('dark')
+    const bg = getComputedStyle(document.body).backgroundColor
+    const cta = document.querySelector('[data-testid="bar-download-btn"]')
+    const ctaBg = cta ? getComputedStyle(cta).backgroundColor : ''
+    const cmdBg = document.querySelector('.cmd-list') ? getComputedStyle(document.querySelector('.cmd-list')).backgroundColor : ''
+    return { darkActive, bg, ctaBg, cmdBg }
+  })
+  check(darkCheck.darkActive && darkCheck.bg === 'rgb(11, 13, 18)', `1440 zh: dark theme active #0b0d12 (dark=${darkCheck.darkActive}, bg=${darkCheck.bg})`)
+  check(darkCheck.ctaBg === 'rgb(56, 100, 223)', `1440 zh: dark Enterprise Blue CTA #3864df (${darkCheck.ctaBg})`)
+  check(darkCheck.cmdBg === 'rgb(14, 17, 24)', `1440 zh: dark cool code surface #0e1118 (${darkCheck.cmdBg})`)
 })
 
 // 2. 桌面 1440px 英文 + 暗黑模式 + 分享 URL 自动展开还原验证

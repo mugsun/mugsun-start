@@ -12,12 +12,12 @@ export async function bootstrap(root: HTMLElement | null, mount: () => Promise<v
 }
 
 const STYLE_ID = 'boot-error-style'
-const DARK_WRAP = 'background:#141414'
-const DARK_BOX = 'background:#2b1d1d;color:#ffa39e;border-color:#b35656'
+const DARK_WRAP = 'background:#0b0d12'
+const DARK_BOX = 'background:#141720;color:#fca5a5;border-color:rgba(255,255,255,0.12);border-top:3px solid #3864df'
 
 export const BOOT_ERROR_CSS =
-  `.boot-error-wrap{background:#ffffff}` +
-  `.boot-error{background:#fef0f0;color:#a8071a;border:1px solid #e04f4f}` +
+  `.boot-error-wrap{background:#f4f6f9}` +
+  `.boot-error{background:#ffffff;color:#b91c1c;border:1px solid #e5e9f0;border-top:3px solid #2b5ae0;box-shadow:0 2px 10px rgba(17,24,39,0.06)}` +
   `html.dark .boot-error-wrap{${DARK_WRAP}}` +
   `html.dark .boot-error{${DARK_BOX}}` +
   `@media (prefers-color-scheme: dark){` +

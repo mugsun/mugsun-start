@@ -326,6 +326,24 @@ export interface PreviewFileResult {
   sizeBytes: number
 }
 
+export interface PrepareGenerateResult {
+  downloadUrl: string
+  filename: string
+  sizeBytes: number
+  fileCount: number
+  rev: string
+  warnings: PreviewWarning[]
+  nextSteps: PreviewNextSteps
+  cliCommand: string
+  curlCommand: string
+  requestId?: string
+}
+
+export interface DownloadProgress {
+  loaded: number
+  total: number | null
+}
+
 export interface GenerateResult {
   blob: Blob
   fileName: string
@@ -366,9 +384,14 @@ export interface CallOptions {
   timeoutMs?: number
 }
 
+export interface GenerateOptions extends CallOptions {
+  onProgress?: (progress: DownloadProgress) => void
+}
+
 export interface StartApi {
   getMetadata(options: CallOptions): Promise<Metadata>
   preview(req: GenerateRequest, options: CallOptions): Promise<PreviewResult>
   previewFile(req: GenerateRequest, path: string, options: CallOptions): Promise<PreviewFileResult>
-  generate(req: GenerateRequest, options: CallOptions): Promise<GenerateResult>
+  prepareGenerate(req: GenerateRequest, options: CallOptions): Promise<PrepareGenerateResult>
+  generate(req: GenerateRequest, options: GenerateOptions): Promise<GenerateResult>
 }

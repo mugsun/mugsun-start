@@ -149,4 +149,37 @@ describe('mock API & catalog SSOT alignment', () => {
     expect(trunc.truncated).toBe(true)
     expect(trunc.sizeBytes).toBeGreaterThan(262_144)
   })
+
+  it('supports POST /api/v1/generate/prepare and mirrors all download fault injection modes', async () => {
+    const client = createHttpApi(MOCK_BASE, mockFetch)
+    const prep = await client.prepareGenerate(
+      { projectType: 'fullstack', groupId: 'com.acme', artifactId: 'acme-erp', baseDir: 'acme-erp', database: 'postgresql' },
+      { locale: 'zh-CN' }
+    )
+    expect(prep.filename).toBe('acme-erp.zip')
+    expect(prep.sizeBytes).toBeGreaterThan(0)
+    expect(prep.fileCount).toBeGreaterThan(0)
+    expect(prep.downloadUrl).toMatch(/^\/starter\.zip\?rev=mock[0-9a-f]{8}&/)
+    expect(prep.cliCommand).toContain('acme-erp')
+    expect(prep.curlCommand).toContain('acme-erp.zip')
+
+    setMockMode('download-429')
+    await expect(client.prepareGenerate({ projectType: 'fullstack' }, { locale: 'zh-CN' })).rejects.toMatchObject({
+      status: 429,
+      code: 'RATE_LIMITED',
+      retryAfter: 2
+    })
+
+    setMockMode('download-500')
+    await expect(client.prepareGenerate({ projectType: 'fullstack' }, { locale: 'zh-CN' })).rejects.toMatchObject({
+      status: 500,
+      code: 'GENERATION_FAILED'
+    })
+
+    setMockMode('prepare-404')
+    await expect(client.prepareGenerate({ projectType: 'fullstack' }, { locale: 'zh-CN' })).rejects.toMatchObject({
+      status: 404,
+      code: 'NOT_FOUND'
+    })
+  })
 })

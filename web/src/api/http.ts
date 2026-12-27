@@ -1,9 +1,12 @@
 import type {
   CallOptions,
+  DownloadProgress,
   ErrorBody,
+  GenerateOptions,
   GenerateRequest,
   GenerateResult,
   Metadata,
+  PrepareGenerateResult,
   PreviewFileResult,
   PreviewResult,
   StartApi
@@ -12,7 +15,13 @@ import { ApiError } from './types'
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 
-export const TIMEOUT = { metadata: 10_000, preview: 15_000, previewFile: 10_000, generate: 60_000 }
+export const TIMEOUT = {
+  metadata: 10_000,
+  preview: 15_000,
+  previewFile: 10_000,
+  prepare: 15_000,
+  generate: 60_000
+}
 
 export const isAbort = (e: unknown) => e instanceof DOMException && e.name === 'AbortError'
 
@@ -90,6 +99,49 @@ export function parseContentDisposition(v: string | null): string | undefined {
 export function downloadFileName(header: string | null, req: Pick<GenerateRequest, 'baseDir' | 'artifactId' | 'appOptions'>): string {
   const fallback = req.baseDir?.trim() || req.artifactId?.trim() || req.appOptions?.appSlug?.trim() || 'mugsun-demo'
   return parseContentDisposition(header) ?? `${fallback}.zip`
+}
+
+/**
+ * 解析预检返回的 downloadUrl（相对路径拼到 apiBase；绝对 http/https 原样返回）。
+ * 拒绝 protocol-relative `//` 与 `javascript:` 等非安全协议。
+ */
+export function resolveDownloadUrl(base: string, downloadUrl: string): string {
+  const raw = (downloadUrl ?? '').trim()
+  if (!raw || raw.startsWith('//')) {
+    throw new ApiError(0, 'BAD_RESPONSE', 'Invalid download URL')
+  }
+  if (/^https?:\/\//i.test(raw)) return raw
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)) {
+    throw new ApiError(0, 'BAD_RESPONSE', 'Unsupported download URL scheme')
+  }
+  const b = base.replace(/\/$/, '')
+  return raw.startsWith('/') ? `${b}${raw}` : `${b}/${raw}`
+}
+
+/** 读取流式响应并回报下载进度（旧端点 404 回退路径专用） */
+async function readBlobWithProgress(
+  res: Response,
+  onProgress?: (progress: DownloadProgress) => void
+): Promise<Blob> {
+  if (!onProgress || !res.body || typeof res.body.getReader !== 'function') {
+    return res.blob()
+  }
+  const clHeader = res.headers.get('Content-Length')?.trim() ?? ''
+  const total = /^\d+$/.test(clHeader) ? Number(clHeader) : null
+  const reader = res.body.getReader()
+  const chunks: BlobPart[] = []
+  let loaded = 0
+  onProgress({ loaded: 0, total })
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    if (value && value.byteLength > 0) {
+      chunks.push(value.slice())
+      loaded += value.byteLength
+      onProgress({ loaded, total })
+    }
+  }
+  return new Blob(chunks, { type: 'application/zip' })
 }
 
 /** 把非 2xx 响应解析为 ApiError（docs/api-contract.md §8），容忍非 JSON 体 */
@@ -192,7 +244,28 @@ export function createHttpApi(base: string, fetchFn: FetchLike): StartApi {
         (res) => res.json() as Promise<PreviewFileResult>
       )
     },
-    generate(req, o): Promise<GenerateResult> {
+    prepareGenerate(req, o): Promise<PrepareGenerateResult> {
+      return call(
+        fetchFn,
+        `${b}/api/v1/generate/prepare`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: toJsonBody(req)
+        },
+        o,
+        TIMEOUT.prepare,
+        async (res) => {
+          const data = (await res.json()) as PrepareGenerateResult
+          const headerId = res.headers.get('X-Request-Id') ?? undefined
+          if (!data || typeof data.downloadUrl !== 'string' || typeof data.filename !== 'string') {
+            throw new ApiError(res.status, 'BAD_RESPONSE', 'Malformed prepare response', headerId)
+          }
+          return { ...data, requestId: data.requestId || headerId }
+        }
+      )
+    },
+    generate(req, o: GenerateOptions): Promise<GenerateResult> {
       return call(
         fetchFn,
         `${b}/starter.zip`,
@@ -210,7 +283,8 @@ export function createHttpApi(base: string, fetchFn: FetchLike): StartApi {
             throw new ApiError(res.status, 'BAD_RESPONSE', `Unexpected Content-Type: ${ct}`, requestId)
           }
           const fileName = downloadFileName(res.headers.get('Content-Disposition'), req)
-          return { blob: await res.blob(), fileName, requestId }
+          const blob = await readBlobWithProgress(res, o.onProgress)
+          return { blob, fileName, requestId }
         }
       )
     }

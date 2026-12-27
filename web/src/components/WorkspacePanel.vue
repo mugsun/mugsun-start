@@ -26,15 +26,27 @@ import { loc, formatBytes } from '@/lib/l10n'
 import { useCooldownView } from '@/lib/cooldown'
 import { formDetails } from '@/lib/fieldErrors'
 import { formatKeyFileLabels, parseRunStep, selectFeaturedKeyFiles } from '@/lib/slugify'
-import type { PreviewWarning } from '@/api'
+import type { DownloadProgress, PreviewWarning } from '@/api'
 
-defineProps<{
+const props = defineProps<{
   compactLayout: boolean
   generating: boolean
   slow: boolean
+  downloadProgress?: DownloadProgress | null
   invalidCount: number
   showGuide: boolean
 }>()
+
+const generatingLabel = computed(() => {
+  const p = props.downloadProgress
+  if (p && p.total && p.total > 0) {
+    return t('bar.downloadingProgress', { loaded: formatBytes(p.loaded), total: formatBytes(p.total) })
+  }
+  if (p && p.loaded > 0) {
+    return t('bar.downloadingLoaded', { loaded: formatBytes(p.loaded) })
+  }
+  return t('bar.generating')
+})
 
 const emit = defineEmits<{
   download: []
@@ -286,7 +298,7 @@ const previewErrorText = computed(() => {
           >
             <span class="cta-inner">
               <el-icon v-if="!generating && !dlCooling" :size="16" aria-hidden="true"><Download /></el-icon>
-              <span>{{ generating ? t('bar.generating') : dlCooling ? dlCoolLabel : t('panel.downloadBtn') }}</span>
+              <span>{{ generating ? generatingLabel : dlCooling ? dlCoolLabel : t('panel.downloadBtn') }}</span>
               <kbd v-if="!generating && !dlCooling && !blocked" class="kbd" aria-hidden="true">{{ shortcutKey }}</kbd>
             </span>
           </el-button>
@@ -339,7 +351,7 @@ const previewErrorText = computed(() => {
         <li v-for="(step, idx) in parsedSteps" :key="idx" class="cmd-row">
           <span class="cmd-num" aria-hidden="true">{{ idx + 1 }}</span>
           <div class="cmd-body">
-            <code class="cmd-text" :class="{ prose: !step.copyable }">{{ step.command }}</code>
+            <code class="cmd-text" :class="{ prose: !step.copyable }"><span v-if="step.copyable" class="cmd-prompt" aria-hidden="true">$ </span>{{ step.command }}</code>
             <span v-if="step.note" class="cmd-note">{{ step.note }}</span>
           </div>
           <button
@@ -408,14 +420,15 @@ const previewErrorText = computed(() => {
 
 <style scoped>
 .workspace-panel {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 10px;
   padding: 18px 20px;
   display: flex;
   flex-direction: column;
   gap: 14px;
   min-width: 0;
+  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.04);
 }
 .workspace-panel.sticky {
   position: sticky;
@@ -481,7 +494,7 @@ const previewErrorText = computed(() => {
 .w-btn {
   appearance: none;
   border: 1px solid var(--warn-border);
-  background: var(--bg-page);
+  background: var(--surface);
   color: var(--warn-text);
   font-family: inherit;
   font-size: 12px;
@@ -537,11 +550,11 @@ const previewErrorText = computed(() => {
   height: 32px;
   padding: 0 8px;
   font-size: 12.5px;
-  background: var(--bg-page);
-  border-color: var(--border-default);
-  color: var(--text-regular);
+  background: var(--surface-soft);
+  border-color: var(--border-strong);
+  color: var(--text-2);
 }
-.sub-btn:hover { border-color: var(--border-strong); color: var(--text-primary); }
+.sub-btn:hover { border-color: var(--border-hover); color: var(--text); background: var(--surface); }
 
 .block-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .block-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
@@ -566,8 +579,8 @@ const previewErrorText = computed(() => {
   margin: 0;
   padding: 8px 10px;
   border-radius: 8px;
-  background: var(--code-bg);
-  border: 1px solid var(--border-subtle);
+  background: var(--surface-code);
+  border: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   gap: 7px;
@@ -575,7 +588,7 @@ const previewErrorText = computed(() => {
 .cmd-row { display: flex; align-items: flex-start; gap: 8px; }
 .cmd-row + .cmd-row {
   padding-top: 7px;
-  border-top: 1px solid var(--border-subtle);
+  border-top: 1px solid var(--border);
 }
 .cmd-num {
   font-family: var(--mono);
@@ -593,10 +606,15 @@ const previewErrorText = computed(() => {
   font-family: var(--mono);
   font-size: 11.5px;
   line-height: 1.5;
-  color: var(--text-primary);
+  color: var(--text);
   word-break: break-word;
 }
-.cmd-text.prose { font-family: var(--el-font-family); color: var(--text-regular); }
+.cmd-prompt {
+  color: var(--text-3);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.cmd-text.prose { font-family: var(--el-font-family); color: var(--text-2); }
 .cmd-note { font-size: 11px; color: var(--text-muted); line-height: 1.4; }
 .copy-step-btn {
   appearance: none;
@@ -623,9 +641,9 @@ const previewErrorText = computed(() => {
   line-height: 1.4;
   padding: 4px 8px;
   border-radius: 6px;
-  border: 1px solid var(--border-default);
-  background: var(--bg-page);
-  color: var(--text-regular);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-soft);
+  color: var(--text-2);
   cursor: pointer;
   max-width: 100%;
   overflow: hidden;
@@ -641,10 +659,10 @@ const previewErrorText = computed(() => {
   gap: 6px;
   padding: 8px 10px;
   border-radius: 6px;
-  background: var(--bg-page);
-  border: 1px solid var(--border-default);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-strong);
   font-size: 12px;
-  color: var(--text-regular);
+  color: var(--text-2);
 }
 .perr-rid { font-size: 11.5px; color: var(--text-muted); }
 .stale-note { margin: 6px 0 0; font-size: 11.5px; color: var(--text-muted); }

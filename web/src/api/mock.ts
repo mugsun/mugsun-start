@@ -22,11 +22,12 @@ import type {
   GenerateRequest,
   L10n,
   Metadata,
+  PrepareGenerateResult,
   PreviewFileResult,
   PreviewNode,
   PreviewResult
 } from './types'
-import { buildCliCommand, buildCurlCommand, buildNextSteps } from '../lib/commands'
+import { buildCliCommand, buildCurlCommand, buildNextSteps, requestToQueryParams } from '../lib/commands'
 import { checkAppOptionField, checkField, derivePackage, isReservedSegment } from '../lib/validate'
 import { computeInstantWarnings } from '../lib/warnings'
 
@@ -1075,6 +1076,54 @@ function readBodyJson<T>(init?: RequestInit): T | null {
   }
 }
 
+function checkGenerateFault(mode: string, lang: 'zh' | 'en', id: string): Response | null {
+  if (mode === 'gen-fail' || mode === 'download-500') return problemResponse(500, 'GENERATION_FAILED', [], lang, id)
+  if (mode === 'gen-503') return problemResponse(503, 'TEMPLATE_UNAVAILABLE', [], lang, id)
+  if (mode === 'gen-406') return problemResponse(406, 'NOT_ACCEPTABLE', [], lang, id)
+  if (mode === 'gen-415') return problemResponse(415, 'UNSUPPORTED_MEDIA_TYPE', [], lang, id)
+  if (mode === 'download-429') return problemResponse(429, 'RATE_LIMITED', [], lang, id, { 'Retry-After': '2' })
+  if (mode === 'gen-429') return problemResponse(429, 'RATE_LIMITED', [], lang, id, { 'Retry-After': '30' })
+  if (mode === 'gen-unknown-module') {
+    return problemResponse(400, 'UNKNOWN_MODULE', [{ field: 'modules', reason: 'unknown', args: ['legacy-report'] }], lang, id)
+  }
+  if (mode === 'gen-invalid-other') {
+    return problemResponse(400, 'INVALID_PARAMETER', [{ field: 'request', reason: 'invalid' }], lang, id)
+  }
+  if (mode === 'gen-unsupported') {
+    return problemResponse(400, 'UNSUPPORTED_OPTION', [{ field: 'projectType', reason: 'comingSoon', args: ['cloud'] }], lang, id)
+  }
+  if (mode === 'gen-invalid') {
+    return problemResponse(
+      400,
+      'INVALID_PARAMETER',
+      [
+        { field: 'groupId', reason: 'pattern' },
+        { field: 'packageName', reason: 'keyword', args: ['class'] }
+      ],
+      lang,
+      id
+    )
+  }
+  if (mode === 'gen-stack') {
+    const stack =
+      'java.lang.IllegalStateException: Cannot parse request body\n\tat com.mugsun.start.web.GenerateController.zip(GenerateController.java:42)'
+    return json(400, { code: 'INVALID_PARAMETER', message: stack, requestId: id, details: [{ field: 'request', reason: 'invalid', message: stack }] }, id)
+  }
+  if (mode === 'gen-invalid-noreason') {
+    return json(400, { code: 'INVALID_PARAMETER', message: '', requestId: id, details: [{ field: 'groupId', reason: 'required', message: '' }] }, id)
+  }
+  return null
+}
+
+function mockRev(catalogVersion: string): string {
+  let h = 2166136261
+  for (let i = 0; i < catalogVersion.length; i++) {
+    h ^= catalogVersion.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return `mock${(h >>> 0).toString(16).padStart(8, '0')}`
+}
+
 export async function mockFetch(url: string, init?: RequestInit): Promise<Response> {
   const path = url.replace(MOCK_BASE, '').split('?')[0]
   const signal = init?.signal
@@ -1200,44 +1249,49 @@ export async function mockFetch(url: string, init?: RequestInit): Promise<Respon
     return json(200, res, id)
   }
 
+  if (path === '/api/v1/generate/prepare') {
+    if (mode === 'gen-slow') await hang(signal)
+    await wait(60, signal)
+    if (mode === 'prepare-404') return problemResponse(404, 'NOT_FOUND', [], lang, id)
+    const fault = checkGenerateFault(mode, lang, id)
+    if (fault) return fault
+
+    const raw = readBodyJson<GenerateRequest>(init)
+    if (!raw) return problemResponse(400, 'INVALID_PARAMETER', [{ field: 'body', reason: 'invalid' }], lang, id)
+    const bad = validateServerRequest(raw, meta, lang, id)
+    if (bad) return bad
+
+    const norm = normalizeRequest(raw, lang, meta)
+    const files = buildVirtualFiles(norm, meta, lang)
+    const { totalSizeBytes } = toPreviewTree(files)
+    const rev = mockRev(meta.catalogVersion)
+    const params = requestToQueryParams(raw, meta)
+    const sorted = new URLSearchParams()
+    sorted.set('rev', rev)
+    for (const key of [...new Set(params.keys())].sort()) {
+      for (const val of params.getAll(key)) sorted.append(key, val)
+    }
+
+    const res: PrepareGenerateResult = {
+      requestId: id,
+      downloadUrl: `/starter.zip?${sorted.toString()}`,
+      filename: `${norm.baseDir}.zip`,
+      sizeBytes: Math.max(2048, Math.round(totalSizeBytes * 0.42)),
+      fileCount: files.length,
+      rev,
+      warnings: computeInstantWarnings(raw, meta),
+      nextSteps: buildNextSteps(raw, meta),
+      cliCommand: buildCliCommand(raw, meta),
+      curlCommand: buildCurlCommand(raw, 'https://start.mugsun.com', meta)
+    }
+    return json(200, res, id, { 'Cache-Control': 'no-store', 'Server-Timing': 'build;dur=8' })
+  }
+
   if (path === '/starter.zip') {
     if (mode === 'gen-slow') await hang(signal)
-    await wait(350, signal)
-    if (mode === 'gen-fail') return problemResponse(500, 'GENERATION_FAILED', [], lang, id)
-    if (mode === 'gen-503') return problemResponse(503, 'TEMPLATE_UNAVAILABLE', [], lang, id)
-    if (mode === 'gen-406') return problemResponse(406, 'NOT_ACCEPTABLE', [], lang, id)
-    if (mode === 'gen-415') return problemResponse(415, 'UNSUPPORTED_MEDIA_TYPE', [], lang, id)
-    if (mode === 'download-429') return problemResponse(429, 'RATE_LIMITED', [], lang, id, { 'Retry-After': '2' })
-    if (mode === 'gen-429') return problemResponse(429, 'RATE_LIMITED', [], lang, id, { 'Retry-After': '30' })
-    if (mode === 'gen-unknown-module') {
-      return problemResponse(400, 'UNKNOWN_MODULE', [{ field: 'modules', reason: 'unknown', args: ['legacy-report'] }], lang, id)
-    }
-    if (mode === 'gen-invalid-other') {
-      return problemResponse(400, 'INVALID_PARAMETER', [{ field: 'request', reason: 'invalid' }], lang, id)
-    }
-    if (mode === 'gen-unsupported') {
-      return problemResponse(400, 'UNSUPPORTED_OPTION', [{ field: 'projectType', reason: 'comingSoon', args: ['cloud'] }], lang, id)
-    }
-    if (mode === 'gen-invalid') {
-      return problemResponse(
-        400,
-        'INVALID_PARAMETER',
-        [
-          { field: 'groupId', reason: 'pattern' },
-          { field: 'packageName', reason: 'keyword', args: ['class'] }
-        ],
-        lang,
-        id
-      )
-    }
-    if (mode === 'gen-stack') {
-      const stack =
-        'java.lang.IllegalStateException: Cannot parse request body\n\tat com.mugsun.start.web.GenerateController.zip(GenerateController.java:42)'
-      return json(400, { code: 'INVALID_PARAMETER', message: stack, requestId: id, details: [{ field: 'request', reason: 'invalid', message: stack }] }, id)
-    }
-    if (mode === 'gen-invalid-noreason') {
-      return json(400, { code: 'INVALID_PARAMETER', message: '', requestId: id, details: [{ field: 'groupId', reason: 'required', message: '' }] }, id)
-    }
+    await wait(80, signal)
+    const fault = checkGenerateFault(mode, lang, id)
+    if (fault) return fault
 
     const ct = (headers.get('Content-Type') ?? '').toLowerCase()
     if (init?.method === 'POST' && !ct.includes('application/json') && !ct.includes('application/x-www-form-urlencoded')) {
@@ -1249,10 +1303,12 @@ export async function mockFetch(url: string, init?: RequestInit): Promise<Respon
 
     const norm = normalizeRequest(raw, lang, meta)
     const payload = `Mugsun Start Mock Archive\n${JSON.stringify(norm, null, 2)}\n`
+    const byteLength = new TextEncoder().encode(payload).byteLength
     return new Response(payload, {
       status: 200,
       headers: {
         'Content-Type': 'application/zip',
+        'Content-Length': String(byteLength),
         'Content-Disposition': `attachment; filename="${norm.baseDir}.zip"; filename*=UTF-8''${encodeURIComponent(norm.baseDir)}.zip`,
         'X-Request-Id': id,
         'Cache-Control': 'no-store'

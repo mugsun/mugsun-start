@@ -68,15 +68,15 @@ function selectPreset(preset: QuickPreset) {
   box-sizing: border-box;
   padding: 9px 12px;
   border-radius: 8px;
-  border: 1px solid var(--border-default);
-  background: var(--bg-page);
-  color: var(--text-primary);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
   text-align: left;
   font-family: inherit;
   cursor: pointer;
   transition: border-color 0.15s, background-color 0.15s;
 }
-.preset-btn:hover { border-color: var(--border-strong); background: var(--bg-surface); }
+.preset-btn:hover { border-color: var(--border-hover); background: var(--surface-soft); }
 .preset-btn.on {
   border: 1.5px solid var(--sel-border);
   background: var(--brand-tint);

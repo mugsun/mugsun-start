@@ -161,15 +161,15 @@ async function copyInitHint(text: string) {
   height: auto;
   margin: 0;
   padding: 11px 13px;
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--bg-page);
+  background: var(--surface);
   align-items: flex-start;
   white-space: normal;
   transition: border-color 0.15s, background-color 0.15s;
 }
 .db-card.compact.el-radio { padding: 9px 12px; }
-.db-card.el-radio:hover { border-color: var(--border-strong); }
+.db-card.el-radio:hover { border-color: var(--border-hover); }
 .db-card.on {
   border: 1.5px solid var(--sel-border);
   background: var(--brand-tint);
