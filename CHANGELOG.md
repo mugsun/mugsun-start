@@ -6,6 +6,17 @@
 
 ### Fixed
 
+- 加固 `IpRateLimitFilter`：按段剥离矩阵参数与 RFC 3986 百分号解码并消解点段
+  防绕过，新增零 DNS CIDR 受信任代理校验阻止伪造 `X-Mugsun-Client-IP`，
+  且 `429` 直接按 `Accept-Language` 返回中英文文案。
+- 增强 `scripts/init-env.sh` 跨平台健壮性（剥离 Windows CRLF `\r` 并以零
+  SIGPIPE 的 POSIX `od` 兜底随机数），修复无 `Dockerfile` 时的无效
+  `build: .`、复合工程子 shell `init-db.sh` 工作目录与外部方言 README 说明。
+- 新增 `SecurityHeadersFilter` 与单容器 SPA 缓存策略（`index.html` `no-cache`、
+  `/assets/**` 1 年 `immutable`），并修正 `prepare-archives.sh` `SHA256SUMS`
+  为 `0644` 以适配非 root 容器只读挂载。
+- 修复 `RunStepsPanel` 在 `starter-service` 未选数据库 Starter 时误显建表命令，
+  消除英文界面全角冒号与 `1280×800` 折行截断，并补齐浮层 `Escape`/外部点击关闭。
 - 修复生成工程首启崩溃：`scripts/init-env.sh` 提前以当前用户创建 `logs` 目录防
   Docker 挂卷 `root` 属主冲突，并将 `MUGSUN_REDIS_PASSWORD` 镜像至
   `REDIS_PASSWORD` 与 `REDIS_DB=3` 以兼容 JetCache 早期启动鉴权。
@@ -27,6 +38,9 @@
 
 ### Changed
 
+- 新增根 `.dockerignore` 压缩构建上下文并保护 `--ignore-scripts` 缓存，更新
+  `deploy/docker-compose.yml` 与中英文 README、`AGENTS.md`、`docs/api-contract.md`
+  至 v1.1.0，并打磨暗色浮层质感、柔和关闭态开关与移动端坐标间距。
 - 为 `server/` 新增按字节权重与 TTL 受限的 `previewFileCache` 单文件预览缓存，
   `POST /api/v1/preview` 同轮预热关键文件，命中缓存零信号量占用且不重跑生成。
 - 重构 `web/` 为实时产物双屏工作室（Live-Artifact Split Studio）：左侧紧凑

@@ -1,4 +1,4 @@
-# mugsun-start API & CLI 契约（v1.0.0）
+# mugsun-start API & CLI 契约（v1.1.0）
 
 本文档是 `server/`（Java 21 + Spring Boot 4.1.3 + Jackson 3）、`web/`（Vue 3 + TS）与 `cli/`（`create-mugsun`）并行开发与联调的唯一接口规范，配合 [`catalog/catalog.json`](../catalog/catalog.json) 单一真源使用。
 
@@ -10,7 +10,8 @@
 - **JSON 编码**：所有 JSON 响应 `Content-Type: application/json;charset=UTF-8`，字段名严格使用 camelCase，由 Jackson 3（`tools.jackson.*`）序列化。
 - **国际化**：服务端读取请求头 `Accept-Language`（`en` / `en-*` 返回英文，其余默认简体中文 `zh`），决定错误体 `message`、`details[].message` 的语言；双语结构字段（如 `name: { zh, en }`、`warnings[].message: { zh, en }`、`nextSteps: { zh, en }`）始终返回完整中英文对象。
 - **请求追踪 `X-Request-Id`**：每个请求分配一个 26 位 ULID，并在**所有响应**（含 `200`、`304`、`4xx`、`429`、`5xx` 与 `/starter.zip`）响应头中返回 `X-Request-Id`。
-- **CORS**：由 `MUGSUN_START_CORS_ORIGINS`（逗号分隔，默认 `http://localhost:3093`）控制，暴露响应头 `Content-Disposition`、`ETag`、`X-Request-Id`、`Retry-After`、`Server-Timing`。
+- **CORS**：由 `MUGSUN_START_CORS_ORIGINS`（逗号分隔，默认 `http://localhost:3093`）控制，通过前置 `CorsFilter`（`HIGHEST_PRECEDENCE + 5`）包裹限流过滤器，暴露响应头 `Content-Disposition`、`ETag`、`X-Request-Id`、`Retry-After`、`Server-Timing`、`X-RateLimit-Limit`、`X-RateLimit-Remaining`。
+- **安全与缓存头**：所有响应统一附带 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY` 与 `Referrer-Policy: strict-origin-when-cross-origin`；单容器静态托管下 `index.html` 与 SPA 回退返回 `Cache-Control: no-cache`，`/assets/**` 返回 `Cache-Control: public, max-age=31536000, immutable`。
 - **无状态**：服务端不依赖数据库、Redis 或 HTTP Session。
 
 ---
@@ -135,7 +136,7 @@
 | `name` | `string` | `name` | 全部 | 跟随 `artifactId`（`mobile-app` 跟随 `appOptions.appName`） |
 | `description` | `string` | `description` | 全部 | 按 `Accept-Language` 取 `defaults.description` |
 | `packageName` | `string` | `packageName` | `starter-service`（`fullstack`/`backend` 可留空或用于元信息） | `groupId + "." + artifactId.replace('-', '_').toLowerCase()` |
-| `bizPackage` | `string` | `bizPackage` | `fullstack`, `backend` | `""`（空表示不生成额外业务骨架包；非空如 `com.acme.erp` 则在 `mugsun-boot-core` 侧生成独立业务扩展示例包与扫描配置，不改写框架核心包名） |
+| `bizPackage` | `string` | `bizPackage` | `fullstack`, `backend` | `""`（空按 `groupId + "." + artifactId` 推导默认业务包；生成独立的 `<artifactId>-biz` Maven 子模块与业务包扫描配置，不改写框架核心包名） |
 | `version` | `string` | `version` | `fullstack`, `backend`, `starter-service` | `"1.0.0-SNAPSHOT"` |
 | `baseDir` | `string` | `baseDir` | 全部 | 跟随 `artifactId`（`mobile-app` 未传 `artifactId` 时跟随 `appOptions.appSlug`） |
 | `database` | `string` | `database`（别名 `db`） | `fullstack`, `backend`, `starter-service` | `"postgresql"` |
@@ -527,7 +528,7 @@
 ```json
 {
   "status": "UP",
-  "catalogVersion": "1.0.0",
+  "catalogVersion": "1.1.0",
   "mugsunCoreVersion": "1.0.0",
   "sourceMode": "local",
   "sources": {
@@ -608,11 +609,17 @@
 
 `required` | `pattern` | `maxLength` | `keyword` | `unsupported` | `comingSoon` | `unknown` | `notApplicable` | `forbiddenPrefix` | `invalidPath` | `ambiguous` | `invalid`
 
-### 8.4 429 并发与频控约定
+### 8.4 429 并发与单 IP 频控约定
 
-- `/api/v1/preview`、`/api/v1/preview/file`、`/api/v1/generate/prepare`、`/api/v1/generate/overlay` 与 `/starter.zip` 的内存构建阶段共享公平构建信号量（默认并发数 `4`，最大等待 `2s`，可配置）；`/starter.zip` 与 `/api/v1/bundles/{repo}/{rev}.zip` 的网络流写出独立受宽松下载流信号量保护（默认并发数 `64`），避免慢速客户端阻塞全站构建与预览。
-- 触发保护时返回 `429 Too Many Requests`，必带：
-  - `Retry-After: <正整数秒>`（默认 `5`）
+- **单 IP 频次限流（`IpRateLimitFilter`，`HIGHEST_PRECEDENCE + 10`）**：
+  - 仅保护动态回源接口，跳过 `/`、`/healthz`、`/api/v1/metadata` 与 `/api/v1/bundles/**`；路由匹配前剥离矩阵参数（`;...`）与尾部 `/` 防绕过。
+  - 默认 60 秒固定窗口分三桶独立计次：`gen`（`/starter.zip`、`/api/v1/generate/*`，默认 `20`/分）、`preview`（`/api/v1/preview`，默认 `60`/分）、`preview-file`（`/api/v1/preview/file`，默认 `240`/分），并在受限端点响应中返回 `X-RateLimit-Limit` 与 `X-RateLimit-Remaining`。
+  - 仅当 `remoteAddr` 命中受信任代理 CIDR（默认回环与 RFC1918 私网段，通过 `mugsun.start.rate-limit.trusted-proxies` 配置）时采信 `X-Mugsun-Client-IP`；IPv6 按 `/64` 归并防同网段轮换；Caffeine 桶表有界（默认 20,000 条）。
+  - `CorsFilter` 注册在 `HIGHEST_PRECEDENCE + 5`，确保跨域 `429` 短路响应仍携带 `Access-Control-Allow-Origin` 与 `Access-Control-Expose-Headers: Retry-After, ...`，且直接按 `Accept-Language` 返回中英文文案。
+- **并发信号量保护（`GenerationGuard`）**：
+  - `/api/v1/preview`、`/api/v1/preview/file`（缓存未命中时）、`/api/v1/generate/prepare`、`/api/v1/generate/overlay` 与 `/starter.zip` 的内存构建阶段共享公平构建信号量（默认并发数 `4`，最大等待 `2s`，可配置）；`/starter.zip` 与 `/api/v1/bundles/{repo}/{rev}.zip` 的网络流写出独立受宽松下载流信号量保护（默认并发数 `64`），避免慢速客户端阻塞全站构建与预览。
+- 触发频控或并发保护时均返回 `429 Too Many Requests`，必带：
+  - `Retry-After: <正整数秒>`（频控为当前窗口剩余秒数，并发保护默认 `5`）
   - `X-Request-Id: <ULID>`
   - JSON 体 `code: "RATE_LIMITED"`。
 - 前端与 CLI 读取 `Retry-After` 展示冷却倒计时或按退避重试。
@@ -656,7 +663,7 @@ npx create-mugsun acme-erp \
 | `--database <db>` | `-d` | `string` | `database` | 7 大数据库方言 ID |
 | `--modules <list>` | `-m` | `string` | `modules[]` | 逗号分隔（如 `gis,ai`），支持多次传入 |
 | `--starters <list>` | `-s` | `string` | `starters[]` | 逗号分隔（如 `web,i18n,mybatis`），支持多次传入 |
-| `--infra <list>` | — | `string` | `infraServices[]` | 逗号分隔可选本地容器（如 `minio,powerjob`），支持多次传入 |
+| `--infra <list>` | — | `string` | `infraServices[]` | 逗号分隔可选本地容器（如 `minio,powerjob`），支持多次传入；别名 `--infra-services` |
 | `--include-app` | — | `boolean` | `includeApp` | 仅 `fullstack` / `backend` 可用，附带 `mugsun-app` |
 | `--app-name <n>` | — | `string` | `appOptions.appName` | 移动端应用展示名 |
 | `--app-slug <slug>` | — | `string` | `appOptions.appSlug` | 移动端工程 slug |
@@ -669,10 +676,12 @@ npx create-mugsun acme-erp \
 | `--icp <no>` | — | `string` | `appOptions.icpNumber` | ICP 备案号 |
 | `--email <mail>` | — | `string` | `appOptions.contactEmail` | 合规联系邮箱 |
 | `--clean-demo` | — | `boolean` | `appOptions.cleanDemo` | 清理移动端示例白名单域名 |
-| `--no-docker-compose` | — | `boolean` | `deliveryOptions.dockerCompose = false` | 禁用 Docker Compose 文件生成 |
+| `--backend-port <p>` | — | `number` | `backendPort` | 定制后端默认端口（1–65535） |
+| `--frontend-port <p>` | — | `number` | `frontendPort` | 定制前端默认端口（1–65535） |
+| `--no-docker-compose` | — | `boolean` | `deliveryOptions.dockerCompose = false` | 禁用 Docker Compose 文件生成（别名 `--no-compose`） |
 | `--no-dockerfile` | — | `boolean` | `deliveryOptions.dockerfile = false` | 禁用 Dockerfile 生成 |
-| `--no-github-ci` | — | `boolean` | `deliveryOptions.githubCi = false` | 禁用 GitHub Actions CI 生成 |
-| `--server <url>` | — | `string` | CLI 运行参数（不发服务端） | 生成服务地址，默认 `MUGSUN_START_URL` 或 `https://start.mugsun.com` |
+| `--no-github-ci` | — | `boolean` | `deliveryOptions.githubCi = false` | 禁用 GitHub Actions CI 生成（别名 `--no-ci`） |
+| `--endpoint <url>` | — | `string` | CLI 运行参数（不发服务端） | 生成服务地址（别名 `--server`），默认 `MUGSUN_START_ENDPOINT` / `MUGSUN_START_URL` 或 `https://start.mugsun.com` |
 | `--lang <zh\|en>` | — | `string` | `Accept-Language` 请求头 | CLI 界面与服务端响应语言，默认按系统 `LANG` 推断 |
 | `--dry-run` | — | `boolean` | 仅调用 `POST /api/v1/preview` 打印树、摘要与警告，不下载解压 | 预览模式 |
 | `--yes` | `-y` | `boolean` | 跳过交互提问，未传项使用元数据默认值 | 非交互模式 |

@@ -22,28 +22,32 @@ The official project scaffold generator for the Mugsun open-source ecosystem ([s
 ## Key Capabilities
 
 - **Zero Spring Initializr, Boot 4 + Jackson 3 Dogfooding**: Stateless Java 21 + Spring Boot `4.1.3` + Jackson 3 (`tools.jackson.*`) generator built directly on `com.mugsun:mugsun-bom:1.0.0` with zero database or session state.
-- **Single Source of Truth**: Platform versions, project types, module pruning globs, 7 database dialects, and all 16 `mugsun-core` starters live in [`catalog/catalog.json`](./catalog/catalog.json) and drive `server/`, `web/`, and `cli/`.
-- **7 Database Dialects**: PostgreSQL 16, MySQL 8.4, Dameng DM8, openGauss 6, KingbaseES 9, Oracle 23, and SQL Server 2022 with exact driver coordinates, Flyway locations, and initialization notes.
-- **Live Tree & File Preview**: Inspect generated directories, key configuration files, and compatibility warnings via `POST /api/v1/preview` and `POST /api/v1/preview/file` before downloading.
-- **Unified Web + REST + CLI**: Identical generation contract across the web wizard, `curl /starter.zip`, and `npx create-mugsun`.
+- **Single Source of Truth**: Platform versions, project types, module pruning globs, 7 database dialects, 16 `mugsun-core` starters, and 5 optional local container services live in [`catalog/catalog.json`](./catalog/catalog.json) (`v1.1.0`) and drive `server/`, `web/`, and `cli/`.
+- **7 Database Dialects & Optional Local Containers**: PostgreSQL 16, MySQL 8.4, Dameng DM8, openGauss 6, KingbaseES 9, Oracle 23, and SQL Server 2022, plus optional RustFS (S3/MinIO-compatible), PowerJob 5.1, 5-container Observability stack, Mailpit, and Nacos 3 with `!test & !prod` profile isolation and idempotent `scripts/init-env.sh` secret bootstrapping.
+- **Live-Artifact Split Studio**: Inspect generated directory trees, syntax-highlighted source files, line-level diff badges, and compatibility warnings via `POST /api/v1/preview` and cached `POST /api/v1/preview/file` before downloading.
+- **Browser-Side Zero-Recompression Splicing & Unified Web + REST + CLI**: Web Worker ZIP splicing (`/api/v1/bundles/*` + `/api/v1/generate/overlay`), prepared native downloads (`/api/v1/generate/prepare`), per-IP rate limiting, and one generation contract across the Web Studio, `curl /starter.zip`, and `npx create-mugsun`.
 
 ## Layout
 
 | Path | Contents |
 | --- | --- |
-| [`catalog/catalog.json`](./catalog/catalog.json) | Declarative metadata single source of truth (v1.0.0) |
+| [`catalog/catalog.json`](./catalog/catalog.json) | Declarative metadata single source of truth (`v1.1.0`) |
 | [`docs/api-contract.md`](./docs/api-contract.md) | Exact HTTP API, validation, error envelope, and CLI mapping contract |
 | `server/` | Java 21 + Spring Boot 4.1.3 stateless generator service (default `:8090`) |
-| `web/` | Vue 3 + TypeScript + Element Plus web wizard (default dev `:3093`) |
+| `web/` | Vue 3 + TypeScript + Element Plus Live-Artifact Split Studio (default dev `:3093`) |
 | `cli/` | Thin TypeScript CLI `create-mugsun` consuming `/api/v1/metadata` and `/starter.zip` |
+| `deploy/` | Non-root read-only single-container `Dockerfile`, `docker-compose.yml`, and upstream archive packager |
 
 ## API Overview
 
 | Endpoint | Description |
 | --- | --- |
 | `GET /api/v1/metadata` | Returns full `catalog.json` metadata plus `sourcesReady` status with `ETag` / `304` support |
-| `POST /api/v1/preview` | Returns generated directory tree, summary, warnings, next steps, and CLI / `curl` commands |
-| `POST /api/v1/preview/file` | Previews a single text file (up to 256 KiB; rejects binaries and path traversal) |
+| `POST /api/v1/preview` | Returns generated directory tree, summary, warnings, next steps, and CLI / `curl` commands (pre-warming key files) |
+| `POST /api/v1/preview/file` | Previews a single text file (up to 256 KiB; rejects binaries and path traversal; dedicated 240/min bucket) |
+| `POST /api/v1/generate/prepare` | Validates and prepares a deterministic ZIP, returning a canonical `GET /starter.zip?rev=...` URL and exact byte size |
+| `POST /api/v1/generate/overlay` | Returns dynamic overlay files and keep-entry whitelists for browser Web Worker ZIP splicing |
+| `GET /api/v1/bundles/{repo}/{rev}.zip` | Immutable upstream static base bundle (`Cache-Control: public, max-age=31536000, immutable`) |
 | `GET /starter.zip`, `POST /starter.zip` | Streams a deterministic project ZIP archive (Query, JSON, and form-urlencoded) |
 | `GET /healthz` | Returns service health, catalog version, and upstream snapshot readiness |
 
@@ -60,9 +64,12 @@ You can also download archives or check service status via `curl`:
 curl -fSL -o demo-service.zip \
   'https://start.mugsun.com/starter.zip?type=starter-service&artifactId=demo-service&starters=web,i18n,trace,doc'
 
-# Download a full-stack workspace (PostgreSQL 16 + AI module)
+# Download a full-stack workspace (PostgreSQL 16 + AI module + RustFS S3 & PowerJob)
 curl -fSL -o acme-erp.zip \
-  'https://start.mugsun.com/starter.zip?type=fullstack&groupId=com.acme&artifactId=acme-erp&database=postgresql&modules=ai'
+  'https://start.mugsun.com/starter.zip?type=fullstack&groupId=com.acme&artifactId=acme-erp&database=postgresql&modules=ai&infraServices=minio,powerjob'
+
+# Extract, bootstrap random local secrets, and launch containers
+unzip acme-erp.zip && cd acme-erp && ./scripts/init-env.sh && docker compose up -d
 
 # Check live service status
 curl -fsS https://start.mugsun.com/healthz
@@ -99,10 +106,10 @@ Open <http://localhost:3093>. Set `VITE_API_BASE=http://localhost:8090` in `web/
 ```bash
 # Build the thin client from source (defaults to https://start.mugsun.com)
 cd cli && pnpm install && pnpm build
-node dist/cli.js my-app --type starter-service --starters web,i18n,trace,doc --yes
+node dist/cli.js my-app --type fullstack --database postgresql --modules ai --infra minio,powerjob --yes
 
-# Point at a local or self-hosted generator server
-node dist/cli.js my-app --type starter-service --server http://localhost:8090
+# Point at a local or self-hosted generator server (--endpoint; legacy alias --server)
+node dist/cli.js my-app --type starter-service --starters web,i18n,trace,doc --endpoint http://localhost:8090 --yes
 ```
 
 ## Related Repositories

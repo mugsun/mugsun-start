@@ -18,7 +18,6 @@ ENV PNPM_HOME=/pnpm \
 RUN corepack enable && corepack prepare pnpm@11.28.2 --activate
 
 WORKDIR /src/web
-COPY catalog/catalog.json /src/catalog/catalog.json
 COPY web/package.json web/pnpm-lock.yaml ./
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm install --frozen-lockfile --ignore-scripts

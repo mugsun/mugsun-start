@@ -1,0 +1,17 @@
+.git
+.github
+.gitignore
+.gitleaksignore
+**/node_modules
+server/target
+web/dist
+web/e2e-artifacts
+web/playwright-report
+web/test-results
+web/coverage
+web/.env.local
+cli
+deploy/archives
+docs
+*.log
+.DS_Store

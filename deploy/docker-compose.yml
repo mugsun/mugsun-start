@@ -9,7 +9,9 @@
 #      若不挂载归档，starter-service 仍可零依赖独立运行。
 #   2. 构建并启动：
 #      docker compose up -d --build
-#   3. 宿主机默认仅监听 127.0.0.1:8090，建议前置 Nginx / Caddy 反代并终结 TLS。
+#   3. 宿主机默认仅监听 127.0.0.1:8090，建议前置 Nginx / Caddy 反代并终结 TLS；
+#      反代务必**覆盖**而非追加 X-Mugsun-Client-IP（例如 Nginx: proxy_set_header X-Mugsun-Client-IP $remote_addr;），
+#      否则所有用户将共享 127.0.0.1 限流配额（默认受信任代理为回环与 RFC1918 私网段）。
 # ============================================================
 
 services:
@@ -35,9 +37,17 @@ services:
     environment:
       MUGSUN_START_PORT: "8090"
       MUGSUN_START_STATIC_DIR: /app/static
+      MUGSUN_START_PUBLIC_URL: ${MUGSUN_START_PUBLIC_URL:-https://start.mugsun.com}
       MUGSUN_START_SOURCES_MODE: ${MUGSUN_START_SOURCES_MODE:-archive-dir}
       MUGSUN_START_ARCHIVE_DIR: /app/archives
       MUGSUN_START_CORS_ORIGINS: ${MUGSUN_START_CORS_ORIGINS:-http://localhost:8090}
+      # 可选频控调优（默认启用；单 IP 每 60s：生成 20 次 / 目录预览 60 次 / 单文件预览 240 次）
+      # MUGSUN_START_RATE_LIMIT_ENABLED: "true"
+      # MUGSUN_START_RATE_LIMIT_WINDOW_SECONDS: "60"
+      # MUGSUN_START_RATE_LIMIT_GENERATE_PER_WINDOW: "20"
+      # MUGSUN_START_RATE_LIMIT_PREVIEW_PER_WINDOW: "60"
+      # MUGSUN_START_RATE_LIMIT_PREVIEW_FILE_PER_WINDOW: "240"
+      # MUGSUN_START_RATE_LIMIT_TRUSTED_PROXIES: "127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
       TZ: ${TZ:-Asia/Shanghai}
     # 挂载上游发布快照归档（由 ./prepare-archives.sh 生成），只读挂载：
     # volumes:

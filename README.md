@@ -22,28 +22,32 @@ Mugsun 开源生态的官方项目脚手架生成器（[start.mugsun.com](https:
 ## 核心特性
 
 - **零 Spring Initializr，自举 Spring Boot 4 + Jackson 3**：生成服务基于 JDK 21、Spring Boot `4.1.3`、Jackson 3（`tools.jackson.*`）与 Maven Central `com.mugsun:mugsun-bom:1.0.0` 构建，无状态、零数据库依赖。
-- **单一真源（Single Source of Truth）**：所有平台版本、工程形态、可选模块裁剪规则、7 大数据库方言与 16 个 Starter 统一声明在 [`catalog/catalog.json`](./catalog/catalog.json)，由服务端、Web 向导与 CLI 共享。
-- **7 大数据库方言**：支持 PostgreSQL 16、MySQL 8.4、达梦 DM8、openGauss 6、人大金仓 KingbaseES 9、Oracle 23 与 SQL Server 2022，自动装配对应驱动坐标、Flyway 路径与初始化提示。
-- **目录与源码实时预览**：通过 `POST /api/v1/preview` 与 `POST /api/v1/preview/file` 在下载前即可浏览工程树、关键文件源码与冲突/降级提示。
-- **Web + REST + CLI 三端一致**：同时支持浏览器向导、`curl /starter.zip` 与 `npx create-mugsun` 交互/命令行初始化。
+- **单一真源（Single Source of Truth）**：所有平台版本、工程形态、可选模块裁剪规则、7 大数据库方言、16 个 Starter 与 5 项可选本地容器服务统一声明在 [`catalog/catalog.json`](./catalog/catalog.json)（v1.1.0），由服务端、Web Studio 与 CLI 共享。
+- **7 大数据库方言与可选本地容器编排**：支持 PostgreSQL 16、MySQL 8.4、达梦 DM8、openGauss 6、人大金仓 KingbaseES 9、Oracle 23 与 SQL Server 2022；按需勾选 RustFS（S3/MinIO 兼容）、PowerJob 5.1、可观测 5 件套、Mailpit 或 Nacos 3，生成 `!test & !prod` 隔离配置与幂等 `scripts/init-env.sh` 零弱口令初始化脚本。
+- **实时产物双屏工作室（Live-Artifact Split Studio）**：通过 `POST /api/v1/preview` 与 `POST /api/v1/preview/file`（关键文件同轮预热缓存）实时浏览目录树、语法高亮源码、行级差异徽章与冲突提示。
+- **浏览器端秒拼 + 三端一致**：支持 Web Worker 零重压分片拼接（`/api/v1/bundles/*` + `/api/v1/generate/overlay`）、原生下载预热（`/api/v1/generate/prepare`）、单 IP 频控保护，以及 Web、`curl /starter.zip`、`npx create-mugsun` 三端一致契约。
 
 ## 架构与目录
 
 | 路径 | 内容 |
 | --- | --- |
-| [`catalog/catalog.json`](./catalog/catalog.json) | 声明式元数据单一真源（v1.0.0） |
+| [`catalog/catalog.json`](./catalog/catalog.json) | 声明式元数据单一真源（v1.1.0） |
 | [`docs/api-contract.md`](./docs/api-contract.md) | HTTP API、请求校验、错误规范与 CLI 参数映射契约 |
 | `server/` | Java 21 + Spring Boot 4.1.3 无状态生成服务（默认 `:8090`） |
-| `web/` | Vue 3 + TypeScript + Element Plus 向导页面（开发默认 `:3093`） |
+| `web/` | Vue 3 + TypeScript + Element Plus 实时产物双屏工作室（开发默认 `:3093`） |
 | `cli/` | TypeScript 薄客户端 `create-mugsun`（动态消费 `/api/v1/metadata` 并解压 `/starter.zip`） |
+| `deploy/` | 非 root 只读单容器 `Dockerfile`、`docker-compose.yml` 与上游归档打包脚本 |
 
 ## API 速览
 
 | 接口 | 说明 |
 | --- | --- |
 | `GET /api/v1/metadata` | 返回 `catalog.json` 全量元数据与 `sourcesReady` 状态，支持 `ETag` / `304` |
-| `POST /api/v1/preview` | 返回工程目录树、统计摘要、警告清单、下一步命令与 CLI / `curl` 命令 |
-| `POST /api/v1/preview/file` | 预览单个文本源码文件内容（上限 256 KiB，拒绝二进制与路径穿越） |
+| `POST /api/v1/preview` | 返回工程目录树、统计摘要、警告清单、下一步命令与 CLI / `curl` 命令（并预热关键文件缓存） |
+| `POST /api/v1/preview/file` | 预览单个文本源码文件内容（上限 256 KiB，拒绝二进制与路径穿越，独立 240 次/分限流桶） |
+| `POST /api/v1/generate/prepare` | 参数校验与 ZIP 预热，返回规范化 `GET /starter.zip?rev=...` 下载地址与精确字节数 |
+| `POST /api/v1/generate/overlay` | 返回浏览器 Web Worker 本地秒拼所需的轻量增量补丁与保留条目白名单 |
+| `GET /api/v1/bundles/{repo}/{rev}.zip` | 不可变上游静态基础分片（`Cache-Control: public, max-age=31536000, immutable`） |
 | `GET /starter.zip`、`POST /starter.zip` | 流式生成并返回确定性 ZIP（支持 Query、JSON 与表单提交） |
 | `GET /healthz` | 返回服务健康状态、目录版本与上游快照就绪情况 |
 
@@ -60,9 +64,12 @@ Mugsun 开源生态的官方项目脚手架生成器（[start.mugsun.com](https:
 curl -fSL -o demo-service.zip \
   'https://start.mugsun.com/starter.zip?type=starter-service&artifactId=demo-service&starters=web,i18n,trace,doc'
 
-# 下载全栈平台（PostgreSQL 16 + AI 模块）
+# 下载全栈平台（PostgreSQL 16 + AI 模块 + RustFS 对象存储与 PowerJob 调度）
 curl -fSL -o acme-erp.zip \
-  'https://start.mugsun.com/starter.zip?type=fullstack&groupId=com.acme&artifactId=acme-erp&database=postgresql&modules=ai'
+  'https://start.mugsun.com/starter.zip?type=fullstack&groupId=com.acme&artifactId=acme-erp&database=postgresql&modules=ai&infraServices=minio,powerjob'
+
+# 解压后一键初始化随机口令并启动本地依赖容器
+unzip acme-erp.zip && cd acme-erp && ./scripts/init-env.sh && docker compose up -d
 
 # 检查线上服务状态
 curl -fsS https://start.mugsun.com/healthz
@@ -99,10 +106,10 @@ pnpm dev
 ```bash
 # 源码构建薄客户端（默认直连 https://start.mugsun.com）
 cd cli && pnpm install && pnpm build
-node dist/cli.js my-app --type starter-service --starters web,i18n,trace,doc --yes
+node dist/cli.js my-app --type fullstack --database postgresql --modules ai --infra minio,powerjob --yes
 
-# 指向本地或自托管生成服务
-node dist/cli.js my-app --type starter-service --server http://localhost:8090
+# 指向本地或自托管生成服务（--endpoint，兼容旧别名 --server）
+node dist/cli.js my-app --type starter-service --starters web,i18n,trace,doc --endpoint http://localhost:8090 --yes
 ```
 
 ## 相关仓库

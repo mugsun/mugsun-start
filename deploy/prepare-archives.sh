@@ -327,6 +327,7 @@ process_one "pc"   "mugsun-pc"   "${PC_DIR}"   "${PC_VERSION}"
 process_one "app"  "mugsun-app"  "${APP_DIR}"  "${APP_VERSION}"
 
 if [ "${DRY_RUN}" -eq 0 ]; then
+  chmod 644 "${SUMS_TMP}"
   mv "${SUMS_TMP}" "${SUMS_FILE}"
   trap - EXIT
   echo "Done. Archives & SHA256SUMS written to: ${OUT_DIR}"
