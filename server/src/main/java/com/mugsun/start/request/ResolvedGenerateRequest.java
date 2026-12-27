@@ -22,6 +22,7 @@ public record ResolvedGenerateRequest(
 		DatabaseSpec database,
 		List<String> modules,
 		List<String> starters,
+		List<String> infraServices,
 		boolean includeApp,
 		ResolvedAppOptions appOptions,
 		ResolvedDeliveryOptions deliveryOptions,
@@ -55,6 +56,10 @@ public record ResolvedGenerateRequest(
 		return this.starters.contains(id);
 	}
 
+	public boolean hasInfraService(String id) {
+		return this.infraServices.contains(id);
+	}
+
 	public boolean needsApp() {
 		return "mobile-app".equals(this.projectType.id()) || this.includeApp;
 	}
@@ -79,6 +84,7 @@ public record ResolvedGenerateRequest(
 		parts.add(this.database != null ? this.database.id() : "");
 		parts.add(String.join(",", this.modules));
 		parts.add(String.join(",", this.starters));
+		parts.add(String.join(",", this.infraServices));
 		parts.add(Boolean.toString(this.includeApp));
 		if (needsApp()) {
 			parts.add(this.appOptions.appName());

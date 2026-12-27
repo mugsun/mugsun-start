@@ -39,7 +39,7 @@
 ```json
 {
   "schemaVersion": "1.0.0",
-  "catalogVersion": "1.0.0",
+  "catalogVersion": "1.1.0",
   "sourceMode": "local",
   "sourcesReady": {
     "boot": true,
@@ -69,6 +69,7 @@
   "starters": [ "... 见 catalog/catalog.json ..." ],
   "appOptions": { "... 见 catalog/catalog.json ..." },
   "deliveryOptions": [ "... 见 catalog/catalog.json ..." ],
+  "infraServices": [ "... 见 catalog/catalog.json ..." ],
   "fields": { "... 见 catalog/catalog.json ..." },
   "defaults": { "... 见 catalog/catalog.json ..." },
   "docs": { "... 见 catalog/catalog.json ..." }
@@ -99,6 +100,7 @@
   "database": "postgresql",
   "modules": ["gis", "ai"],
   "starters": [],
+  "infraServices": ["minio", "powerjob"],
   "includeApp": false,
   "appOptions": {
     "appName": "Acme App",
@@ -139,6 +141,7 @@
 | `database` | `string` | `database`（别名 `db`） | `fullstack`, `backend`, `starter-service` | `"postgresql"` |
 | `modules` | `string[]` | `modules`（逗号分隔或重复键） | `fullstack`, `backend` | `[]` |
 | `starters` | `string[]` | `starters`（逗号分隔或重复键） | `starter-service` | 仅当 `projectType == "starter-service"` 且字段为 `null`/未传时默认 `["web","i18n","trace","observability","doc"]`；显式传 `[]` 允许仅带 `mugsun-core-tool` + `spring-boot-starter` |
+| `infraServices` | `string[]` | `infraServices`（逗号分隔或重复键） | `fullstack`, `backend`, `starter-service` | `[]`（可选本地第三方容器：`minio` / `powerjob` / `observability` / `mailpit` 适用于 `fullstack`/`backend`，`nacos` 适用于选了 `cloud` Starter 的 `starter-service`；开启时要求 `deliveryOptions.dockerCompose == true`） |
 | `includeApp` | `boolean` | `includeApp` | `fullstack`, `backend` | `false` |
 | `appOptions.appName` | `string` | `appName` | `mobile-app` 或 `includeApp=true` | `"Mugsun App"` |
 | `appOptions.appSlug` | `string` | `appSlug` | `mobile-app` 或 `includeApp=true` | `"mugsun-app"` |
@@ -178,7 +181,10 @@
 6. **`starters`**：
    - 去重并 trim；若出现未在 `catalog.starters` 定义的 ID → `400 UNKNOWN_STARTER`（`field: "starters"`, `reason: "unknown"`）。
    - 若 `projectType` 的 `supportsStarters == false` 且 `starters` 非空 → `400 OPTION_NOT_APPLICABLE`（`field: "starters"`, `reason: "notApplicable"`）。
-7. **`includeApp` 与 `appOptions`**：
+7. **`infraServices`**：
+   - 去重并 trim；若出现未在 `catalog.infraServices` 定义的 ID → `400 UNKNOWN_INFRA_SERVICE`（`field: "infraServices"`, `reason: "unknown"`）。
+   - 若 `projectType` 的 `supportsInfraServices == false`、某项 `projectTypes` 不包含当前 `projectType`、某项 `requiresStarters` 未全部包含于已选 `starters`、或 `deliveryOptions.dockerCompose == false` 且 `infraServices` 非空 → `400 OPTION_NOT_APPLICABLE`（`field: "infraServices"`, `reason: "notApplicable"`）。
+8. **`includeApp` 与 `appOptions`**：
    - 若 `projectType` 的 `supportsAppAddon == false` 且 `includeApp == true` → `400 OPTION_NOT_APPLICABLE`（`field: "includeApp"`, `reason: "notApplicable"`）。
    - 当 `projectType == "mobile-app"` 或 `includeApp == true` 时校验 `appOptions`（与 `mugsun-app/scripts/init-app.mjs` 保持 100% 一致）：
      - `appName`：必填，长度 `<= 50`；
@@ -202,6 +208,9 @@
 | `STARTER_DATABASE_TEST_H2` | `projectType == "starter-service"` 且 `starters` 含 `mybatis` 或 `test` | `info` | 自动补充测试期 `com.h2database:h2`（`scope=test`）与 `application-test.yml`，保证离线 `mvn test` 绿灯 |
 | `STARTER_REDIS_DEV_FALLBACK` | `projectType == "starter-service"` 且 `starters` 含 `cache` | `info` | 测试类自动标注 `@ActiveProfiles("test")` 且 `application-test.yml` 置 `mugsun.cache.dev-fallback-mode=mock` |
 | `STARTER_CLOUD_OFFLINE_TEST` | `projectType == "starter-service"` 且 `starters` 含 `cloud` | `info` | `application-test.yml` 自动关闭 Nacos 服务发现与 Sentinel，保证离线 `mvn test` 绿灯 |
+| `POWERJOB_APP_INIT_REQUIRED` | `infraServices` 含 `powerjob` | `info` | 本地开发段（`!test & !prod`）开启 `powerjob.worker.enabled=true` 与 `allow-lazy-connect-server=true` 防止启动崩溃，并提示在 `http://127.0.0.1:7700` 或管理台「任务服务」登记同名应用 |
+| `MINIO_ADMIN_ENABLE_REQUIRED` | `infraServices` 含 `minio` | `info` | Compose 自动拉起 RustFS（S3/MinIO 兼容）并建桶 `mugsun`，本地开发段（`!test & !prod`）预放行 `mugsun.oss.outbound.allow-hosts`，保持 `default-platform: local-plus-1` 不变并提示在管理台「存储配置」启用 |
+| `OBSERVABILITY_MEMORY_NOTICE` | `infraServices` 含 `observability` | `info` | 提示 5 容器可观测套件约占 ~1.5 GB 内存、`MUGSUN_GRAFANA_PASSWORD` 由 `scripts/init-env.sh` 自动生成，且 Prometheus 抓取 `/actuator/prometheus` 需按 `prometheus.yml` 配置令牌 |
 
 ---
 
@@ -266,6 +275,7 @@
     "database": "postgresql",
     "modules": ["gis", "ai"],
     "starters": [],
+    "infraServices": ["minio", "powerjob"],
     "includeApp": false
   },
   "warnings": [
@@ -282,13 +292,13 @@
   "nextSteps": {
     "zh": [
       "unzip acme-erp.zip && cd acme-erp",
-      "docker compose up -d",
-      "cd backend && ./mvnw -pl mugsun-boot-server -am test-compile"
+      "./scripts/init-env.sh && docker compose up -d",
+      "set -a && source .env && set +a && cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run"
     ],
     "en": [
       "unzip acme-erp.zip && cd acme-erp",
-      "docker compose up -d",
-      "cd backend && ./mvnw -pl mugsun-boot-server -am test-compile"
+      "./scripts/init-env.sh && docker compose up -d",
+      "set -a && source .env && set +a && cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run"
     ]
   },
   "cliCommand": "npx create-mugsun acme-erp --type fullstack --group-id com.acme --artifact-id acme-erp --database postgresql --modules gis,ai",
@@ -581,7 +591,8 @@
 | `UNSUPPORTED_OPTION` | `400` | 不支持的 `projectType`（含 `planned`/`comingSoon`）、`database` 或 `adapter` |
 | `UNKNOWN_MODULE` | `400` | `modules[]` 含未定义模块 ID |
 | `UNKNOWN_STARTER` | `400` | `starters[]` 含未定义 Starter ID |
-| `OPTION_NOT_APPLICABLE` | `400` | 选项不适用于当前 `projectType`（如给 `starter-service` 传 `modules` 或 `includeApp=true`） |
+| `UNKNOWN_INFRA_SERVICE` | `400` | `infraServices[]` 含未定义本地容器服务 ID |
+| `OPTION_NOT_APPLICABLE` | `400` | 选项不适用于当前 `projectType`（如给 `starter-service` 传 `modules`、`includeApp=true` 或未配 `cloud` 传 `nacos`） |
 | `BINARY_FILE_NOT_PREVIEWABLE` | `400` | `POST /api/v1/preview/file` 请求了二进制文件 |
 | `NOT_FOUND` | `404` | 接口路径不存在 |
 | `FILE_NOT_FOUND` | `404` | `POST /api/v1/preview/file` 指定的 `path` 不存在/为目录，或分片 `rev` 非法/已过期 |
@@ -645,6 +656,7 @@ npx create-mugsun acme-erp \
 | `--database <db>` | `-d` | `string` | `database` | 7 大数据库方言 ID |
 | `--modules <list>` | `-m` | `string` | `modules[]` | 逗号分隔（如 `gis,ai`），支持多次传入 |
 | `--starters <list>` | `-s` | `string` | `starters[]` | 逗号分隔（如 `web,i18n,mybatis`），支持多次传入 |
+| `--infra <list>` | — | `string` | `infraServices[]` | 逗号分隔可选本地容器（如 `minio,powerjob`），支持多次传入 |
 | `--include-app` | — | `boolean` | `includeApp` | 仅 `fullstack` / `backend` 可用，附带 `mugsun-app` |
 | `--app-name <n>` | — | `string` | `appOptions.appName` | 移动端应用展示名 |
 | `--app-slug <slug>` | — | `string` | `appOptions.appSlug` | 移动端工程 slug |

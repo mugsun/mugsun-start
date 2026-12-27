@@ -35,6 +35,7 @@ public final class GenerateRequestBinder {
 		req.setDb(first(params, "db"));
 		req.setModules(listParam(params, "modules"));
 		req.setStarters(listParam(params, "starters"));
+		req.setInfraServices(listParam(params, "infraServices"));
 		req.setIncludeApp(boolParam(params, "includeApp"));
 
 		GenerateRequest.AppOptions app = new GenerateRequest.AppOptions();

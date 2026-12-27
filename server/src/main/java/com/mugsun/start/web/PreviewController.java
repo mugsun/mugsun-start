@@ -112,6 +112,7 @@ public class PreviewController {
 		summary.put("database", resolved.database() != null ? resolved.database().id() : null);
 		summary.put("modules", resolved.modules());
 		summary.put("starters", resolved.starters());
+		summary.put("infraServices", resolved.infraServices());
 		summary.put("includeApp", resolved.includeApp());
 
 		Map<String, Object> payload = new LinkedHashMap<>();

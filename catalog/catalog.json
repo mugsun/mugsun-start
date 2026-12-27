@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0.0",
-  "catalogVersion": "1.0.0",
+  "catalogVersion": "1.1.0",
   "platform": {
     "mugsunCoreVersion": "1.0.0",
     "springBootVersion": "4.1.3",
@@ -36,6 +36,7 @@
       "supportsAppOptions": true,
       "supportsBizPackage": true,
       "supportsDeliveryOptions": true,
+      "supportsInfraServices": true,
       "sourcesRequired": ["boot", "pc"],
       "optionalSources": ["app"],
       "requirements": ["JDK 21+", "Maven 3.9+", "Node.js 22.13+", "pnpm 11+", "Docker (Compose v2)"]
@@ -60,6 +61,7 @@
       "supportsAppOptions": true,
       "supportsBizPackage": true,
       "supportsDeliveryOptions": true,
+      "supportsInfraServices": true,
       "sourcesRequired": ["boot"],
       "optionalSources": ["app"],
       "requirements": ["JDK 21+", "Maven 3.9+", "Docker (Compose v2)"]
@@ -84,6 +86,7 @@
       "supportsAppOptions": false,
       "supportsBizPackage": false,
       "supportsDeliveryOptions": true,
+      "supportsInfraServices": true,
       "sourcesRequired": [],
       "optionalSources": [],
       "requirements": ["JDK 21+", "Maven 3.9+"]
@@ -108,6 +111,7 @@
       "supportsAppOptions": true,
       "supportsBizPackage": false,
       "supportsDeliveryOptions": false,
+      "supportsInfraServices": false,
       "sourcesRequired": ["app"],
       "optionalSources": [],
       "requirements": ["Node.js 22.15+", "HBuilderX 4.x (uni-app x)"]
@@ -132,6 +136,7 @@
       "supportsAppOptions": false,
       "supportsBizPackage": false,
       "supportsDeliveryOptions": false,
+      "supportsInfraServices": false,
       "sourcesRequired": [],
       "optionalSources": [],
       "requirements": []
@@ -1246,8 +1251,8 @@
         "en": "Docker Compose Stack"
       },
       "description": {
-        "zh": "生成与所选数据库方言及工程形态匹配的 docker-compose.yml 与 .env.example。",
-        "en": "Generates docker-compose.yml and .env.example matched to the chosen dialect and project type."
+        "zh": "生成与所选数据库方言及工程形态匹配的 docker-compose.yml、.env.example 与 scripts/init-env.sh。",
+        "en": "Generates docker-compose.yml, .env.example, and scripts/init-env.sh matched to the chosen dialect and project type."
       }
     },
     {
@@ -1273,6 +1278,149 @@
         "zh": "生成 .github/workflows/ci.yml，自动执行 Maven 编译测试（及前端 typecheck/build）。",
         "en": "Generates .github/workflows/ci.yml running Maven build/tests (and frontend typecheck/build)."
       }
+    }
+  ],
+  "infraServices": [
+    {
+      "id": "minio",
+      "default": false,
+      "projectTypes": ["fullstack", "backend"],
+      "requiresStarters": [],
+      "name": {
+        "zh": "对象存储（RustFS · S3 / MinIO 兼容）",
+        "en": "Object Storage (RustFS · S3 / MinIO)"
+      },
+      "shortLabel": {
+        "zh": "对象存储",
+        "en": "Object Storage"
+      },
+      "badge": "RustFS · S3",
+      "description": {
+        "zh": "启动 Apache 2.0 RustFS 对象存储容器（S3v4 / MinIO 协议兼容，原生多架构，:9000/:9001）并自动建桶，预配本地开发 SSRF 白名单。",
+        "en": "Starts Apache 2.0 RustFS (S3v4 / MinIO-compatible multi-arch container on :9000/:9001) with automatic bucket creation and local dev SSRF allowlist."
+      },
+      "consoleUrl": "http://127.0.0.1:9001/rustfs/console/index.html",
+      "consoleNote": {
+        "zh": "自动建桶 mugsun，凭据见 .env；在管理台「存储配置」选 RustFS 或 MinIO 填 http://127.0.0.1:9000 并启用",
+        "en": "Auto-creates bucket mugsun (credentials in .env); choose RustFS or MinIO with http://127.0.0.1:9000 in Admin Storage Settings"
+      },
+      "ports": [9000, 9001],
+      "dockerImages": ["rustfs/rustfs:1.1.0"],
+      "ramHint": "~100 MB"
+    },
+    {
+      "id": "powerjob",
+      "default": false,
+      "projectTypes": ["fullstack", "backend"],
+      "requiresStarters": [],
+      "name": {
+        "zh": "分布式定时任务（PowerJob）",
+        "en": "Distributed Scheduler (PowerJob)"
+      },
+      "shortLabel": {
+        "zh": "定时任务",
+        "en": "PowerJob"
+      },
+      "badge": "PowerJob",
+      "description": {
+        "zh": "启动单机 H2 持久化 PowerJob 5 Server（:7700），本地开发自动开启 Worker 与延迟建连（避免未注册应用导致启动失败）。",
+        "en": "Starts standalone H2-persisted PowerJob 5 Server (:7700) and enables local Worker with lazy connect so startup never blocks before app registration."
+      },
+      "consoleUrl": "http://127.0.0.1:7700",
+      "consoleNote": {
+        "zh": "首次访问或到管理台「任务服务」登记与工程同名的应用；本地开发已开启延迟建连",
+        "en": "Register the matching app name on first visit or in Admin Job Servers; lazy connect enabled for local dev"
+      },
+      "ports": [7700, 10086, 10010],
+      "dockerImages": ["powerjob/powerjob-server:5.1.0"],
+      "ramHint": "~400 MB"
+    },
+    {
+      "id": "observability",
+      "default": false,
+      "projectTypes": ["fullstack", "backend"],
+      "requiresStarters": [],
+      "name": {
+        "zh": "全栈可观测套件（Grafana）",
+        "en": "Observability Stack (Grafana)"
+      },
+      "shortLabel": {
+        "zh": "可观测套件",
+        "en": "Observability"
+      },
+      "badge": "Grafana",
+      "description": {
+        "zh": "编排 Prometheus + Grafana + Tempo + Loki + Alloy 五件套，本地开发自动开启 OTLP 链路导出与 JSON 结构化日志。",
+        "en": "Includes Prometheus, Grafana, Tempo, Loki, and Alloy with OTLP trace export and JSON structured logging pre-enabled for local dev."
+      },
+      "consoleUrl": "http://127.0.0.1:3000",
+      "consoleNote": {
+        "zh": "账号 admin，密码见 .env；链路与日志即开即看，Prometheus 抓应用指标需按 prometheus.yml 配令牌",
+        "en": "Login admin (password in .env); traces/logs work immediately; Prometheus app metrics need bearer token per prometheus.yml"
+      },
+      "ports": [3000, 9090, 3100, 3200, 4317, 4318, 12345],
+      "dockerImages": [
+        "prom/prometheus:v3.2.1",
+        "grafana/tempo:2.7.2",
+        "grafana/loki:3.4.2",
+        "grafana/alloy:v1.7.5",
+        "grafana/grafana:11.5.2"
+      ],
+      "ramHint": "~1.5 GB"
+    },
+    {
+      "id": "mailpit",
+      "default": false,
+      "projectTypes": ["fullstack", "backend"],
+      "requiresStarters": [],
+      "name": {
+        "zh": "本地邮件调试（Mailpit）",
+        "en": "Local Email Testing (Mailpit)"
+      },
+      "shortLabel": {
+        "zh": "邮件调试",
+        "en": "Mailpit"
+      },
+      "badge": "Mailpit",
+      "description": {
+        "zh": "启动轻量本地 SMTP 捕获服务与 Web 收件箱（:8025/:1025），本地开发自动对接 Spring Mail，免配真实邮件服务器。",
+        "en": "Starts a lightweight local SMTP catcher and web inbox (:8025/:1025) pre-wired to Spring Mail in local dev with zero real SMTP setup."
+      },
+      "consoleUrl": "http://127.0.0.1:8025",
+      "consoleNote": {
+        "zh": "免登录查看本地拦截的全部系统邮件，本地 SMTP 自动指向 127.0.0.1:1025",
+        "en": "No auth needed to inspect intercepted local emails; Spring Mail auto-wired to 127.0.0.1:1025"
+      },
+      "ports": [8025, 1025],
+      "dockerImages": ["axllent/mailpit:v1.24"],
+      "ramHint": "~30 MB"
+    },
+    {
+      "id": "nacos",
+      "default": false,
+      "projectTypes": ["starter-service"],
+      "requiresStarters": ["cloud"],
+      "name": {
+        "zh": "注册与配置中心（Nacos 3）",
+        "en": "Registry & Config (Nacos 3)"
+      },
+      "shortLabel": {
+        "zh": "注册中心",
+        "en": "Nacos 3"
+      },
+      "badge": "Nacos 3",
+      "description": {
+        "zh": "启动 Nacos 3 单机版（API :8848 / gRPC :9848 / 控制台 :8849），由 scripts/init-env.sh 自动生成合规 32 字节 Base64 鉴权密钥。",
+        "en": "Starts standalone Nacos 3 (API :8848 / gRPC :9848 / Console :8849) with scripts/init-env.sh generating a valid 32-byte Base64 auth token."
+      },
+      "consoleUrl": "http://127.0.0.1:8849",
+      "consoleNote": {
+        "zh": "服务发现地址 127.0.0.1:8848（gRPC :9848），Nacos 3 鉴权密钥由 scripts/init-env.sh 自动生成",
+        "en": "Discovery endpoint 127.0.0.1:8848 (gRPC :9848); Nacos 3 auth token auto-generated by scripts/init-env.sh"
+      },
+      "ports": [8848, 9848, 8849],
+      "dockerImages": ["nacos/nacos-server:v3.0.3"],
+      "ramHint": "~512 MB"
     }
   ],
   "fields": {
@@ -1337,6 +1485,7 @@
     "database": "postgresql",
     "modules": [],
     "starters": ["web", "i18n", "trace", "observability", "doc"],
+    "infraServices": [],
     "includeApp": false,
     "appOptions": {
       "appName": "Mugsun App",

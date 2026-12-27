@@ -38,6 +38,8 @@ public class GenerateRequest {
 
 	private List<String> starters;
 
+	private List<String> infraServices;
+
 	private Boolean includeApp;
 
 	private AppOptions appOptions;
@@ -154,6 +156,14 @@ public class GenerateRequest {
 
 	public void setStarters(List<String> starters) {
 		this.starters = starters;
+	}
+
+	public List<String> getInfraServices() {
+		return this.infraServices;
+	}
+
+	public void setInfraServices(List<String> infraServices) {
+		this.infraServices = infraServices;
 	}
 
 	public Boolean getIncludeApp() {

@@ -137,6 +137,8 @@ class ConcurrencyGuardAndErrorSecurityTests {
 				post("/api/v1/preview").contentType(MediaType.APPLICATION_JSON).content("{\"projectType\":\"cloud\"}"),
 				post("/api/v1/preview").contentType(MediaType.APPLICATION_JSON).content("{\"projectType\":\"backend\",\"modules\":[\"nope\"]}"),
 				post("/api/v1/preview").contentType(MediaType.APPLICATION_JSON).content("{\"projectType\":\"starter-service\",\"starters\":[\"nope\"]}"),
+				post("/api/v1/preview").contentType(MediaType.APPLICATION_JSON).content("{\"projectType\":\"starter-service\",\"infraServices\":[\"nope\"]}"),
+				post("/api/v1/preview").contentType(MediaType.APPLICATION_JSON).content("{\"projectType\":\"starter-service\",\"infraServices\":[\"minio\"]}"),
 				post("/api/v1/preview").contentType(MediaType.APPLICATION_JSON).content("{\"projectType\":\"starter-service\",\"modules\":[\"gis\"]}"),
 				post("/api/v1/preview").contentType(MediaType.APPLICATION_JSON).content("{\"projectType\":\"backend\"}"),
 				post("/api/v1/generate/prepare").contentType(MediaType.APPLICATION_JSON).content("{\"projectType\":\"fullstack\"}"),

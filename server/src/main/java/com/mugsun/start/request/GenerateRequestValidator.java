@@ -16,6 +16,7 @@ import com.mugsun.start.catalog.CatalogModels.Catalog;
 import com.mugsun.start.catalog.CatalogModels.CatalogDefaults;
 import com.mugsun.start.catalog.CatalogModels.DatabaseSpec;
 import com.mugsun.start.catalog.CatalogModels.FieldRuleSpec;
+import com.mugsun.start.catalog.CatalogModels.InfraServiceSpec;
 import com.mugsun.start.catalog.CatalogModels.ProjectTypeSpec;
 import com.mugsun.start.catalog.CatalogRepository;
 import com.mugsun.start.request.ResolvedGenerateRequest.ResolvedAppOptions;
@@ -207,7 +208,44 @@ public class GenerateRequestValidator {
 				.toList();
 		}
 
-		// 9. AppOptions validation (when mobile-app or includeApp=true)
+		// 9. Delivery options (resolved before infraServices so dockerCompose=false guard is exact)
+		ResolvedDeliveryOptions delivery = resolveDeliveryOptions(req.getDeliveryOptions(), def.deliveryOptions());
+
+		// 10. InfraServices validation
+		List<String> providedInfra = normalizeList(req.getInfraServices());
+		if (!providedInfra.isEmpty()) {
+			if (!projectType.supportsInfraServices()) {
+				throw new MugsunRequestException(ErrorCode.OPTION_NOT_APPLICABLE,
+						List.of(new FieldProblem("infraServices", "notApplicable")));
+			}
+			List<FieldProblem> unknownInfra = new ArrayList<>();
+			for (String id : providedInfra) {
+				if (catalog.infraService(id) == null) {
+					unknownInfra.add(new FieldProblem("infraServices", "unknown", id));
+				}
+			}
+			if (!unknownInfra.isEmpty()) {
+				throw new MugsunRequestException(ErrorCode.UNKNOWN_INFRA_SERVICE, unknownInfra);
+			}
+			if (projectType.supportsDeliveryOptions() && !delivery.dockerCompose()) {
+				throw new MugsunRequestException(ErrorCode.OPTION_NOT_APPLICABLE,
+						List.of(new FieldProblem("infraServices", "notApplicable")));
+			}
+			for (String id : providedInfra) {
+				InfraServiceSpec spec = catalog.infraService(id);
+				boolean typeAllowed = spec.projectTypes().contains(projectType.id());
+				boolean startersSatisfied = spec.requiresStarters().stream().allMatch(starters::contains);
+				if (!typeAllowed || !startersSatisfied) {
+					throw new MugsunRequestException(ErrorCode.OPTION_NOT_APPLICABLE,
+							List.of(new FieldProblem("infraServices", "notApplicable", id)));
+				}
+			}
+		}
+		List<String> orderedInfra = catalog.infraServices().keySet().stream()
+			.filter(providedInfra::contains)
+			.toList();
+
+		// 11. AppOptions validation (when mobile-app or includeApp=true)
 		boolean needsApp = isMobileOnly || includeApp;
 		if (needsApp) {
 			validateAppOptions(catalog, appOptions, problems);
@@ -219,11 +257,9 @@ public class GenerateRequestValidator {
 			throw new MugsunRequestException(code, problems);
 		}
 
-		// 10. Delivery options
-		ResolvedDeliveryOptions delivery = resolveDeliveryOptions(req.getDeliveryOptions(), def.deliveryOptions());
-
-		// 11. Compute non-blocking warnings (§3.4)
-		List<GenerationWarning> warnings = computeWarnings(projectType, database, orderedModules, starters);
+		// 12. Compute non-blocking warnings (§3.4)
+		List<GenerationWarning> warnings = computeWarnings(projectType, database, orderedModules, starters,
+				orderedInfra, artifactId);
 
 		return new ResolvedGenerateRequest(
 				projectType,
@@ -238,6 +274,7 @@ public class GenerateRequestValidator {
 				database,
 				orderedModules,
 				starters,
+				orderedInfra,
 				includeApp,
 				appOptions,
 				delivery,
@@ -528,7 +565,7 @@ public class GenerateRequestValidator {
 	}
 
 	private static List<GenerationWarning> computeWarnings(ProjectTypeSpec projectType, DatabaseSpec database,
-			List<String> modules, List<String> starters) {
+			List<String> modules, List<String> starters, List<String> infraServices, String artifactId) {
 		List<GenerationWarning> warnings = new ArrayList<>();
 		boolean isPlatform = "fullstack".equals(projectType.id()) || "backend".equals(projectType.id());
 		if (isPlatform && database != null) {
@@ -586,6 +623,32 @@ public class GenerateRequestValidator {
 						"测试配置已自动关闭 Nacos 服务发现与 Sentinel，确保无注册中心环境下 mvn test 稳定通过。",
 						"Nacos discovery and Sentinel are disabled in application-test.yml so mvn test passes without a running registry."));
 			}
+		}
+		if (infraServices.contains("powerjob")) {
+			warnings.add(GenerationWarning.of(
+					"POWERJOB_APP_INIT_REQUIRED",
+					"info",
+					"infraServices",
+					"已编排 PowerJob 5（:7700）并仅在本地开发段开启 Worker 与延迟建连（不会阻塞启动）；请首次访问 http://127.0.0.1:7700 或在管理台「任务服务」登记应用名 "
+							+ artifactId + "。",
+					"PowerJob 5 (:7700) is included with local-dev Worker lazy connect enabled so startup never blocks; register app "
+							+ artifactId + " at http://127.0.0.1:7700 or via Admin Job Servers."));
+		}
+		if (infraServices.contains("minio")) {
+			warnings.add(GenerationWarning.of(
+					"MINIO_ADMIN_ENABLE_REQUIRED",
+					"info",
+					"infraServices",
+					"已编排 RustFS 对象存储（S3 / MinIO 兼容，API :9000 / 控制台 :9001/rustfs/console/index.html）、自动建桶 mugsun 并预放行本地开发探测白名单；默认存储仍保留本地磁盘，请在管理台「存储配置」新增并启用切换上传。",
+					"RustFS (S3 / MinIO-compatible on :9000, console :9001/rustfs/console/index.html) auto-creates bucket mugsun and whitelists local dev probe hosts; default storage stays local disk until enabled in Admin Storage Settings."));
+		}
+		if (infraServices.contains("observability")) {
+			warnings.add(GenerationWarning.of(
+					"OBSERVABILITY_MEMORY_NOTICE",
+					"info",
+					"infraServices",
+					"已引入 5 容器可观测套件（Grafana :3000 / Prometheus / Tempo / Loki / Alloy，约占 1.5 GB 内存），scripts/init-env.sh 会自动生成 Grafana 口令；Prometheus 抓取应用指标需按 prometheus.yml 配置监控令牌。",
+					"Includes the 5-container observability stack (~1.5 GB RAM; Grafana :3000 password generated by scripts/init-env.sh). Traces and logs work immediately; Prometheus app scraping requires a bearer token per prometheus.yml."));
 		}
 		return List.copyOf(warnings);
 	}

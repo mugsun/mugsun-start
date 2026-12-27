@@ -11,6 +11,7 @@ import java.util.regex.Pattern;
 import com.mugsun.start.catalog.CatalogModels.Catalog;
 import com.mugsun.start.catalog.CatalogModels.DatabaseSpec;
 import com.mugsun.start.catalog.CatalogModels.DriverDependencySpec;
+import com.mugsun.start.catalog.CatalogModels.InfraServiceSpec;
 import com.mugsun.start.catalog.CatalogModels.ModuleSpec;
 import com.mugsun.start.catalog.CatalogRepository;
 import com.mugsun.start.model.VirtualProject;
@@ -33,6 +34,8 @@ import org.springframework.stereotype.Component;
 public class BootPlatformSlicer {
 
 	private static final Pattern MODULES_BLOCK = Pattern.compile("<modules>[\\s\\S]*?</modules>");
+
+	private static final Pattern COMPOSE_TOP_LEVEL_NAME = Pattern.compile("(?m)^name:\\s*[^\\r\\n]*\\r?\\n?");
 
 	private static final Set<String> UPSTREAM_META_FILES = Set.of(
 			"AGENTS.md",
@@ -59,7 +62,8 @@ public class BootPlatformSlicer {
 				&& !"docs/demo/readonly-endpoints.md".equals(rel)) {
 			return true;
 		}
-		if (rel.startsWith("deploy/demo/") || rel.startsWith(".github/")) {
+		if (rel.startsWith("deploy/demo/") || rel.startsWith(".github/")
+				|| rel.startsWith("docker/full/") || rel.startsWith("docker/postgres/")) {
 			return true;
 		}
 		return "docker-compose.demo.yml".equals(rel)
@@ -160,6 +164,15 @@ public class BootPlatformSlicer {
 			project.addKeyFile(initScriptPath);
 		}
 
+		// 7.5 若启用可观测套件，剥离上游 compose 顶层 name: 以便根 docker-compose.yml include 干净合并
+		if (req.deliveryOptions().dockerCompose() && req.hasInfraService("observability")) {
+			String obsComposePath = prefix + "deploy/observability/docker-compose.observability.yml";
+			String obsCompose = project.readText(obsComposePath);
+			if (obsCompose != null) {
+				project.putText(obsComposePath, stripTopLevelComposeName(obsCompose));
+			}
+		}
+
 		// 8. 清理上游自带的冗余编排/CI 文件并按 deliveryOptions 定制
 		if (standaloneRoot) {
 			project.remove(prefix + "docker-compose.demo.yml");
@@ -167,9 +180,13 @@ public class BootPlatformSlicer {
 			project.removeDirectory(prefix + ".github");
 
 			if (req.deliveryOptions().dockerCompose()) {
-				project.putText(prefix + "docker-compose.yml", buildBackendDockerCompose(req, db));
-				project.putText(prefix + ".env.example", buildBackendEnvExample(db));
+				project.putText(prefix + "docker-compose.yml", buildBackendDockerCompose(req, db, prefix));
+				project.putText(prefix + ".env.example", buildBackendEnvExample(req, db));
+				addComposeInfraSupportFiles(req, db, project);
 				project.addKeyFile(prefix + "docker-compose.yml");
+				if (!req.infraServices().isEmpty()) {
+					project.addKeyFile(prefix + ".env.example");
+				}
 			}
 			else {
 				project.remove(prefix + "docker-compose.yml");
@@ -188,7 +205,8 @@ public class BootPlatformSlicer {
 			project.addKeyFile(prefix + "README.md");
 		}
 		else {
-			// 多仓模式（fullstack / backend+app）由根编排统一提供 docker-compose / CI / README
+			// 多仓模式（fullstack / backend+app）由根编排统一提供 docker-compose / CI / README，必须移除上游残留子目录 compose
+			project.remove(prefix + "docker-compose.yml");
 			project.removeDirectory(prefix + ".github");
 			if (!req.deliveryOptions().dockerfile()) {
 				project.remove(prefix + "Dockerfile");
@@ -609,6 +627,58 @@ public class BootPlatformSlicer {
 				sb.append("    enabled: ${MUGSUN_TRACK_ENABLED:false}\n");
 			}
 		}
+
+		// Doc 2：仅在勾选本地第三方容器时输出，且严格限定 !test & !prod，杜绝开发态配置泄漏到生产环境
+		if (!req.infraServices().isEmpty()) {
+			boolean hasMinio = req.hasInfraService("minio");
+			boolean hasPowerJob = req.hasInfraService("powerjob");
+			boolean hasObservability = req.hasInfraService("observability");
+			boolean hasMailpit = req.hasInfraService("mailpit");
+
+			sb.append("\n---\n");
+			sb.append("# 本地开发第三方容器联动配置（仅在非 test 且非 prod profile 下生效，绝不泄漏至生产环境）\n");
+			sb.append("spring:\n");
+			sb.append("  config:\n");
+			sb.append("    activate:\n");
+			sb.append("      on-profile: \"!test & !prod\"\n");
+			if (hasMailpit) {
+				sb.append("  mail:\n");
+				sb.append("    host: ${SMTP_HOST:127.0.0.1}\n");
+				sb.append("    port: ${SMTP_PORT:1025}\n");
+				sb.append("    username: ${SMTP_USERNAME:dev@mugsun.local}\n");
+				sb.append("    password: ${SMTP_PASSWORD:mailpit-dev}\n");
+			}
+			if (hasPowerJob) {
+				sb.append("\npowerjob:\n");
+				sb.append("  worker:\n");
+				sb.append("    enabled: ${POWERJOB_ENABLED:true}\n");
+				sb.append("    app-name: ${POWERJOB_APP_NAME:").append(req.artifactId()).append("}\n");
+				sb.append("    server-address: ${POWERJOB_SERVER:${POWERJOB_SERVER_ADDRESS:127.0.0.1:7700}}\n");
+				sb.append("    # 本地开发开启延迟建连，避免未在 PowerJob UI 登记应用前阻塞后端启动\n");
+				sb.append("    allow-lazy-connect-server: ${POWERJOB_LAZY_CONNECT:true}\n");
+			}
+			if (hasMinio || hasObservability) {
+				sb.append("\nmugsun:\n");
+				if (hasMinio) {
+					sb.append("  oss:\n");
+					sb.append("    outbound:\n");
+					sb.append("      # 仅本地开发放行本机 RustFS/MinIO 探测，保持默认本地存储平台不变\n");
+					sb.append("      allow-hosts:\n");
+					sb.append("        - localhost\n");
+					sb.append("        - 127.0.0.1\n");
+					sb.append("        - minio\n");
+					sb.append("        - rustfs\n");
+				}
+				if (hasObservability) {
+					sb.append("  log:\n");
+					sb.append("    format: ${MUGSUN_LOG_FORMAT:json}\n");
+					sb.append("  trace:\n");
+					sb.append("    otlp:\n");
+					sb.append("      enabled: ${MUGSUN_OTLP_ENABLED:true}\n");
+					sb.append("      endpoint: ${MUGSUN_OTLP_ENDPOINT:http://127.0.0.1:4318/v1/traces}\n");
+				}
+			}
+		}
 		return sb.toString();
 	}
 
@@ -667,9 +737,196 @@ public class BootPlatformSlicer {
 				""";
 	}
 
-	public static String buildBackendDockerCompose(ResolvedGenerateRequest req, DatabaseSpec db) {
+	public static String stripTopLevelComposeName(String composeYaml) {
+		if (composeYaml == null) {
+			return null;
+		}
+		return COMPOSE_TOP_LEVEL_NAME.matcher(composeYaml).replaceFirst("");
+	}
+
+	/**
+	 * 写出与根 {@code docker-compose.yml} 配套的可执行初始化脚本：
+	 * <ul>
+	 * <li>{@code scripts/init-env.sh}（0755）：幂等复制 {@code .env.example} 并为空白密钥生成本机强随机值；</li>
+	 * <li>PostgreSQL：{@code docker/postgres/init-db.sql} + {@code docker/postgres/00-init-db.sh}（0755）；</li>
+	 * <li>MySQL + {@code track}：{@code docker/mysql/01-init-track.sh}（0755）。</li>
+	 * </ul>
+	 */
+	public static void addComposeInfraSupportFiles(ResolvedGenerateRequest req, DatabaseSpec db,
+			VirtualProject project) {
+		project.putText("scripts/init-env.sh", buildInitEnvScript(), true);
+		if (db != null && "postgresql".equals(db.id())) {
+			project.putText("docker/postgres/init-db.sql", buildPostgresInitSql(req.hasModule("track")));
+			project.putText("docker/postgres/00-init-db.sh", buildPostgresInitSh(), true);
+		}
+		else if (db != null && "mysql".equals(db.id()) && req.hasModule("track")) {
+			project.putText("docker/mysql/01-init-track.sh", buildMysqlTrackInitSh(), true);
+		}
+	}
+
+	public static String buildInitEnvScript() {
+		return """
+				#!/usr/bin/env bash
+				# 幂等初始化本地 .env 密钥文件：若 .env 不存在则从 .env.example 复制，
+				# 仅为空白口令/密钥项生成本机强随机值，已填写的项原样保留。
+				set -euo pipefail
+
+				SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+				ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+				ENV_EXAMPLE="${ROOT_DIR}/.env.example"
+				ENV_FILE="${ROOT_DIR}/.env"
+
+				if [ ! -f "${ENV_EXAMPLE}" ]; then
+				  echo "Missing ${ENV_EXAMPLE}" >&2
+				  exit 1
+				fi
+
+				if [ ! -f "${ENV_FILE}" ]; then
+				  cp "${ENV_EXAMPLE}" "${ENV_FILE}"
+				fi
+
+				rand_hex() {
+				  local bytes="$1"
+				  if command -v openssl >/dev/null 2>&1; then
+				    openssl rand -hex "${bytes}"
+				  elif command -v python3 >/dev/null 2>&1; then
+				    python3 -c "import secrets; print(secrets.token_hex(${bytes}))"
+				  else
+				    LC_ALL=C tr -dc 'a-f0-9' </dev/urandom | head -c "$((bytes * 2))"
+				    printf '\\n'
+				  fi
+				}
+
+				rand_b64_32() {
+				  if command -v openssl >/dev/null 2>&1; then
+				    openssl rand -base64 32 | tr -d '\\r\\n'
+				  elif command -v python3 >/dev/null 2>&1; then
+				    python3 -c "import base64, secrets; print(base64.b64encode(secrets.token_bytes(32)).decode())"
+				  else
+				    head -c 32 /dev/urandom | base64 | tr -d '\\r\\n'
+				  fi
+				}
+
+				TMP_FILE="$(mktemp "${ENV_FILE}.tmp.XXXXXX")"
+				trap 'rm -f "${TMP_FILE}"' EXIT
+				FILLED=""
+
+				while IFS= read -r line || [ -n "${line}" ]; do
+				  case "${line}" in
+				    MUGSUN_API_KEY=)
+				      val="$(rand_hex 16)"
+				      printf 'MUGSUN_API_KEY=%s\\n' "${val}" >> "${TMP_FILE}"
+				      FILLED="${FILLED} MUGSUN_API_KEY"
+				      ;;
+				    NACOS_AUTH_TOKEN=)
+				      val="$(rand_b64_32)"
+				      printf 'NACOS_AUTH_TOKEN=%s\\n' "${val}" >> "${TMP_FILE}"
+				      FILLED="${FILLED} NACOS_AUTH_TOKEN"
+				      ;;
+				    NACOS_AUTH_IDENTITY_KEY=)
+				      printf 'NACOS_AUTH_IDENTITY_KEY=mugsun_dev_id\\n' >> "${TMP_FILE}"
+				      FILLED="${FILLED} NACOS_AUTH_IDENTITY_KEY"
+				      ;;
+				    MUGSUN_DB_PASSWORD=|MUGSUN_POSTGRES_SUPER_PASSWORD=|MUGSUN_DB_ROOT_PASSWORD=|MUGSUN_REDIS_PASSWORD=|MUGSUN_MINIO_ROOT_PASSWORD=|MUGSUN_GRAFANA_PASSWORD=|POWERJOB_OPENAPI_PASSWORD=|DB_PASSWORD=|DB_ROOT_PASSWORD=|REDIS_PASSWORD=|NACOS_AUTH_IDENTITY_VALUE=)
+				      key="${line%=}"
+				      val="$(rand_hex 12)"
+				      printf '%s=%s\\n' "${key}" "${val}" >> "${TMP_FILE}"
+				      FILLED="${FILLED} ${key}"
+				      ;;
+				    *)
+				      printf '%s\\n' "${line}" >> "${TMP_FILE}"
+				      ;;
+				  esac
+				done < "${ENV_FILE}"
+
+				mv "${TMP_FILE}" "${ENV_FILE}"
+				chmod 600 "${ENV_FILE}"
+				trap - EXIT
+
+				if [ -n "${FILLED}" ]; then
+				  echo "Initialized local secrets in .env:${FILLED}"
+				else
+				  echo ".env already initialized (existing secrets preserved)."
+				fi
+				""";
+	}
+
+	private static String buildPostgresInitSql(boolean includeTrackDb) {
 		StringBuilder sb = new StringBuilder();
-		sb.append("# ").append(req.name()).append(" 本地开发基础设施（所有端口仅绑定 127.0.0.1）\n");
+		sb.append("-- Mugsun 首次部署数据库初始化（PostgreSQL，幂等，由 00-init-db.sh 经 psql -v 安全注入 db_pass）\n");
+		sb.append("SELECT format('CREATE USER mugsun WITH PASSWORD %L', :'db_pass')\n");
+		sb.append("WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'mugsun')\\gexec\n\n");
+		sb.append("SELECT 'CREATE DATABASE mugsun OWNER mugsun'\n");
+		sb.append("WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'mugsun')\\gexec\n");
+		if (includeTrackDb) {
+			sb.append("SELECT 'CREATE DATABASE mugsun_track OWNER mugsun'\n");
+			sb.append("WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'mugsun_track')\\gexec\n");
+		}
+		sb.append("\nALTER USER mugsun CREATEDB;\n");
+		return sb.toString();
+	}
+
+	private static String buildPostgresInitSh() {
+		return """
+				#!/usr/bin/env bash
+				# Mugsun 数据库初始化（仅 PostgreSQL 容器首次启动、数据卷为空时执行）
+				set -euo pipefail
+
+				: "${MUGSUN_DB_PASSWORD:?必须设置 MUGSUN_DB_PASSWORD（应用账号 mugsun 的密码）}"
+
+				psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \\
+				  -v db_pass="$MUGSUN_DB_PASSWORD" -f /initdb/init-db.sql
+
+				psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname mugsun \\
+				  -c "CREATE EXTENSION IF NOT EXISTS postgis"
+
+				psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname mugsun \\
+				  -c "CREATE EXTENSION IF NOT EXISTS vector"
+
+				echo ">> mugsun 数据库初始化完成（含 PostGIS 与 pgvector）"
+				""";
+	}
+
+	private static String buildMysqlTrackInitSh() {
+		return """
+				#!/usr/bin/env bash
+				# 为埋点模块预建 mugsun_track 数据库并授予应用账号权限（仅首次空卷初始化执行）
+				set -euo pipefail
+
+				APP_USER="${MYSQL_USER:-mugsun}"
+				case "${APP_USER}" in
+				  ''|*[!A-Za-z0-9_.-]*)
+				    echo "Invalid MYSQL_USER: ${APP_USER}" >&2
+				    exit 1
+				    ;;
+				esac
+
+				MYSQL_PWD="${MYSQL_ROOT_PASSWORD}" mysql -u root <<-EOSQL
+				  CREATE DATABASE IF NOT EXISTS \\`mugsun_track\\`
+				    DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+				  GRANT ALL PRIVILEGES ON \\`mugsun_track\\`.* TO '${APP_USER}'@'%';
+				  FLUSH PRIVILEGES;
+				EOSQL
+				""";
+	}
+
+	public static String buildBackendDockerCompose(ResolvedGenerateRequest req, DatabaseSpec db,
+			String backendPrefix) {
+		String prefix = (backendPrefix == null) ? "" : backendPrefix;
+		boolean hasMinio = req.hasInfraService("minio");
+		boolean hasPowerJob = req.hasInfraService("powerjob");
+		boolean hasObservability = req.hasInfraService("observability");
+		boolean hasMailpit = req.hasInfraService("mailpit");
+
+		StringBuilder sb = new StringBuilder();
+		sb.append("# ").append(req.name())
+			.append(" 本地开发基础设施（所有端口仅绑定 127.0.0.1；首次启动请先执行 ./scripts/init-env.sh）\n");
+		if (hasObservability) {
+			sb.append("include:\n");
+			sb.append("  - path: ").append(prefix).append("deploy/observability/docker-compose.observability.yml\n");
+			sb.append("    env_file:\n");
+			sb.append("      - .env\n\n");
+		}
 		sb.append("services:\n");
 		if (db != null && "postgresql".equals(db.id())) {
 			sb.append("""
@@ -684,11 +941,13 @@ public class BootPlatformSlicer {
 					      - "127.0.0.1:${MUGSUN_DB_PORT:-5432}:5432"
 					    volumes:
 					      - pg-data:/var/lib/postgresql/data
+					      - ./docker/postgres/init-db.sql:/initdb/init-db.sql:ro
+					      - ./docker/postgres/00-init-db.sh:/docker-entrypoint-initdb.d/00-init-db.sh:ro
 					    healthcheck:
-					      test: ["CMD-SHELL", "pg_isready -U postgres"]
+					      test: ["CMD-SHELL", "pg_isready -U postgres -d mugsun"]
 					      interval: 5s
 					      timeout: 5s
-					      retries: 10
+					      retries: 15
 					""".formatted(req.artifactId()));
 		}
 		else if (db != null && "mysql".equals(db.id())) {
@@ -706,12 +965,17 @@ public class BootPlatformSlicer {
 					      - "127.0.0.1:${MUGSUN_DB_PORT:-3306}:3306"
 					    volumes:
 					      - mysql-data:/var/lib/mysql
+					""".formatted(req.artifactId()));
+			if (req.hasModule("track")) {
+				sb.append("      - ./docker/mysql/01-init-track.sh:/docker-entrypoint-initdb.d/01-init-track.sh:ro\n");
+			}
+			sb.append("""
 					    healthcheck:
 					      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
 					      interval: 5s
 					      timeout: 5s
 					      retries: 15
-					""".formatted(req.artifactId()));
+					""");
 		}
 		else if (db != null) {
 			sb.append("  # 当前所选数据库为 ").append(db.name().zh())
@@ -722,6 +986,8 @@ public class BootPlatformSlicer {
 				    image: redis:7-alpine
 				    container_name: %s-redis
 				    command: ["redis-server", "--requirepass", "${MUGSUN_REDIS_PASSWORD:?请设置 MUGSUN_REDIS_PASSWORD}"]
+				    environment:
+				      MUGSUN_REDIS_PASSWORD: ${MUGSUN_REDIS_PASSWORD:?请设置 MUGSUN_REDIS_PASSWORD}
 				    ports:
 				      - "127.0.0.1:${MUGSUN_REDIS_PORT:-6379}:6379"
 				    healthcheck:
@@ -730,17 +996,119 @@ public class BootPlatformSlicer {
 				      timeout: 3s
 				      retries: 10
 				""".formatted(req.artifactId()));
+
+		if (hasMinio) {
+			sb.append("""
+
+					  minio:
+					    # Apache 2.0 RustFS（S3v4 / MinIO 协议兼容，原生支持 amd64/arm64）
+					    image: ${MUGSUN_OSS_IMAGE:-rustfs/rustfs:1.1.0}
+					    container_name: %s-minio
+					    command: ["/data"]
+					    environment:
+					      RUSTFS_ACCESS_KEY: ${MUGSUN_MINIO_ROOT_USER:-mugsunadmin}
+					      RUSTFS_SECRET_KEY: ${MUGSUN_MINIO_ROOT_PASSWORD:?请设置 MUGSUN_MINIO_ROOT_PASSWORD}
+					      RUSTFS_CONSOLE_ENABLE: "true"
+					      RUSTFS_CONSOLE_ADDRESS: ":9001"
+					    ports:
+					      - "127.0.0.1:${MUGSUN_MINIO_API_PORT:-9000}:9000"
+					      - "127.0.0.1:${MUGSUN_MINIO_CONSOLE_PORT:-9001}:9001"
+					    volumes:
+					      - minio-data:/data
+					    healthcheck:
+					      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/health || exit 1"]
+					      interval: 5s
+					      timeout: 5s
+					      retries: 15
+
+					  minio-init:
+					    image: ${MUGSUN_OSS_IMAGE:-rustfs/rustfs:1.1.0}
+					    depends_on:
+					      minio:
+					        condition: service_healthy
+					    environment:
+					      MUGSUN_MINIO_ROOT_USER: ${MUGSUN_MINIO_ROOT_USER:-mugsunadmin}
+					      MUGSUN_MINIO_ROOT_PASSWORD: ${MUGSUN_MINIO_ROOT_PASSWORD:?请设置 MUGSUN_MINIO_ROOT_PASSWORD}
+					      MUGSUN_MINIO_BUCKET: ${MUGSUN_MINIO_BUCKET:-mugsun}
+					    entrypoint: ["/bin/sh", "-c"]
+					    command:
+					      - |
+					        code="$$(curl -sS -o /dev/null -w '%%{http_code}' -X PUT --aws-sigv4 'aws:amz:us-east-1:s3' --user "$$MUGSUN_MINIO_ROOT_USER:$$MUGSUN_MINIO_ROOT_PASSWORD" "http://minio:9000/$$MUGSUN_MINIO_BUCKET")"
+					        [ "$$code" = "200" ] || [ "$$code" = "409" ]
+					    restart: "no"
+					""".formatted(req.artifactId()));
+		}
+
+		if (hasPowerJob) {
+			sb.append("""
+
+					  powerjob-server:
+					    # 单机 H2 持久化开发模式（无需额外部署 MySQL，支持任意主库方言）
+					    image: ${MUGSUN_POWERJOB_IMAGE:-powerjob/powerjob-server:5.1.0}
+					    container_name: %s-powerjob
+					    environment:
+					      TZ: ${MUGSUN_TZ:-Asia/Shanghai}
+					      JVMOPTIONS: "-Xms256m -Xmx512m"
+					      PARAMS: "--spring.profiles.active=product --spring.datasource.core.driver-class-name=org.h2.Driver --spring.datasource.core.jdbc-url=jdbc:h2:file:/root/powerjob/server/h2/powerjob_server_db;DB_CLOSE_DELAY=-1 --spring.datasource.core.username=sa --spring.datasource.core.password= --oms.mongodb.enable=false"
+					    ports:
+					      - "127.0.0.1:${MUGSUN_POWERJOB_PORT:-7700}:7700"
+					      - "127.0.0.1:${MUGSUN_POWERJOB_AKKA_PORT:-10086}:10086"
+					      - "127.0.0.1:${MUGSUN_POWERJOB_HTTP_PORT:-10010}:10010"
+					    volumes:
+					      - powerjob-data:/root/powerjob/server
+					    healthcheck:
+					      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:7700/"]
+					      interval: 10s
+					      timeout: 5s
+					      start_period: 40s
+					      retries: 15
+					""".formatted(req.artifactId()));
+		}
+
+		if (hasMailpit) {
+			sb.append("""
+
+					  mailpit:
+					    image: ${MUGSUN_MAILPIT_IMAGE:-axllent/mailpit:v1.24}
+					    container_name: %s-mailpit
+					    environment:
+					      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+					      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+					    ports:
+					      - "127.0.0.1:${MUGSUN_MAILPIT_UI_PORT:-8025}:8025"
+					      - "127.0.0.1:${MUGSUN_MAILPIT_SMTP_PORT:-1025}:1025"
+					    healthcheck:
+					      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8025/livez || exit 1"]
+					      interval: 5s
+					      timeout: 3s
+					      retries: 10
+					""".formatted(req.artifactId()));
+		}
+
+		List<String> volumes = new ArrayList<>();
 		if (db != null && "postgresql".equals(db.id())) {
-			sb.append("\nvolumes:\n  pg-data:\n");
+			volumes.add("pg-data");
 		}
 		else if (db != null && "mysql".equals(db.id())) {
-			sb.append("\nvolumes:\n  mysql-data:\n");
+			volumes.add("mysql-data");
+		}
+		if (hasMinio) {
+			volumes.add("minio-data");
+		}
+		if (hasPowerJob) {
+			volumes.add("powerjob-data");
+		}
+		if (!volumes.isEmpty()) {
+			sb.append("\nvolumes:\n");
+			for (String v : volumes) {
+				sb.append("  ").append(v).append(":\n");
+			}
 		}
 		return sb.toString();
 	}
 
-	public static String buildBackendEnvExample(DatabaseSpec db) {
-		StringBuilder sb = new StringBuilder("# 复制为 .env 并填写本地口令（切勿提交真实密码）\n");
+	public static String buildBackendEnvExample(ResolvedGenerateRequest req, DatabaseSpec db) {
+		StringBuilder sb = new StringBuilder("# 首次启动可执行 ./scripts/init-env.sh 自动生成 .env 与本机随机口令（切勿提交真实密码）\n");
 		if (db != null) {
 			sb.append("MUGSUN_DB_HOST=localhost\n");
 			sb.append("MUGSUN_DB_PORT=").append(db.defaultPort()).append('\n');
@@ -760,7 +1128,63 @@ public class BootPlatformSlicer {
 		sb.append("MUGSUN_REDIS_HOST=localhost\n");
 		sb.append("MUGSUN_REDIS_PORT=6379\n");
 		sb.append("MUGSUN_REDIS_PASSWORD=\n");
+
+		if (req.hasInfraService("minio")) {
+			sb.append("\n# RustFS 本地对象存储（S3 / MinIO 兼容；API :9000 / 控制台 :9001/rustfs/console/index.html）\n");
+			sb.append("MUGSUN_MINIO_ROOT_USER=mugsunadmin\n");
+			sb.append("MUGSUN_MINIO_ROOT_PASSWORD=\n");
+			sb.append("MUGSUN_MINIO_BUCKET=mugsun\n");
+		}
+		if (req.hasInfraService("powerjob")) {
+			sb.append("\n# PowerJob 5 本地调度服务（控制台 :7700）\n");
+			sb.append("POWERJOB_ENABLED=true\n");
+			sb.append("POWERJOB_SERVER=127.0.0.1:7700\n");
+			sb.append("POWERJOB_APP_NAME=").append(req.artifactId()).append('\n');
+			sb.append("POWERJOB_OPENAPI_PASSWORD=\n");
+		}
+		if (req.hasInfraService("observability")) {
+			sb.append("\n# 全栈可观测套件（Grafana :3000 / Prometheus :9090 / Tempo :4318 / Loki :3100）\n");
+			sb.append("MUGSUN_GRAFANA_USER=admin\n");
+			sb.append("MUGSUN_GRAFANA_PASSWORD=\n");
+			sb.append("MUGSUN_OTLP_ENABLED=true\n");
+			sb.append("MUGSUN_OTLP_ENDPOINT=http://127.0.0.1:4318/v1/traces\n");
+			sb.append("MUGSUN_LOG_FORMAT=json\n");
+		}
+		if (req.hasInfraService("mailpit")) {
+			sb.append("\n# Mailpit 本地邮件调试（Web 收件箱 :8025 / SMTP :1025）\n");
+			sb.append("SMTP_HOST=127.0.0.1\n");
+			sb.append("SMTP_PORT=1025\n");
+			sb.append("SMTP_USERNAME=dev@mugsun.local\n");
+			sb.append("SMTP_PASSWORD=mailpit-dev\n");
+		}
 		return sb.toString();
+	}
+
+	public static void appendInfraReadmeSection(StringBuilder sb, ResolvedGenerateRequest req, Catalog catalog) {
+		sb.append("\n## 本地服务与第三方集成说明\n\n");
+		if (req.infraServices().isEmpty()) {
+			sb.append("- **当前 Docker Compose 服务**：仅包含默认数据库（PG/MySQL）与 Redis；")
+				.append("对象存储默认使用本地磁盘，PowerJob Worker 默认关闭。\n");
+		}
+		else {
+			sb.append("| 本地容器服务 | 控制台 / 访问地址 | 说明 |\n");
+			sb.append("| --- | --- | --- |\n");
+			for (String id : req.infraServices()) {
+				InfraServiceSpec spec = catalog.infraService(id);
+				if (spec == null) {
+					continue;
+				}
+				String note = spec.consoleNote().zh();
+				if ("powerjob".equals(id)) {
+					note = "首次访问或在管理台「任务服务」登记应用 `" + req.artifactId() + "`；本地开发已开启延迟建连";
+				}
+				sb.append("| ").append(spec.name().zh())
+					.append(" | `").append(spec.consoleUrl()).append("` | ")
+					.append(note).append(" |\n");
+			}
+		}
+		sb.append("\n> **说明**：短信（SMS4J）、云对象存储（阿里云/腾讯云/华为云/七牛/RustFS/S3）、社交登录（JustAuth）")
+			.append("与外部大模型 API 均已内置 Java 适配代码，无需额外部署容器，按需在管理台配置凭据即可启用。\n");
 	}
 
 	private static String buildBackendCiYml(String bizArtifactId) {
@@ -799,16 +1223,27 @@ public class BootPlatformSlicer {
 		sb.append("- **数据库方言**：").append(db != null ? db.name().zh() : "PostgreSQL").append('\n');
 		sb.append("- **已选可选模块**：").append(req.modules().isEmpty() ? "仅核心基座（core）"
 				: String.join(", ", req.modules())).append('\n');
+		sb.append("- **本地容器服务**：").append(req.infraServices().isEmpty() ? "默认基础设施（DB + Redis）"
+				: String.join(", ", req.infraServices())).append('\n');
 		sb.append("- **底层框架版本**：`mugsun-boot` ").append(catalog.platform().bootVersion())
 			.append("（JDK ").append(catalog.platform().javaVersion())
 			.append(" / Spring Boot ").append(catalog.platform().springBootVersion()).append("）\n\n");
 		sb.append("## 快速验证\n\n```bash\n");
+		if (req.deliveryOptions().dockerCompose()) {
+			sb.append("./scripts/init-env.sh && docker compose up -d\n");
+		}
 		if (db != null && db.initScriptRequired()) {
 			sb.append("# 首次启动前请先执行方言基线初始化脚本\n./scripts/init-db.sh\n\n");
 		}
 		sb.append("./mvnw -B -pl ").append(bizArtifactId).append(",mugsun-boot-server -am test-compile\n");
 		sb.append("./mvnw -B -pl ").append(bizArtifactId).append(" test\n");
-		sb.append("./mvnw -B -pl mugsun-boot-server -am spring-boot:run\n```\n");
+		if (req.deliveryOptions().dockerCompose()) {
+			sb.append("set -a && source .env && set +a && ./mvnw -pl mugsun-boot-server -am spring-boot:run\n```\n");
+		}
+		else {
+			sb.append("./mvnw -pl mugsun-boot-server -am spring-boot:run\n```\n");
+		}
+		appendInfraReadmeSection(sb, req, catalog);
 		if (!req.warnings().isEmpty()) {
 			sb.append("\n## 重要提示\n\n");
 			for (var w : req.warnings()) {

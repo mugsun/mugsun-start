@@ -46,7 +46,9 @@ public class StarterAppGenerator {
 		boolean hasTestStarter = req.hasStarter("test");
 		boolean needsTestH2 = hasMybatis || hasTestStarter;
 		boolean hasCache = req.hasStarter("cache");
+		boolean needsRedis = hasCache || req.hasStarter("lock") || req.hasStarter("mq");
 		boolean hasCloud = req.hasStarter("cloud");
+		boolean hasNacos = req.hasInfraService("nacos");
 
 		String pkgPath = req.packageName().replace('.', '/');
 		String appPrefix = toPascalCase(req.artifactId());
@@ -84,7 +86,7 @@ public class StarterAppGenerator {
 
 		// 5. 配置文件与可选 SQL 起步脚本
 		project.putText("src/main/resources/application.yml",
-				buildApplicationYml(req, db, needsWebMvc, hasMybatis, hasCache, hasCloud));
+				buildApplicationYml(req, db, needsWebMvc, hasMybatis, needsRedis, hasCloud));
 		project.addKeyFile("src/main/resources/application.yml");
 
 		if (hasMybatis && db != null) {
@@ -101,9 +103,13 @@ public class StarterAppGenerator {
 
 		// 7. 交付选项（docker-compose / Dockerfile / GitHub CI）
 		if (req.deliveryOptions().dockerCompose()) {
-			project.putText("docker-compose.yml", buildDockerCompose(req, db, hasMybatis, hasCache));
-			project.putText(".env.example", buildEnvExample(req, db, hasMybatis, hasCache));
+			project.putText("docker-compose.yml", buildDockerCompose(req, db, hasMybatis, needsRedis, hasNacos));
+			project.putText(".env.example", buildEnvExample(req, db, hasMybatis, needsRedis, hasNacos));
+			project.putText("scripts/init-env.sh", BootPlatformSlicer.buildInitEnvScript(), true);
 			project.addKeyFile("docker-compose.yml");
+			if (!req.infraServices().isEmpty()) {
+				project.addKeyFile(".env.example");
+			}
 		}
 		if (req.deliveryOptions().dockerfile()) {
 			project.putText("Dockerfile", buildDockerfile(req.artifactId()));
@@ -114,8 +120,16 @@ public class StarterAppGenerator {
 		}
 
 		// 8. README.md
-		project.putText("README.md", buildReadme(req, catalog, db, hasMybatis, hasCache, hasCloud));
+		project.putText("README.md", buildReadme(req, catalog, db, hasMybatis, needsRedis, hasCloud, hasNacos));
 		project.addKeyFile("README.md");
+	}
+
+	/** 判断 starter-service 的 docker-compose.yml 是否包含真实本地基础设施容器（数据库 / Redis / Nacos） */
+	public static boolean hasLocalInfraContainers(ResolvedGenerateRequest req, DatabaseSpec db) {
+		boolean hasDbContainer = req.hasStarter("mybatis") && db != null
+				&& ("postgresql".equals(db.id()) || "mysql".equals(db.id()));
+		boolean needsRedis = req.hasStarter("cache") || req.hasStarter("lock") || req.hasStarter("mq");
+		return hasDbContainer || needsRedis || req.hasInfraService("nacos");
 	}
 
 	private String buildPomXml(ResolvedGenerateRequest req, Catalog catalog, PlatformInfo platform, DatabaseSpec db,
@@ -555,9 +569,10 @@ public class StarterAppGenerator {
 	}
 
 	private static String buildDockerCompose(ResolvedGenerateRequest req, DatabaseSpec db, boolean hasMybatis,
-			boolean hasCache) {
+			boolean needsRedis, boolean hasNacos) {
 		StringBuilder sb = new StringBuilder();
-		sb.append("# ").append(req.name()).append(" 本地开发依赖编排（端口仅绑定 127.0.0.1）\n");
+		sb.append("# ").append(req.name())
+			.append(" 本地开发依赖编排（端口仅绑定 127.0.0.1；首次启动请先执行 ./scripts/init-env.sh）\n");
 		sb.append("services:\n");
 		boolean anyService = false;
 		if (hasMybatis && db != null && "postgresql".equals(db.id())) {
@@ -566,13 +581,18 @@ public class StarterAppGenerator {
 					  postgres:
 					    image: postgres:16-alpine
 					    environment:
-					      POSTGRES_DB: ${DB_NAME:mugsun}
-					      POSTGRES_USER: ${DB_USERNAME:mugsun}
+					      POSTGRES_DB: ${DB_NAME:-mugsun}
+					      POSTGRES_USER: ${DB_USERNAME:-mugsun}
 					      POSTGRES_PASSWORD: ${DB_PASSWORD:?请设置 DB_PASSWORD}
 					    ports:
 					      - "127.0.0.1:${DB_PORT:-5432}:5432"
 					    volumes:
 					      - pg-data:/var/lib/postgresql/data
+					    healthcheck:
+					      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-mugsun}"]
+					      interval: 5s
+					      timeout: 5s
+					      retries: 10
 					""");
 		}
 		else if (hasMybatis && db != null && "mysql".equals(db.id())) {
@@ -581,24 +601,63 @@ public class StarterAppGenerator {
 					  mysql:
 					    image: mysql:8.4
 					    environment:
-					      MYSQL_DATABASE: ${DB_NAME:mugsun}
-					      MYSQL_USER: ${DB_USERNAME:mugsun}
+					      MYSQL_DATABASE: ${DB_NAME:-mugsun}
+					      MYSQL_USER: ${DB_USERNAME:-mugsun}
 					      MYSQL_PASSWORD: ${DB_PASSWORD:?请设置 DB_PASSWORD}
 					      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?请设置 DB_ROOT_PASSWORD}
 					    ports:
 					      - "127.0.0.1:${DB_PORT:-3306}:3306"
 					    volumes:
 					      - mysql-data:/var/lib/mysql
+					    healthcheck:
+					      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+					      interval: 5s
+					      timeout: 5s
+					      retries: 15
 					""");
 		}
-		if (hasCache) {
+		if (needsRedis) {
 			anyService = true;
 			sb.append("""
 					  redis:
 					    image: redis:7-alpine
 					    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?请设置 REDIS_PASSWORD}"]
+					    environment:
+					      REDIS_PASSWORD: ${REDIS_PASSWORD:?请设置 REDIS_PASSWORD}
 					    ports:
 					      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+					    healthcheck:
+					      test: ["CMD-SHELL", "REDISCLI_AUTH=\\"$$REDIS_PASSWORD\\" redis-cli ping | grep -q PONG"]
+					      interval: 5s
+					      timeout: 3s
+					      retries: 10
+					""");
+		}
+		if (hasNacos) {
+			anyService = true;
+			sb.append("""
+					  nacos:
+					    image: ${MUGSUN_NACOS_IMAGE:-nacos/nacos-server:v3.0.3}
+					    environment:
+					      MODE: standalone
+					      NACOS_AUTH_TOKEN: ${NACOS_AUTH_TOKEN:?请先执行 ./scripts/init-env.sh 生成 32 字节 Base64 密钥}
+					      NACOS_AUTH_IDENTITY_KEY: ${NACOS_AUTH_IDENTITY_KEY:?请设置 NACOS_AUTH_IDENTITY_KEY}
+					      NACOS_AUTH_IDENTITY_VALUE: ${NACOS_AUTH_IDENTITY_VALUE:?请设置 NACOS_AUTH_IDENTITY_VALUE}
+					      JVM_XMS: 256m
+					      JVM_XMX: 512m
+					      JVM_XMN: 128m
+					    ports:
+					      - "127.0.0.1:${NACOS_PORT:-8848}:8848"
+					      - "127.0.0.1:${NACOS_GRPC_PORT:-9848}:9848"
+					      - "127.0.0.1:${NACOS_CONSOLE_PORT:-8849}:8080"
+					    volumes:
+					      - nacos-data:/home/nacos/data
+					    healthcheck:
+					      test: ["CMD-SHELL", "curl -fsS -m 3 -o /dev/null http://127.0.0.1:8848/nacos/v3/admin/core/state/readiness"]
+					      interval: 5s
+					      timeout: 5s
+					      start_period: 40s
+					      retries: 20
 					""");
 		}
 		if (!anyService) {
@@ -611,18 +670,28 @@ public class StarterAppGenerator {
 					      MUGSUN_API_KEY: ${MUGSUN_API_KEY:-}
 					""");
 		}
+		List<String> volumes = new ArrayList<>();
 		if (hasMybatis && db != null && "postgresql".equals(db.id())) {
-			sb.append("\nvolumes:\n  pg-data:\n");
+			volumes.add("pg-data");
 		}
 		else if (hasMybatis && db != null && "mysql".equals(db.id())) {
-			sb.append("\nvolumes:\n  mysql-data:\n");
+			volumes.add("mysql-data");
+		}
+		if (hasNacos) {
+			volumes.add("nacos-data");
+		}
+		if (!volumes.isEmpty()) {
+			sb.append("\nvolumes:\n");
+			for (String v : volumes) {
+				sb.append("  ").append(v).append(":\n");
+			}
 		}
 		return sb.toString();
 	}
 
 	private static String buildEnvExample(ResolvedGenerateRequest req, DatabaseSpec db, boolean hasMybatis,
-			boolean hasCache) {
-		StringBuilder sb = new StringBuilder("# 复制为 .env 后填入本机或环境口令（切勿提交真实密钥）\n");
+			boolean needsRedis, boolean hasNacos) {
+		StringBuilder sb = new StringBuilder("# 首次启动可执行 ./scripts/init-env.sh 自动生成 .env 与本机随机口令（切勿提交真实密钥）\n");
 		sb.append("SERVER_PORT=8080\n");
 		if (req.hasStarter("web")) {
 			sb.append("MUGSUN_API_KEY=\n");
@@ -633,11 +702,21 @@ public class StarterAppGenerator {
 			sb.append("DB_NAME=").append(req.artifactId().replace('-', '_')).append('\n');
 			sb.append("DB_USERNAME=mugsun\n");
 			sb.append("DB_PASSWORD=\n");
+			if ("mysql".equals(db.id())) {
+				sb.append("DB_ROOT_PASSWORD=\n");
+			}
 		}
-		if (hasCache) {
+		if (needsRedis) {
 			sb.append("REDIS_HOST=localhost\n");
 			sb.append("REDIS_PORT=6379\n");
 			sb.append("REDIS_PASSWORD=\n");
+		}
+		if (hasNacos) {
+			sb.append("\n# Nacos 3 注册与配置中心（API :8848 / gRPC :9848 / 控制台 :8849）\n");
+			sb.append("NACOS_SERVER_ADDR=127.0.0.1:8848\n");
+			sb.append("NACOS_AUTH_TOKEN=\n");
+			sb.append("NACOS_AUTH_IDENTITY_KEY=\n");
+			sb.append("NACOS_AUTH_IDENTITY_VALUE=\n");
 		}
 		return sb.toString();
 	}
@@ -701,7 +780,7 @@ public class StarterAppGenerator {
 	}
 
 	private static String buildReadme(ResolvedGenerateRequest req, Catalog catalog, DatabaseSpec db,
-			boolean hasMybatis, boolean hasCache, boolean hasCloud) {
+			boolean hasMybatis, boolean needsRedis, boolean hasCloud, boolean hasNacos) {
 		StringBuilder sb = new StringBuilder();
 		sb.append("# ").append(req.name()).append("\n\n");
 		sb.append(req.description()).append("\n\n");
@@ -721,14 +800,28 @@ public class StarterAppGenerator {
 		if (hasMybatis && db != null) {
 			sb.append("- **目标数据库方言**：").append(db.name().zh()).append('\n');
 		}
-		sb.append("\n## 快速开始\n\n```bash\n./mvnw -B test\n./mvnw spring-boot:run\n```\n");
+		if (hasNacos) {
+			sb.append("- **本地容器服务**：Nacos 3（API `127.0.0.1:8848` / 控制台 `http://127.0.0.1:8849`）\n");
+		}
+		sb.append("\n## 快速开始\n\n```bash\n");
+		boolean hasComposeInfra = req.deliveryOptions().dockerCompose() && hasLocalInfraContainers(req, db);
+		if (hasComposeInfra) {
+			sb.append("./scripts/init-env.sh && docker compose up -d\n");
+		}
+		sb.append("./mvnw -B test\n");
+		if (hasComposeInfra) {
+			sb.append("set -a && source .env && set +a && ./mvnw spring-boot:run\n```\n");
+		}
+		else {
+			sb.append("./mvnw spring-boot:run\n```\n");
+		}
 		if (!req.warnings().isEmpty()) {
 			sb.append("\n## 配置提示\n\n");
 			for (var w : req.warnings()) {
 				sb.append("- **").append(w.code()).append("**：").append(w.message().get("zh")).append('\n');
 			}
 		}
-		if (hasCache || hasCloud) {
+		if (needsRedis || hasCloud) {
 			sb.append("\n> 生产部署前请按 `application.yml` 注入对应外部基础设施环境变量。\n");
 		}
 		return sb.toString();

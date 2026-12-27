@@ -19,6 +19,7 @@ import com.mugsun.start.catalog.CatalogModels.DatabaseSpec;
 import com.mugsun.start.catalog.CatalogModels.DeliveryDefaults;
 import com.mugsun.start.catalog.CatalogModels.DriverDependencySpec;
 import com.mugsun.start.catalog.CatalogModels.FieldRuleSpec;
+import com.mugsun.start.catalog.CatalogModels.InfraServiceSpec;
 import com.mugsun.start.catalog.CatalogModels.LocalizedText;
 import com.mugsun.start.catalog.CatalogModels.ModuleSpec;
 import com.mugsun.start.catalog.CatalogModels.PlatformInfo;
@@ -90,6 +91,7 @@ public class CatalogRepository {
 					n.path("supportsAppOptions").asBoolean(false),
 					n.path("supportsBizPackage").asBoolean(false),
 					n.path("supportsDeliveryOptions").asBoolean(false),
+					n.path("supportsInfraServices").asBoolean(false),
 					stringList(n.path("sourcesRequired")),
 					stringList(n.path("optionalSources")));
 			projectTypes.put(spec.id(), spec);
@@ -174,6 +176,25 @@ public class CatalogRepository {
 			starters.put(spec.id(), spec);
 		}
 
+		Map<String, InfraServiceSpec> infraServices = new LinkedHashMap<>();
+		for (JsonNode n : root.path("infraServices")) {
+			InfraServiceSpec spec = new InfraServiceSpec(
+					reqText(n, "id"),
+					n.path("default").asBoolean(false),
+					stringList(n.path("projectTypes")),
+					stringList(n.path("requiresStarters")),
+					localized(n.path("name")),
+					localized(n.path("shortLabel")),
+					optText(n, "badge", ""),
+					localized(n.path("description")),
+					optText(n, "consoleUrl", ""),
+					localized(n.path("consoleNote")),
+					intList(n.path("ports")),
+					stringList(n.path("dockerImages")),
+					optText(n, "ramHint", ""));
+			infraServices.put(spec.id(), spec);
+		}
+
 		Map<String, AppOptionFieldSpec> appFields = new LinkedHashMap<>();
 		for (JsonNode n : root.path("appOptions").path("fields")) {
 			String pattern = nullableText(n, "pattern");
@@ -234,6 +255,7 @@ public class CatalogRepository {
 				optText(def, "database", "postgresql"),
 				stringList(def.path("modules")),
 				stringList(def.path("starters")),
+				stringList(def.path("infraServices")),
 				def.path("includeApp").asBoolean(false),
 				new AppDefaults(
 						optText(appDef, "appName", "Mugsun App"),
@@ -260,6 +282,7 @@ public class CatalogRepository {
 				Collections.unmodifiableMap(modules),
 				Collections.unmodifiableMap(databases),
 				Collections.unmodifiableMap(starters),
+				Collections.unmodifiableMap(infraServices),
 				Collections.unmodifiableMap(appFields),
 				Collections.unmodifiableMap(fields),
 				defaults,
@@ -283,6 +306,11 @@ public class CatalogRepository {
 		for (String module : catalog.defaults().modules()) {
 			if (catalog.module(module) == null) {
 				throw new IllegalStateException("Default module not in catalog: " + module);
+			}
+		}
+		for (String infra : catalog.defaults().infraServices()) {
+			if (catalog.infraService(infra) == null) {
+				throw new IllegalStateException("Default infraService not in catalog: " + infra);
 			}
 		}
 	}
@@ -339,6 +367,19 @@ public class CatalogRepository {
 		for (JsonNode item : node) {
 			if (item.isString()) {
 				out.add(item.asString(""));
+			}
+		}
+		return List.copyOf(out);
+	}
+
+	private static List<Integer> intList(JsonNode node) {
+		if (node == null || !node.isArray()) {
+			return List.of();
+		}
+		List<Integer> out = new ArrayList<>();
+		for (JsonNode item : node) {
+			if (item.isInt()) {
+				out.add(item.asInt());
 			}
 		}
 		return List.copyOf(out);

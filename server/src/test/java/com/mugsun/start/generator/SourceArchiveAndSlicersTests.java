@@ -696,8 +696,8 @@ class SourceArchiveAndSlicersTests {
 		VirtualProject fullProj = localGen.generate(this.validator.validateAndResolve(fullRaw));
 		assertThat(fullProj.nextSteps().get("zh")).containsExactly(
 				"unzip demo-suite.zip && cd demo-suite",
-				"cp .env.example .env && docker compose up -d",
-				"cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run",
+				"./scripts/init-env.sh && docker compose up -d",
+				"set -a && source .env && set +a && cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run",
 				"cd frontend && pnpm install && pnpm dev");
 		assertThat(fullProj.nextSteps().get("en")).isEqualTo(fullProj.nextSteps().get("zh"));
 		assertThat(fullProj.readText("README.md"))
@@ -713,8 +713,8 @@ class SourceArchiveAndSlicersTests {
 		VirtualProject backProj = localGen.generate(this.validator.validateAndResolve(backRaw));
 		assertThat(backProj.nextSteps().get("zh")).containsExactly(
 				"unzip demo-api.zip && cd demo-api",
-				"cp .env.example .env && docker compose up -d",
-				"./mvnw -pl mugsun-boot-server -am spring-boot:run");
+				"./scripts/init-env.sh && docker compose up -d",
+				"set -a && source .env && set +a && ./mvnw -pl mugsun-boot-server -am spring-boot:run");
 
 		// 3. backend + includeApp + opengauss: 含 init-db.sh 且带 cd backend 前缀
 		GenerateRequest backAppRaw = new GenerateRequest();
@@ -725,9 +725,9 @@ class SourceArchiveAndSlicersTests {
 		VirtualProject backAppProj = localGen.generate(this.validator.validateAndResolve(backAppRaw));
 		assertThat(backAppProj.nextSteps().get("zh")).containsExactly(
 				"unzip demo-gov.zip && cd demo-gov",
-				"cp .env.example .env && docker compose up -d",
+				"./scripts/init-env.sh && docker compose up -d",
 				"cd backend && ./scripts/init-db.sh",
-				"cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run");
+				"set -a && source .env && set +a && cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run");
 		assertThat(backAppProj.readText("README.md"))
 			.contains("cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run");
 	}

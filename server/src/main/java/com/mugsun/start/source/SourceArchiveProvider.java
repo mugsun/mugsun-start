@@ -40,6 +40,12 @@ public class SourceArchiveProvider {
 
 	private static final Logger log = LoggerFactory.getLogger(SourceArchiveProvider.class);
 
+	/**
+	 * 静态基础分片死文件过滤规则版本号：每次调整 {@code isBundleDeadFile} 须递增，
+	 * 确保不可变分片 {@code rev} 自动滚动，杜绝 CDN/浏览器长期缓存命中旧分片。
+	 */
+	static final String BUNDLE_RULES_VERSION = "2";
+
 	private static final List<String> REPOS = List.of("boot", "pc", "app");
 
 	private static final Map<String, String> MARKER_FILES = Map.of(
@@ -111,6 +117,7 @@ public class SourceArchiveProvider {
 		var platform = catalog.platform();
 		StringBuilder material = new StringBuilder(160);
 		material.append("catalog=").append(catalog.catalogVersion())
+			.append("|bundleRules=").append(BUNDLE_RULES_VERSION)
 			.append("|core=").append(platform.mugsunCoreVersion())
 			.append("|boot=").append(platform.bootVersion())
 			.append("|pc=").append(platform.pcVersion())

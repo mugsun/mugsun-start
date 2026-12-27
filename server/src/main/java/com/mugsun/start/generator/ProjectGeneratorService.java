@@ -140,9 +140,13 @@ public class ProjectGeneratorService {
 		String bizArtifactId = req.artifactId() + "-biz";
 
 		if (req.deliveryOptions().dockerCompose()) {
-			project.putText("docker-compose.yml", BootPlatformSlicer.buildBackendDockerCompose(req, db));
-			project.putText(".env.example", BootPlatformSlicer.buildBackendEnvExample(db));
+			project.putText("docker-compose.yml", BootPlatformSlicer.buildBackendDockerCompose(req, db, "backend/"));
+			project.putText(".env.example", BootPlatformSlicer.buildBackendEnvExample(req, db));
+			BootPlatformSlicer.addComposeInfraSupportFiles(req, db, project);
 			project.addKeyFile("docker-compose.yml");
+			if (!req.infraServices().isEmpty()) {
+				project.addKeyFile(".env.example");
+			}
 		}
 		if (req.deliveryOptions().githubCi()) {
 			project.putText(".github/workflows/ci.yml", buildCompositeCi(bizArtifactId, hasFrontend));
@@ -217,15 +221,23 @@ public class ProjectGeneratorService {
 		sb.append("- **数据库方言**：").append(db != null ? db.name().zh() : "PostgreSQL").append('\n');
 		sb.append("- **已选业务模块**：")
 			.append(req.modules().isEmpty() ? "仅核心基座（core）" : String.join(", ", req.modules())).append('\n');
+		sb.append("- **本地容器服务**：")
+			.append(req.infraServices().isEmpty() ? "默认基础设施（DB + Redis）" : String.join(", ", req.infraServices()))
+			.append('\n');
 		sb.append("- **业务扩展包**：`").append(req.effectiveBizPackage()).append("`\n");
 		sb.append("\n## 快速启动\n\n```bash\n");
 		if (req.deliveryOptions().dockerCompose()) {
-			sb.append("cp .env.example .env && docker compose up -d\n");
+			sb.append("./scripts/init-env.sh && docker compose up -d\n");
 		}
 		if (db != null && db.initScriptRequired()) {
 			sb.append("cd backend && ./scripts/init-db.sh && cd ..\n");
 		}
-		sb.append("cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run\n");
+		if (req.deliveryOptions().dockerCompose()) {
+			sb.append("set -a && source .env && set +a && cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run\n");
+		}
+		else {
+			sb.append("cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run\n");
+		}
 		if (hasFrontend) {
 			sb.append("# 另开终端启动前端管理台\n");
 			sb.append("cd frontend && pnpm install && pnpm dev\n");
@@ -233,6 +245,7 @@ public class ProjectGeneratorService {
 		sb.append("```\n");
 		sb.append("\n> 如仅需验证编译，可执行：`cd backend && ./mvnw -B -pl ").append(bizArtifactId)
 			.append(",mugsun-boot-server -am test-compile`\n");
+		BootPlatformSlicer.appendInfraReadmeSection(sb, req, catalog);
 		if (!req.warnings().isEmpty()) {
 			sb.append("\n## 重要提示\n\n");
 			for (var w : req.warnings()) {
@@ -253,10 +266,19 @@ public class ProjectGeneratorService {
 
 		switch (req.projectType().id()) {
 			case "starter-service" -> {
+				boolean hasComposeInfra = req.deliveryOptions().dockerCompose()
+						&& (StarterAppGenerator.hasLocalInfraContainers(req, db));
+				if (hasComposeInfra) {
+					zh.add("./scripts/init-env.sh && docker compose up -d");
+					en.add("./scripts/init-env.sh && docker compose up -d");
+				}
 				zh.add("./mvnw -B test");
 				en.add("./mvnw -B test");
-				zh.add("./mvnw spring-boot:run");
-				en.add("./mvnw spring-boot:run");
+				String runCmd = hasComposeInfra
+						? "set -a && source .env && set +a && ./mvnw spring-boot:run"
+						: "./mvnw spring-boot:run";
+				zh.add(runCmd);
+				en.add(runCmd);
 			}
 			case "mobile-app" -> {
 				zh.add("使用 HBuilderX 4.x 打开目录，或执行 node scripts/doctor.mjs 检查运行环境");
@@ -267,27 +289,29 @@ public class ProjectGeneratorService {
 			case "backend" -> {
 				String cdBackend = req.includeApp() ? "cd backend && " : "";
 				if (req.deliveryOptions().dockerCompose()) {
-					zh.add("cp .env.example .env && docker compose up -d");
-					en.add("cp .env.example .env && docker compose up -d");
+					zh.add("./scripts/init-env.sh && docker compose up -d");
+					en.add("./scripts/init-env.sh && docker compose up -d");
 				}
 				if (db != null && db.initScriptRequired()) {
 					zh.add(cdBackend + "./scripts/init-db.sh");
 					en.add(cdBackend + "./scripts/init-db.sh");
 				}
-				zh.add(cdBackend + "./mvnw -pl mugsun-boot-server -am spring-boot:run");
-				en.add(cdBackend + "./mvnw -pl mugsun-boot-server -am spring-boot:run");
+				String envPrefix = req.deliveryOptions().dockerCompose() ? "set -a && source .env && set +a && " : "";
+				zh.add(envPrefix + cdBackend + "./mvnw -pl mugsun-boot-server -am spring-boot:run");
+				en.add(envPrefix + cdBackend + "./mvnw -pl mugsun-boot-server -am spring-boot:run");
 			}
 			case "fullstack" -> {
 				if (req.deliveryOptions().dockerCompose()) {
-					zh.add("cp .env.example .env && docker compose up -d");
-					en.add("cp .env.example .env && docker compose up -d");
+					zh.add("./scripts/init-env.sh && docker compose up -d");
+					en.add("./scripts/init-env.sh && docker compose up -d");
 				}
 				if (db != null && db.initScriptRequired()) {
 					zh.add("cd backend && ./scripts/init-db.sh");
 					en.add("cd backend && ./scripts/init-db.sh");
 				}
-				zh.add("cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run");
-				en.add("cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run");
+				String envPrefix = req.deliveryOptions().dockerCompose() ? "set -a && source .env && set +a && " : "";
+				zh.add(envPrefix + "cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run");
+				en.add(envPrefix + "cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run");
 				zh.add("cd frontend && pnpm install && pnpm dev");
 				en.add("cd frontend && pnpm install && pnpm dev");
 			}
@@ -342,6 +366,9 @@ public class ProjectGeneratorService {
 		if (req.projectType().supportsStarters()) {
 			// starter-service 显式输出 --starters（空集合时输出 --starters ''，避免 CLI 回退默认 5 项）
 			sb.append(" --starters ").append(shellArg(String.join(",", req.starters())));
+		}
+		if (req.projectType().supportsInfraServices() && !req.infraServices().isEmpty()) {
+			sb.append(" --infra ").append(shellArg(String.join(",", req.infraServices())));
 		}
 		if (req.includeApp()) {
 			sb.append(" --include-app");
@@ -439,6 +466,9 @@ public class ProjectGeneratorService {
 		}
 		if (req.projectType().supportsStarters()) {
 			q.put("starters", String.join(",", req.starters()));
+		}
+		if (req.projectType().supportsInfraServices() && !req.infraServices().isEmpty()) {
+			q.put("infraServices", String.join(",", req.infraServices()));
 		}
 		if (req.includeApp()) {
 			q.put("includeApp", "true");
@@ -570,6 +600,9 @@ public class ProjectGeneratorService {
 		}
 		if (req.projectType().supportsStarters() && !req.starters().equals(defaults.starters())) {
 			params.put("starters", String.join(",", req.starters()));
+		}
+		if (req.projectType().supportsInfraServices() && !req.infraServices().equals(defaults.infraServices())) {
+			params.put("infraServices", String.join(",", req.infraServices()));
 		}
 		if (req.projectType().supportsAppAddon() && req.includeApp() != defaults.includeApp()) {
 			params.put("includeApp", Boolean.toString(req.includeApp()));

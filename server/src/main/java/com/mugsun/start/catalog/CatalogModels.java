@@ -62,6 +62,7 @@ public final class CatalogModels {
 			boolean supportsAppOptions,
 			boolean supportsBizPackage,
 			boolean supportsDeliveryOptions,
+			boolean supportsInfraServices,
 			List<String> sourcesRequired,
 			List<String> optionalSources) {
 
@@ -135,6 +136,22 @@ public final class CatalogModels {
 			LocalizedText notes) {
 	}
 
+	public record InfraServiceSpec(
+			String id,
+			boolean isDefault,
+			List<String> projectTypes,
+			List<String> requiresStarters,
+			LocalizedText name,
+			LocalizedText shortLabel,
+			String badge,
+			LocalizedText description,
+			String consoleUrl,
+			LocalizedText consoleNote,
+			List<Integer> ports,
+			List<String> dockerImages,
+			String ramHint) {
+	}
+
 	public record AppOptionFieldSpec(
 			String id,
 			String type,
@@ -189,6 +206,7 @@ public final class CatalogModels {
 			String database,
 			List<String> modules,
 			List<String> starters,
+			List<String> infraServices,
 			boolean includeApp,
 			AppDefaults appOptions,
 			DeliveryDefaults deliveryOptions) {
@@ -202,6 +220,7 @@ public final class CatalogModels {
 			Map<String, ModuleSpec> modules,
 			Map<String, DatabaseSpec> databases,
 			Map<String, StarterSpec> starters,
+			Map<String, InfraServiceSpec> infraServices,
 			Map<String, AppOptionFieldSpec> appOptionFields,
 			Map<String, FieldRuleSpec> fields,
 			CatalogDefaults defaults,
@@ -221,6 +240,10 @@ public final class CatalogModels {
 
 		public StarterSpec starter(String id) {
 			return this.starters.get(id);
+		}
+
+		public InfraServiceSpec infraService(String id) {
+			return this.infraServices.get(id);
 		}
 
 		public FieldRuleSpec field(String id) {
