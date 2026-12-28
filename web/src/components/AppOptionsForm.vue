@@ -160,7 +160,7 @@ defineExpose({ validateAll, focusFirstServerError })
             <span class="sec-num" aria-hidden="true">02</span>
             <h2 class="sec-title">{{ t('app.sectionTitle') }}</h2>
           </span>
-          <span class="sec-meta">{{ form.appOptions.appSlug || 'mugsun-app' }}</span>
+          <span class="sec-meta" data-clarity-mask="true">{{ form.appOptions.appSlug || 'mugsun-app' }}</span>
         </div>
 
         <el-form-item :label="t('app.appNameLabel')" prop="appName" :error="srvErr('appName')">
@@ -169,6 +169,7 @@ defineExpose({ validateAll, focusFirstServerError })
             class="is-primary"
             :model-value="form.appOptions.appName"
             :placeholder="t('app.appNamePlaceholder')"
+            data-clarity-mask="true"
             v-bind="aria('appName')"
             @update:model-value="onAppNameInput"
           />
@@ -206,6 +207,7 @@ defineExpose({ validateAll, focusFirstServerError })
             v-model.trim="form.appOptions.apiBaseUrl"
             class="mono-input"
             :placeholder="placeholderFor('apiBaseUrl')"
+            data-clarity-mask="true"
             v-bind="aria('apiBaseUrl')"
             spellcheck="false"
           />
@@ -239,6 +241,7 @@ defineExpose({ validateAll, focusFirstServerError })
                 id="f-app-appSlug"
                 v-model.trim="form.appOptions.appSlug"
                 class="mono-input"
+                data-clarity-mask="true"
                 v-bind="aria('appSlug')"
                 spellcheck="false"
                 @input="manual.appSlug = true"
@@ -269,6 +272,7 @@ defineExpose({ validateAll, focusFirstServerError })
                   v-model.trim="(form.appOptions[f.id] as string)"
                   class="mono-input"
                   :placeholder="placeholderFor(f.id)"
+                  data-clarity-mask="true"
                   v-bind="aria(f.id)"
                   spellcheck="false"
                 />
@@ -295,6 +299,7 @@ defineExpose({ validateAll, focusFirstServerError })
                 id="f-app-appName"
                 :model-value="form.appOptions.appName"
                 :placeholder="placeholderFor(f.id)"
+                data-clarity-mask="true"
                 v-bind="aria(f.id)"
                 @update:model-value="onAppNameInput"
               />
@@ -304,6 +309,7 @@ defineExpose({ validateAll, focusFirstServerError })
                 v-model.trim="form.appOptions.appSlug"
                 class="mono-input"
                 :placeholder="placeholderFor(f.id)"
+                data-clarity-mask="true"
                 v-bind="aria(f.id)"
                 spellcheck="false"
                 @input="manual.appSlug = true"
@@ -314,6 +320,7 @@ defineExpose({ validateAll, focusFirstServerError })
                 v-model.trim="(form.appOptions[f.id] as string)"
                 class="mono-input"
                 :placeholder="placeholderFor(f.id)"
+                data-clarity-mask="true"
                 v-bind="aria(f.id)"
                 spellcheck="false"
               />
@@ -360,6 +367,7 @@ defineExpose({ validateAll, focusFirstServerError })
                   v-model.trim="(form.appOptions[f.id] as string)"
                   class="mono-input"
                   :placeholder="placeholderFor(f.id)"
+                  data-clarity-mask="true"
                   v-bind="aria(f.id)"
                   spellcheck="false"
                 />

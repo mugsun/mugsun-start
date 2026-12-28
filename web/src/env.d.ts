@@ -11,4 +11,10 @@ interface ImportMetaEnv {
   readonly VITE_USE_MOCK?: string
   /** 官方主站根地址（如 https://mugsun.com）；未配置但在 start.mugsun.com 运行时自动启用 */
   readonly VITE_SITE_URL?: string
+  /** 可选 51.LA V6 统计站点 ID（默认空，零遥测） */
+  readonly VITE_LA51_ID?: string
+  /** 可选 51.LA V6 统计校验 Key（为空时默认回退到 VITE_LA51_ID） */
+  readonly VITE_LA51_CK?: string
+  /** 可选 Microsoft Clarity 项目 ID（默认空，零遥测） */
+  readonly VITE_CLARITY_ID?: string
 }

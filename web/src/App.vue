@@ -51,6 +51,7 @@ import {
   onDownloadRateLimited
 } from './lib/store'
 import { toQuery } from './lib/share'
+import { initAnalytics, joinEnumIds, setAnalyticsTags, trackEvent } from './lib/analytics'
 import {
   isMugsunProdHost,
   parseThemeValue,
@@ -135,8 +136,26 @@ watch(
 )
 
 applyQuery(location.search)
+
+function syncAnalyticsTags() {
+  setAnalyticsTags({
+    site: 'mugsun-start',
+    lang: locale.value.toLowerCase().startsWith('en') ? 'en' : 'zh',
+    theme: isDark.value ? 'dark' : 'light',
+    project_type: form.projectType || 'unknown',
+    database: currentTypeMeta.value?.supportsDatabase ? (form.database || 'none') : 'none'
+  })
+}
+
+watch(
+  [locale, isDark, () => form.projectType, () => form.database, () => currentTypeMeta.value?.supportsDatabase],
+  () => syncAnalyticsTags()
+)
+
 onMounted(() => {
   document.documentElement.lang = locale.value
+  initAnalytics()
+  syncAnalyticsTags()
   void loadMetadata()
 })
 
@@ -176,6 +195,10 @@ function openInspector(tab: InspectorTab = 'code') {
   lastInspectorOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
   inspectorTab.value = tab
   inspectorOpen.value = true
+  trackEvent('inspect_open', {
+    type: form.projectType || 'unknown',
+    database: currentTypeMeta.value?.supportsDatabase ? (form.database || 'none') : 'none'
+  })
 }
 
 function onInspectorClosed() {
@@ -234,6 +257,14 @@ async function download() {
       setFallbackDownloadInfo(outcome.filename, outcome.sizeBytes)
     }
     downloadError.value = null
+    trackEvent('download_zip', {
+      type: req.projectType,
+      database: currentTypeMeta.value?.supportsDatabase ? (req.database || 'none') : 'none',
+      modules: joinEnumIds(req.modules),
+      infra: joinEnumIds(req.infraServices),
+      includeApp: req.includeApp ? 'true' : 'false',
+      method: outcome.mode
+    })
     openGuide(true)
   } catch (e) {
     if (isAbort(e)) return
@@ -272,10 +303,16 @@ function handleGenerateError(e: unknown) {
 }
 
 async function share() {
-  const qs = toQuery(toRequest(), metadata.value)
+  const req = toRequest()
+  const qs = toQuery(req, metadata.value)
   const url = `${location.origin}${location.pathname}?${qs}`
   history.replaceState(null, '', url)
   await copy(url)
+  trackEvent('share_config', {
+    type: req.projectType,
+    database: currentTypeMeta.value?.supportsDatabase ? (req.database || 'none') : 'none',
+    infra: joinEnumIds(req.infraServices)
+  })
   ElMessage.success(t('bar.shared'))
 }
 

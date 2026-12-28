@@ -20,6 +20,7 @@ import {
   removeModule
 } from '@/lib/store'
 import { formatBytes, loc } from '@/lib/l10n'
+import { joinEnumIds, trackEvent } from '@/lib/analytics'
 import { useCooldownView } from '@/lib/cooldown'
 import type { DownloadProgress, PreviewWarning } from '@/api'
 
@@ -45,6 +46,13 @@ let cliTimer: ReturnType<typeof setTimeout> | undefined
 
 async function copyCli() {
   await copy(effectiveCliCommand.value)
+  trackEvent('copy_cli', {
+    type: form.projectType || 'unknown',
+    database: currentTypeMeta.value?.supportsDatabase ? (form.database || 'none') : 'none',
+    modules: joinEnumIds(currentTypeMeta.value?.supportsModules ? form.modules : undefined),
+    infra: joinEnumIds(effectiveInfraServices.value),
+    includeApp: currentTypeMeta.value?.supportsAppAddon && form.includeApp ? 'true' : 'false'
+  })
   cliCopied.value = true
   clearTimeout(cliTimer)
   cliTimer = setTimeout(() => (cliCopied.value = false), 1500)
@@ -240,7 +248,7 @@ const rateId = computed(() => t('bar.idPart', { id: downloadError.value?.request
     <footer class="dock" data-testid="action-dock">
       <div class="dock-in">
         <div v-if="!narrow" class="dock-spec" data-testid="dock-spec">
-          <span class="dock-file">{{ archiveFilename }}</span>
+          <span class="dock-file" data-clarity-mask="true">{{ archiveFilename }}</span>
           <template v-for="(seg, i) in specSegments" :key="i">
             <span class="dock-sep" aria-hidden="true">·</span>
             <span class="dock-seg">{{ seg }}</span>

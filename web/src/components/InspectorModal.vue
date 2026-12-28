@@ -34,6 +34,7 @@ import { sortPreviewTree, treeContainsFile } from '@/lib/treeSort'
 import { hasClientValidationErrors } from '@/lib/validate'
 import { toQuery } from '@/lib/share'
 import { localizedDocsUrl } from '@/lib/siteCookie'
+import { joinEnumIds, sanitizeTemplateFileKey, trackEvent } from '@/lib/analytics'
 import type { DownloadProgress, PreviewNode } from '@/api'
 import CodeViewer from './CodeViewer.vue'
 import FileTreePanel from './FileTreePanel.vue'
@@ -363,8 +364,31 @@ async function copyCurrentFile() {
   ElMessage.success(t('studio.copied'))
 }
 
+function switchTab(tab: InspectorTab) {
+  activeTab.value = tab
+  trackEvent('inspect_tab', {
+    tab,
+    file: tab === 'code' ? sanitizeTemplateFileKey(selectedFile.value) : 'none'
+  })
+}
+
+function onUserSelectFile(path: string) {
+  selectFile(path, false)
+  trackEvent('inspect_tab', {
+    tab: 'code',
+    file: sanitizeTemplateFileKey(path)
+  })
+}
+
 async function copyCli() {
   await copy(effectiveCliCommand.value)
+  trackEvent('copy_cli', {
+    type: form.projectType || 'unknown',
+    database: currentTypeMeta.value?.supportsDatabase ? (form.database || 'none') : 'none',
+    modules: joinEnumIds(currentTypeMeta.value?.supportsModules ? form.modules : undefined),
+    infra: joinEnumIds(effectiveInfraServices.value),
+    includeApp: currentTypeMeta.value?.supportsAppAddon && form.includeApp ? 'true' : 'false'
+  })
   cliCopied.value = true
   clearTimeout(cliTimer)
   cliTimer = setTimeout(() => (cliCopied.value = false), 1500)
@@ -411,7 +435,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
         <!-- 顶栏（54px）：归档名 + 3 枚编号编辑标签 + 复制 CLI / 下载 ZIP / ESC 关闭 -->
         <header class="insp-head">
           <div class="insp-left">
-            <span class="insp-archive">{{ archiveFilename }}</span>
+            <span class="insp-archive" data-clarity-mask="true">{{ archiveFilename }}</span>
             <nav class="insp-tabs" role="tablist">
               <button
                 type="button"
@@ -420,7 +444,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                 :class="{ active: activeTab === 'code' }"
                 :aria-selected="activeTab === 'code'"
                 data-testid="insp-tab-code"
-                @click="activeTab = 'code'"
+                @click="switchTab('code')"
               >
                 <span class="tab-no" aria-hidden="true">01</span>
                 <span>{{ t('inspector.tabCode') }}</span>
@@ -432,7 +456,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                 :class="{ active: activeTab === 'steps' }"
                 :aria-selected="activeTab === 'steps'"
                 data-testid="tab-run-steps"
-                @click="activeTab = 'steps'"
+                @click="switchTab('steps')"
               >
                 <span class="tab-no" aria-hidden="true">02</span>
                 <span>{{ t('inspector.tabSteps') }}</span>
@@ -444,7 +468,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                 :class="{ active: activeTab === 'cli' }"
                 :aria-selected="activeTab === 'cli'"
                 data-testid="insp-tab-cli"
-                @click="activeTab = 'cli'"
+                @click="switchTab('cli')"
               >
                 <span class="tab-no" aria-hidden="true">03</span>
                 <span>{{ t('inspector.tabCli') }}</span>
@@ -501,7 +525,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                   :class="{ active: selectedFile === path }"
                   :data-key-file="path"
                   :title="path"
-                  @click="selectFile(path, false)"
+                  @click="onUserSelectFile(path)"
                 >
                   <span class="t-name">{{ keyFileLabels.get(path) ?? path }}</span>
                   <span
@@ -521,13 +545,13 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
               :selected-path="selectedFile"
               :request-id="preview?.requestId"
               :query="treeQuery"
-              @select="(p) => selectFile(p, false)"
+              @select="(p) => onUserSelectFile(p)"
             />
           </aside>
 
           <main class="code-pane">
             <div class="code-meta-bar">
-              <span class="code-path" :title="selectedFile ?? ''">{{ selectedFile || '' }}</span>
+              <span class="code-path" :title="selectedFile ?? ''" data-clarity-mask="true">{{ selectedFile || '' }}</span>
               <div class="code-info">
                 <span v-if="previewFileData">
                   {{ [fileLang, t('studio.lines', { n: lineCount }), formatBytes(previewFileData.sizeBytes)].filter(Boolean).join(' · ') }}
@@ -575,7 +599,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                 </button>
               </div>
               <p class="cli-hint">{{ t('drawer.cliHint') }}</p>
-              <div class="cli-box" tabindex="0">
+              <div class="cli-box" tabindex="0" data-clarity-mask="true">
                 <code data-testid="studio-cli-code"><span class="cmd-prompt" aria-hidden="true">$ </span>{{ effectiveCliCommand }}</code>
               </div>
             </div>
@@ -588,7 +612,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                 </button>
               </div>
               <p class="cli-hint">{{ t('drawer.curlHint') }}</p>
-              <div class="cli-box" tabindex="0">
+              <div class="cli-box" tabindex="0" data-clarity-mask="true">
                 <code data-testid="studio-curl-code"><span class="cmd-prompt" aria-hidden="true">$ </span>{{ effectiveCurlCommand }}</code>
               </div>
             </div>
@@ -601,7 +625,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                 </button>
               </div>
               <p class="cli-hint">{{ t('inspector.shareHint') }}</p>
-              <div class="cli-box" tabindex="0">
+              <div class="cli-box" tabindex="0" data-clarity-mask="true">
                 <code data-testid="inspector-share-url">{{ shareUrl }}</code>
               </div>
             </div>

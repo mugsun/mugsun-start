@@ -6,13 +6,17 @@ import { ElMessage } from 'element-plus'
 import { DocumentCopy, TopRight, CircleCheck } from '@element-plus/icons-vue'
 import {
   activeWarnings,
+  currentTypeMeta,
   docsLinks,
   effectiveCliCommand,
   effectiveCurlCommand,
+  effectiveInfraServices,
   effectiveNextSteps,
+  form,
   lastDownload
 } from '@/lib/store'
 import { loc, formatBytes } from '@/lib/l10n'
+import { joinEnumIds, trackEvent } from '@/lib/analytics'
 import { localizedDocsUrl } from '@/lib/siteCookie'
 import RunStepsPanel from './RunStepsPanel.vue'
 
@@ -63,8 +67,17 @@ const downloadedBannerText = computed(() => {
   return t('drawer.downloadedBanner', { n: stepCount.value })
 })
 
-async function copyText(val: string) {
+async function copyText(val: string, kind: 'cli' | 'curl') {
   await copy(val)
+  if (kind === 'cli') {
+    trackEvent('copy_cli', {
+      type: form.projectType || 'unknown',
+      database: currentTypeMeta.value?.supportsDatabase ? (form.database || 'none') : 'none',
+      modules: joinEnumIds(currentTypeMeta.value?.supportsModules ? form.modules : undefined),
+      infra: joinEnumIds(effectiveInfraServices.value),
+      includeApp: currentTypeMeta.value?.supportsAppAddon && form.includeApp ? 'true' : 'false'
+    })
+  }
   ElMessage.success(t('drawer.copied'))
 }
 </script>
@@ -80,7 +93,7 @@ async function copyText(val: string) {
     destroy-on-close
   >
     <div class="drawer-body" data-testid="start-drawer-content">
-      <div v-if="downloaded" class="dl-banner" role="status" data-testid="drawer-downloaded-banner">
+      <div v-if="downloaded" class="dl-banner" role="status" data-testid="drawer-downloaded-banner" data-clarity-mask="true">
         <el-icon :size="15" aria-hidden="true"><CircleCheck /></el-icon>
         <span>{{ downloadedBannerText }}</span>
       </div>
@@ -119,10 +132,10 @@ async function copyText(val: string) {
         <div v-show="cmdTab === 'cli'" class="tab-pane">
           <p class="cmd-hint">{{ t('drawer.cliHint') }}</p>
           <div class="cmd-row">
-            <div class="cmd-scroll" tabindex="0" :aria-label="t('drawer.tabCli')" data-testid="cli-command-code">
+            <div class="cmd-scroll" tabindex="0" :aria-label="t('drawer.tabCli')" data-testid="cli-command-code" data-clarity-mask="true">
               <code><span class="cmd-prompt" aria-hidden="true">$ </span>{{ effectiveCliCommand }}</code>
             </div>
-            <button type="button" class="cmd-copy-btn" data-testid="copy-cli-btn" @click="copyText(effectiveCliCommand)">
+            <button type="button" class="cmd-copy-btn" data-testid="copy-cli-btn" @click="copyText(effectiveCliCommand, 'cli')">
               <el-icon :size="12" aria-hidden="true"><DocumentCopy /></el-icon>
               <span>{{ t('drawer.copy') }}</span>
             </button>
@@ -132,10 +145,10 @@ async function copyText(val: string) {
         <div v-show="cmdTab === 'curl'" class="tab-pane">
           <p class="cmd-hint">{{ t('drawer.curlHint') }}</p>
           <div class="cmd-row">
-            <div class="cmd-scroll" tabindex="0" :aria-label="t('drawer.tabCurl')" data-testid="curl-command-code">
+            <div class="cmd-scroll" tabindex="0" :aria-label="t('drawer.tabCurl')" data-testid="curl-command-code" data-clarity-mask="true">
               <code><span class="cmd-prompt" aria-hidden="true">$ </span>{{ effectiveCurlCommand }}</code>
             </div>
-            <button type="button" class="cmd-copy-btn" data-testid="copy-curl-btn" @click="copyText(effectiveCurlCommand)">
+            <button type="button" class="cmd-copy-btn" data-testid="copy-curl-btn" @click="copyText(effectiveCurlCommand, 'curl')">
               <el-icon :size="12" aria-hidden="true"><DocumentCopy /></el-icon>
               <span>{{ t('drawer.copy') }}</span>
             </button>

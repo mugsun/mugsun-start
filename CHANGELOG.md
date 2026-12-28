@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- 为 `web/` 与 `deploy/Dockerfile` 接入默认关闭、环境变量驱动的 51.LA V6 与
+  Microsoft Clarity 隐私安全埋点（仅上报枚举配置 ID，表单自定义输入全量
+  `data-clarity-mask="true"` 脱敏，零硬编码 ID，广告拦截零报错）。
+
 ### Fixed
 
 - 加固 `IpRateLimitFilter`：按段剥离矩阵参数与 RFC 3986 百分号解码并消解点段

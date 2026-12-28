@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { form, metadata } from '@/lib/store'
 import { availablePresets, applyPresetToForm, matchesPreset, type QuickPreset } from '@/lib/presets'
+import { trackEvent } from '@/lib/analytics'
 
 const { t } = useI18n()
 
@@ -14,6 +15,7 @@ function isActive(preset: QuickPreset): boolean {
 
 function selectPreset(preset: QuickPreset) {
   applyPresetToForm(preset, form, metadata.value)
+  trackEvent('preset_select', { preset: preset.id })
 }
 </script>
 

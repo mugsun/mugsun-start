@@ -115,13 +115,14 @@ describe('Swiss Editorial Specification Sheet Vue components', () => {
     wrapper.unmount()
   })
 
-  it('ProjectForm exposes 2-col underline name + groupId, collapses advanced config via v-show, and auto-expands on error', async () => {
+  it('ProjectForm exposes 2-col underline name + groupId, collapses advanced config via v-show, masks private inputs for Clarity, and auto-expands on error', async () => {
     await loadMetadata()
     const wrapper = mount(ProjectForm, { global: { plugins: [ElementPlus, i18n] } })
     await nextTick()
 
     expect(wrapper.find('#f-name').exists()).toBe(true)
     expect(wrapper.find('#f-groupId').exists()).toBe(true)
+    expect(wrapper.findAll('[data-clarity-mask="true"]').length).toBeGreaterThanOrEqual(7)
     expect(wrapper.find('[data-testid="advanced-config-panel"]').attributes('style')).toContain('display: none')
 
     // Pure Chinese project name keeps previous valid artifactId and shows slug fallback hint
@@ -594,7 +595,7 @@ describe('Swiss Editorial Specification Sheet Vue components', () => {
     }
   })
 
-  it('App fires POST /api/v1/preview strictly once on initial mount (no duplicate mount race)', async () => {
+  it('App fires POST /api/v1/preview strictly once on initial mount (no duplicate mount race) and injects zero analytics scripts when env vars are unset', async () => {
     const previewSpy = vi.spyOn(api, 'preview')
     const wrapper = mount(App, {
       global: { plugins: [ElementPlus, i18n] }
@@ -604,6 +605,8 @@ describe('Swiss Editorial Specification Sheet Vue components', () => {
     })
     await new Promise((r) => setTimeout(r, 320))
     expect(previewSpy).toHaveBeenCalledTimes(1)
+    expect(document.getElementById('LA_COLLECT')).toBeNull()
+    expect(document.getElementById('MS_CLARITY')).toBeNull()
     wrapper.unmount()
   })
 })

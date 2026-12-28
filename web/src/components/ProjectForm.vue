@@ -181,7 +181,7 @@ defineExpose({ validateAll, focusFirstServerError })
           <span class="sec-num" aria-hidden="true">02</span>
           <h2 class="sec-title">{{ t('form.sectionTitle') }}</h2>
         </span>
-        <span class="sec-meta" :title="coordPreview">{{ coordPreview }}</span>
+        <span class="sec-meta" :title="coordPreview" data-clarity-mask="true">{{ coordPreview }}</span>
       </div>
 
       <!-- 建筑底线双列输入：项目名称 + Group ID -->
@@ -192,6 +192,7 @@ defineExpose({ validateAll, focusFirstServerError })
             class="mono-input is-primary"
             :model-value="form.name"
             :placeholder="t('form.projectNamePlaceholder')"
+            data-clarity-mask="true"
             v-bind="aria('name')"
             @update:model-value="onProjectNameInput"
           />
@@ -204,6 +205,7 @@ defineExpose({ validateAll, focusFirstServerError })
             v-model.trim="form.groupId"
             class="mono-input"
             :title="form.groupId"
+            data-clarity-mask="true"
             v-bind="aria('groupId')"
             spellcheck="false"
           />
@@ -211,7 +213,7 @@ defineExpose({ validateAll, focusFirstServerError })
         </el-form-item>
       </div>
 
-      <div v-if="nameSlugFallback" class="slug-fallback">
+      <div v-if="nameSlugFallback" class="slug-fallback" data-clarity-mask="true">
         {{ t('form.slugFallbackHint', { artifact: form.artifactId }) }}
       </div>
 
@@ -248,6 +250,7 @@ defineExpose({ validateAll, focusFirstServerError })
               v-model.trim="form.artifactId"
               class="mono-input"
               :title="form.artifactId"
+              data-clarity-mask="true"
               v-bind="aria('artifactId')"
               spellcheck="false"
               @input="onArtifactIdInput"
@@ -268,6 +271,7 @@ defineExpose({ validateAll, focusFirstServerError })
               id="f-baseDir"
               v-model.trim="form.baseDir"
               class="mono-input"
+              data-clarity-mask="true"
               v-bind="aria('baseDir')"
               spellcheck="false"
               @input="manual.baseDir = true"
@@ -295,6 +299,7 @@ defineExpose({ validateAll, focusFirstServerError })
             v-model.trim="form.packageName"
             class="mono-input"
             :title="form.packageName"
+            data-clarity-mask="true"
             v-bind="aria('packageName')"
             spellcheck="false"
             @input="manual.packageName = true"
@@ -308,6 +313,7 @@ defineExpose({ validateAll, focusFirstServerError })
             v-model.trim="form.bizPackage"
             class="mono-input"
             :placeholder="t('form.bizPackagePlaceholder')"
+            data-clarity-mask="true"
             v-bind="aria('bizPackage')"
             spellcheck="false"
           />
@@ -319,6 +325,7 @@ defineExpose({ validateAll, focusFirstServerError })
           <el-input
             id="f-description"
             v-model="form.description"
+            data-clarity-mask="true"
             v-bind="aria('description')"
             :maxlength="descMax"
             show-word-limit
@@ -350,6 +357,7 @@ defineExpose({ validateAll, focusFirstServerError })
             id="f-baseDir"
             v-model.trim="form.baseDir"
             class="mono-input"
+            data-clarity-mask="true"
             v-bind="aria('baseDir')"
             spellcheck="false"
             @input="manual.baseDir = true"
@@ -361,6 +369,7 @@ defineExpose({ validateAll, focusFirstServerError })
           <el-input
             id="f-description"
             v-model="form.description"
+            data-clarity-mask="true"
             v-bind="aria('description')"
             :maxlength="descMax"
             @input="manual.description = true"

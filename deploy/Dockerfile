@@ -24,7 +24,13 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 
 COPY web/ ./
 ARG VITE_API_BASE=/
-ENV VITE_API_BASE=$VITE_API_BASE
+ARG VITE_LA51_ID=""
+ARG VITE_LA51_CK=""
+ARG VITE_CLARITY_ID=""
+ENV VITE_API_BASE=$VITE_API_BASE \
+    VITE_LA51_ID=$VITE_LA51_ID \
+    VITE_LA51_CK=$VITE_LA51_CK \
+    VITE_CLARITY_ID=$VITE_CLARITY_ID
 RUN pnpm build
 
 # ---------- Stage 2: 后端生成服务构建 ----------
