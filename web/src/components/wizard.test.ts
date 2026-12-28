@@ -11,9 +11,11 @@ import {
   __resetForTest,
   applyOverlayResult,
   applyPreparedResult,
+  docsLinks,
   form,
   loadMetadata,
   nameSlugFallback,
+  optionalModules,
   preview,
   previewFileData,
   previewFilePath,
@@ -24,6 +26,7 @@ import {
   uiState
 } from '@/lib/store'
 import App from '@/App.vue'
+import AppHeader from './AppHeader.vue'
 import ActionBar from './ActionBar.vue'
 import BrandLogo from './BrandLogo.vue'
 import BuiltInFooter from './BuiltInFooter.vue'
@@ -352,11 +355,103 @@ describe('Swiss Editorial Specification Sheet Vue components', () => {
     expect(stepsBlock.find('[data-testid="prose-step"]').text()).not.toContain('$ ')
     expect(stepsBlock.find('.readme-hint').exists()).toBe(false)
 
-    // Tab 03: CLI & Share
-    await wrapper.find('[data-testid="insp-tab-cli"]').trigger('click')
-    expect(wrapper.find('[data-testid="studio-cli-code"]').text()).toContain('create-mugsun')
-    expect(wrapper.find('[data-testid="inspector-share-btn"]').exists()).toBe(true)
-    wrapper.unmount()
+    // Tab 03: CLI & Share + subtle canonical start docs link (ZH & EN)
+    const prevLocale = i18n.global.locale.value
+    try {
+      i18n.global.locale.value = 'zh-CN'
+      await wrapper.find('[data-testid="insp-tab-cli"]').trigger('click')
+      expect(wrapper.find('[data-testid="studio-cli-code"]').text()).toContain('create-mugsun')
+      expect(wrapper.find('[data-testid="inspector-share-btn"]').exists()).toBe(true)
+      const docsLink = wrapper.find('[data-testid="inspector-start-docs-link"]')
+      expect(docsLink.exists()).toBe(true)
+      expect(docsLink.attributes('href')).toBe('https://mugsun.com/start/')
+      expect(docsLink.text()).toContain('CLI 与自托管文档')
+
+      i18n.global.locale.value = 'en'
+      await nextTick()
+      await nextTick()
+      const enDocsLink = wrapper.find('[data-testid="inspector-start-docs-link"]')
+      expect(enDocsLink.attributes('href')).toBe('https://mugsun.com/en/start/')
+      expect(enDocsLink.text()).toContain('CLI & Self-Host Docs')
+    } finally {
+      i18n.global.locale.value = prevLocale
+      wrapper.unmount()
+    }
+  })
+
+  it('AppHeader renders pixel-matched 64px unified nav when siteOrigin is set and degrades cleanly for self-hosted deployments', async () => {
+    await loadMetadata()
+    // Canonical docs origin check even when catalog.json still has docs.mugsun.com
+    expect(docsLinks.value.home).toBe('https://mugsun.com/')
+    expect(docsLinks.value.gettingStarted).toBe('https://mugsun.com/guide/getting-started')
+    expect(docsLinks.value.start).toBe('https://mugsun.com/start/')
+    expect(optionalModules.value.every((m) => !m.docsUrl || m.docsUrl.startsWith('https://mugsun.com/'))).toBe(true)
+
+    const prevLocale = i18n.global.locale.value
+    try {
+      i18n.global.locale.value = 'zh-CN'
+      const unified = mount(AppHeader, {
+        props: { narrow: false, dark: true, siteOrigin: 'https://mugsun.com' },
+        global: { plugins: [ElementPlus, i18n] }
+      })
+      const homeLink = unified.find('[data-testid="brand-home-link"]')
+      expect(homeLink.attributes('href')).toBe('https://mugsun.com/')
+      expect(homeLink.attributes('target')).toBeUndefined()
+      expect(unified.find('[data-testid="brand-start-link"]').attributes('href')).toBe('/')
+      expect(unified.find('[data-testid="compact-docs-link"]').exists()).toBe(false)
+
+      const navLinks = unified.findAll('[data-testid="unified-site-nav"] [data-nav-id]')
+      expect(navLinks.map((n) => [n.attributes('data-nav-id'), n.text(), n.attributes('href'), n.attributes('target')])).toEqual([
+        ['guide', '指南', 'https://mugsun.com/guide/introduction', undefined],
+        ['boot', '后端', 'https://mugsun.com/boot/', undefined],
+        ['pc', '管理后台', 'https://mugsun.com/pc/', undefined],
+        ['app', '移动端', 'https://mugsun.com/app/', undefined],
+        ['create', '创建工程', '/', undefined]
+      ])
+      const activeNav = unified.find('[data-nav-id="create"]')
+      expect(activeNav.classes()).toContain('is-active')
+      expect(activeNav.attributes('aria-current')).toBe('page')
+
+      // Switching locale to EN updates all same-tab nav links to /en/...
+      i18n.global.locale.value = 'en'
+      await nextTick()
+      expect(homeLink.attributes('href')).toBe('https://mugsun.com/en/')
+      expect(unified.findAll('[data-testid="unified-site-nav"] [data-nav-id]').map((n) => [n.text(), n.attributes('href')])).toEqual([
+        ['Guide', 'https://mugsun.com/en/guide/introduction'],
+        ['Backend', 'https://mugsun.com/en/boot/'],
+        ['Console', 'https://mugsun.com/en/pc/'],
+        ['Mobile', 'https://mugsun.com/en/app/'],
+        ['Create', '/']
+      ])
+      unified.unmount()
+
+      // Mobile narrow (<640px) folds unified sibling nav cleanly into hamburger menu
+      const narrowUnified = mount(AppHeader, {
+        props: { narrow: true, dark: true, siteOrigin: 'https://mugsun.com' },
+        global: { plugins: [ElementPlus, i18n] }
+      })
+      expect(narrowUnified.find('[data-testid="unified-site-nav"]').exists()).toBe(false)
+      expect(narrowUnified.find('[data-testid="header-menu-btn"]').exists()).toBe(true)
+      expect(narrowUnified.find('[data-testid="theme-toggle"]').exists()).toBe(false)
+      narrowUnified.unmount()
+
+      // Self-hosted fallback (siteOrigin = '') degrades cleanly to compact Docs link
+      i18n.global.locale.value = 'zh-CN'
+      const compact = mount(AppHeader, {
+        props: { narrow: false, dark: false, siteOrigin: '' },
+        global: { plugins: [ElementPlus, i18n] }
+      })
+      expect(compact.find('[data-testid="unified-site-nav"]').exists()).toBe(false)
+      expect(compact.find('[data-testid="brand-home-link"]').attributes('href')).toBe('/')
+      expect(compact.find('[data-testid="brand-start-link"]').exists()).toBe(false)
+      const docsLink = compact.find('[data-testid="compact-docs-link"]')
+      expect(docsLink.exists()).toBe(true)
+      expect(docsLink.attributes('href')).toBe('https://mugsun.com/')
+      expect(docsLink.attributes('target')).toBe('_blank')
+      compact.unmount()
+    } finally {
+      i18n.global.locale.value = prevLocale
+    }
   })
 
   it('localizes EN Preset & Planned detail with zero CJK colons and dismisses planned detail on Escape', async () => {

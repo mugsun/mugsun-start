@@ -8,7 +8,14 @@ const en: typeof zh = {
     github: 'GitHub',
     menu: 'Menu',
     mockTag: 'Mock',
-    presetPrefix: 'Presets'
+    presetPrefix: 'Presets',
+    nav: {
+      guide: 'Guide',
+      boot: 'Backend',
+      pc: 'Console',
+      app: 'Mobile',
+      create: 'Create'
+    }
   },
   masthead: {
     title: 'Create a Mugsun project',
@@ -313,7 +320,8 @@ const en: typeof zh = {
     tagCompliance: 'Store',
     shareTitle: 'Shareable Link',
     shareHint: 'Copy the full URL to restore this exact project specification on any machine:',
-    copyShareLink: 'Copy share link'
+    copyShareLink: 'Copy share link',
+    cliDocsLink: 'CLI & Self-Host Docs'
   },
   dock: {
     filesCount: '{n} files',

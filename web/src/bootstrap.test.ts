@@ -37,9 +37,36 @@ describe('bootstrap', () => {
   it('injects docs.mugsun.com 3-color boot error CSS once and aligns with index.html anti-FOUC script', async () => {
     const match = /<script>([\s\S]*?)<\/script>/.exec(indexHtml)
     expect(match).not.toBeNull()
-    localStorage.setItem('start-mugsun-theme', 'dark')
-    vi.stubGlobal('matchMedia', () => ({ matches: false }))
-    new Function(match![1])()
+    const runPrePaint = (host: string, cookie: string, stored: string | null, prefersDark: boolean) => {
+      document.documentElement.className = ''
+      document.head.innerHTML = '<meta name="theme-color" content="#ffffff" />'
+      if (stored === null) localStorage.removeItem('start-mugsun-theme')
+      else localStorage.setItem('start-mugsun-theme', stored)
+      const fn = new Function('location', 'document', 'localStorage', 'matchMedia', match![1])
+      const fakeDoc = {
+        cookie,
+        documentElement: document.documentElement,
+        querySelector: (s: string) => document.querySelector(s)
+      }
+      fn({ hostname: host }, fakeDoc, localStorage, () => ({ matches: prefersDark }))
+    }
+
+    // 1. localhost reads localStorage dark
+    runPrePaint('localhost', '', 'dark', false)
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+    expect(document.querySelector('meta[name="theme-color"]')?.getAttribute('content')).toBe('#070707')
+
+    // 2. start.mugsun.com defaults to dark even when OS prefers light (matches mugsun.com docs)
+    runPrePaint('start.mugsun.com', '', null, false)
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+
+    // 3. start.mugsun.com cookie light overrides stale localStorage dark
+    runPrePaint('start.mugsun.com', 'mugsun_theme=light', 'dark', true)
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
+    expect(document.documentElement.classList.contains('light')).toBe(true)
+
+    // 4. start.mugsun.com cookie dark overrides stale localStorage light
+    runPrePaint('start.mugsun.com', 'foo=1; mugsun_theme=dark', 'light', false)
     expect(document.documentElement.classList.contains('dark')).toBe(true)
 
     document.head.innerHTML = ''

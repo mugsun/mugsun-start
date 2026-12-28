@@ -24,6 +24,7 @@ import { createCooldown, COOLDOWN_DEFAULT_S } from './cooldown'
 import { computeInstantWarnings, mergeWarnings } from './warnings'
 import { buildCliCommand, buildCurlCommand, buildNextSteps } from './commands'
 import { slugifyIdentifier } from './slugify'
+import { canonicalizeDocsUrl } from './siteCookie'
 
 const locale = () => String(i18n.global.locale.value)
 
@@ -138,7 +139,9 @@ export const showAppOptions = computed(() => {
   return t.supportsAppAddon ? form.includeApp : true
 })
 export const alwaysOnModules = computed(() => metadata.value?.alwaysOnModules ?? [])
-export const optionalModules = computed(() => metadata.value?.modules ?? [])
+export const optionalModules = computed(() =>
+  (metadata.value?.modules ?? []).map((m) => (m.docsUrl ? { ...m, docsUrl: canonicalizeDocsUrl(m.docsUrl) } : m))
+)
 export const databases = computed(() => metadata.value?.databases ?? [])
 export const currentDatabaseMeta = computed(
   () => metadata.value?.databases.find((d) => d.id === form.database) ?? metadata.value?.databases.find((d) => d.default) ?? null
@@ -164,13 +167,25 @@ export const effectiveInfraServices = computed<string[]>(() => {
   const picked = new Set(form.infraServices.filter((id) => allowed.has(id)))
   return applicableInfraServices.value.map((s) => s.id).filter((id) => picked.has(id))
 })
-export const docsLinks = computed(
-  () =>
-    metadata.value?.docs ?? {
-      home: 'https://docs.mugsun.com/',
-      gettingStarted: 'https://docs.mugsun.com/guide/getting-started'
+export const docsLinks = computed(() => {
+  const raw = metadata.value?.docs
+  if (!raw) {
+    return {
+      home: 'https://mugsun.com/',
+      gettingStarted: 'https://mugsun.com/guide/getting-started',
+      start: 'https://mugsun.com/start/'
     }
-)
+  }
+  return {
+    home: canonicalizeDocsUrl(raw.home),
+    gettingStarted: canonicalizeDocsUrl(raw.gettingStarted),
+    start: raw.start ? canonicalizeDocsUrl(raw.start) : 'https://mugsun.com/start/',
+    boot: raw.boot ? canonicalizeDocsUrl(raw.boot) : undefined,
+    core: raw.core ? canonicalizeDocsUrl(raw.core) : undefined,
+    pc: raw.pc ? canonicalizeDocsUrl(raw.pc) : undefined,
+    track: raw.track ? canonicalizeDocsUrl(raw.track) : undefined
+  }
+})
 
 /** 判断高级配置中是否有非默认自定义项（用于摘要微标与 URL 还原自动展开） */
 export const hasCustomAdvancedConfig = computed(() => {

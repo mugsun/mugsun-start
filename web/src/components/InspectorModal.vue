@@ -6,6 +6,7 @@ import { ElMessage } from 'element-plus'
 import {
   currentDatabaseMeta,
   currentTypeMeta,
+  docsLinks,
   downloadCooldown,
   effectiveCliCommand,
   effectiveCurlCommand,
@@ -32,6 +33,7 @@ import { splitNormalizedLines } from '@/lib/highlight'
 import { sortPreviewTree, treeContainsFile } from '@/lib/treeSort'
 import { hasClientValidationErrors } from '@/lib/validate'
 import { toQuery } from '@/lib/share'
+import { localizedDocsUrl } from '@/lib/siteCookie'
 import type { DownloadProgress, PreviewNode } from '@/api'
 import CodeViewer from './CodeViewer.vue'
 import FileTreePanel from './FileTreePanel.vue'
@@ -117,6 +119,11 @@ const shareUrl = computed(() => {
   const qs = toQuery(toRequest(), metadata.value)
   const origin = typeof location !== 'undefined' ? `${location.origin}${location.pathname}` : 'https://start.mugsun.com/'
   return `${origin}?${qs}`
+})
+
+const startDocsHref = computed(() => {
+  const base = docsLinks.value.start ?? `${docsLinks.value.home.replace(/\/+$/, '')}/start/`
+  return localizedDocsUrl(base, locale.value)
 })
 
 /* ---------- 关键文件精选（最多 5 个，对齐 swiss-a-inspector.png） ---------- */
@@ -598,6 +605,18 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                 <code data-testid="inspector-share-url">{{ shareUrl }}</code>
               </div>
             </div>
+
+            <div class="cli-docs-row">
+              <a
+                class="cli-docs-link"
+                :href="startDocsHref"
+                target="_blank"
+                rel="noopener"
+                data-testid="inspector-start-docs-link"
+              >
+                {{ t('inspector.cliDocsLink') }} ↗
+              </a>
+            </div>
           </div>
         </div>
 
@@ -1073,6 +1092,24 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 .cmd-prompt {
   color: var(--faint);
   user-select: none;
+}
+
+.cli-docs-row {
+  margin-top: -12px;
+}
+
+.cli-docs-link {
+  color: var(--sun-pale);
+  text-decoration: none;
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cli-docs-link:hover {
+  text-decoration: underline;
 }
 
 /* 底部元信息脚栏 */

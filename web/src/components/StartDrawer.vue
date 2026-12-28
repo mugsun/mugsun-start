@@ -13,6 +13,7 @@ import {
   lastDownload
 } from '@/lib/store'
 import { loc, formatBytes } from '@/lib/l10n'
+import { localizedDocsUrl } from '@/lib/siteCookie'
 import RunStepsPanel from './RunStepsPanel.vue'
 
 const props = defineProps<{ narrow: boolean; downloaded: boolean }>()
@@ -21,6 +22,7 @@ const { t, locale } = useI18n()
 const { copy } = useClipboard({ legacy: true })
 
 const cmdTab = ref<'cli' | 'curl'>('cli')
+const gettingStartedHref = computed(() => localizedDocsUrl(docsLinks.value.gettingStarted, locale.value))
 
 const stepCount = computed(() => {
   const ns = effectiveNextSteps.value
@@ -149,7 +151,7 @@ async function copyText(val: string) {
       </section>
 
       <section class="sec-foot">
-        <a class="docs" :href="docsLinks.gettingStarted" target="_blank" rel="noopener">
+        <a class="docs" :href="gettingStartedHref" target="_blank" rel="noopener">
           <span>{{ t('drawer.docs') }}</span>
           <el-icon aria-hidden="true"><TopRight /></el-icon>
         </a>

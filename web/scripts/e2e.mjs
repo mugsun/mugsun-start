@@ -62,6 +62,7 @@ await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name
 
   const m = await page.evaluate(() => {
     const bodyBg = getComputedStyle(document.body).backgroundColor
+    const header = document.querySelector('[data-testid="app-header"]')?.getBoundingClientRect()
     const dock = document.querySelector('[data-testid="action-dock"]')
     const dockBg = dock ? getComputedStyle(dock).backgroundColor : ''
     const cta = document.querySelector('[data-testid="bar-download-btn"]')
@@ -73,6 +74,7 @@ await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name
     return {
       overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
       docH: document.documentElement.scrollHeight,
+      headerH: header ? Math.round(header.height) : 0,
       bodyBg,
       dockBg,
       ctaBg,
@@ -84,6 +86,7 @@ await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name
   })
 
   check(!m.overflow, '1440 zh: no horizontal overflow')
+  check(m.headerH === 64, `1440 zh: 64px VitePress-matched header height (${m.headerH}px)`)
   check(m.bodyBg === 'rgb(255, 255, 255)', `1440 zh: pure white #ffffff canvas (${m.bodyBg})`)
   check(m.dockBg === 'rgb(244, 243, 240)', `1440 zh: warm stone #f4f3f0 bottom dock (${m.dockBg})`)
   check(m.ctaBg === 'rgb(12, 12, 12)', `1440 zh: solid ink black #0c0c0c CTA (${m.ctaBg})`)
@@ -128,11 +131,13 @@ await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name
   check(await page.locator('[data-endpoint-id="powerjob"]').isVisible(), '1440 zh: Run Steps shows PowerJob :7700 console')
   check((await page.locator('[data-endpoint-id="mailpit"]').count()) === 0, '1440 zh: Run Steps omits unchecked Mailpit console')
 
-  // Tab 03: CLI 与分享
+  // Tab 03: CLI 与分享 + 规范主站 CLI/自托管文档入口
   await page.locator('[data-testid="insp-tab-cli"]').click()
   await page.waitForSelector('[data-testid="inspector-cli-pane"]')
   check((await page.locator('[data-testid="studio-cli-code"]').innerText()).includes('--infra minio,powerjob'), '1440 zh: Inspector CLI reflects --infra minio,powerjob')
   check(await page.locator('[data-testid="inspector-share-btn"]').isVisible(), '1440 zh: Inspector exposes share link copy')
+  const startDocsLink = page.locator('[data-testid="inspector-start-docs-link"]')
+  check((await startDocsLink.getAttribute('href')) === 'https://mugsun.com/start/', '1440 zh: Inspector Tab 03 links to canonical https://mugsun.com/start/')
 
   // 切回 Tab 01 测试搜索框两段式 Escape
   await page.locator('[data-testid="insp-tab-code"]').click()
@@ -429,6 +434,35 @@ await withPage({ width: 390, height: 844, locale: 'zh-CN', theme: 'light', name:
   check(/错误编号：01[0-9A-Z]+）$/.test(m.rateText), `390 download-429: full error ID visible (${m.rateText})`)
   check(m.ridLines === 1, '390 download-429: error ID stays on one line')
   check(m.sameWidth && !m.overflow, '390 download-429: equal buttons, no overflow')
+})
+
+// 6. ?lang=en 启动覆盖校验（即使 localStorage 为 zh-CN，跨子域带 ?lang=en 直达仍以英文启动）+ 1024px 导航零换行
+await withPage({ width: 1024, height: 768, locale: 'zh-CN', theme: 'dark', name: 'boot-lang-override-1024' }, async (page) => {
+  await page.goto(`${BASE}/?lang=en`)
+  await page.waitForSelector('[data-testid="spec-sheet"]')
+  const nav = await page.evaluate(() => {
+    const header = document.querySelector('[data-testid="app-header"]')?.getBoundingClientRect()
+    const unifiedLinks = [...document.querySelectorAll('[data-testid="unified-site-nav"] [data-nav-id]')]
+    const wrapped = unifiedLinks.some((el) => el.getClientRects().length > 1)
+    return {
+      lang: document.documentElement.lang,
+      title: document.querySelector('.page-title')?.textContent?.trim() ?? '',
+      headerH: header ? Math.round(header.height) : 0,
+      overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+      unifiedCount: unifiedLinks.length,
+      wrapped
+    }
+  })
+  check(nav.lang === 'en' && nav.title === 'Create a Mugsun project', `1024 ?lang=en: boot overrides zh-CN storage cleanly (${nav.lang}, "${nav.title}")`)
+  check(nav.headerH === 64, `1024 ?lang=en: 64px header (${nav.headerH}px)`)
+  check(!nav.overflow && !nav.wrapped, `1024 ?lang=en: zero overflow or nav wrap (unifiedCount=${nav.unifiedCount})`)
+  if (process.env.EXPECT_UNIFIED_NAV === '1') {
+    check(nav.unifiedCount === 5, `1024 ?lang=en: unified nav renders all 5 sibling items (${nav.unifiedCount})`)
+    const guideHref = await page.locator('[data-nav-id="guide"]').getAttribute('href')
+    const homeHref = await page.locator('[data-testid="brand-home-link"]').getAttribute('href')
+    check(guideHref === 'https://mugsun.com/en/guide/introduction', `1024 ?lang=en: EN Guide href (${guideHref})`)
+    check(homeHref === 'https://mugsun.com/en/', `1024 ?lang=en: EN logo returns same-tab to https://mugsun.com/en/ (${homeHref})`)
+  }
 })
 
 await browser.close()

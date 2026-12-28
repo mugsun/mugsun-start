@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useDark, useToggle, useMediaQuery, useOnline, useEventListener, useClipboard, useDebounceFn } from '@vueuse/core'
+import { useColorMode, useMediaQuery, useOnline, useEventListener, useClipboard, useDebounceFn } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
 import { WarningFilled } from '@element-plus/icons-vue'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
@@ -51,10 +51,41 @@ import {
   onDownloadRateLimited
 } from './lib/store'
 import { toQuery } from './lib/share'
+import {
+  isMugsunProdHost,
+  parseThemeValue,
+  readCookie,
+  readStorageSafe,
+  THEME_COOKIE_NAME,
+  THEME_STORAGE_KEY,
+  writeSharedCookie,
+  writeStorageSafe,
+  type SiteTheme
+} from './lib/siteCookie'
 
 const { t, locale } = useI18n()
-const isDark = useDark({ storageKey: 'start-mugsun-theme', valueLight: 'light' })
-const toggleDark = useToggle(isDark)
+
+const prodHost = isMugsunProdHost(typeof location !== 'undefined' ? location.hostname : '')
+if (prodHost) {
+  const cookieTheme = parseThemeValue(readCookie(THEME_COOKIE_NAME))
+  if (cookieTheme) {
+    writeStorageSafe(THEME_STORAGE_KEY, cookieTheme)
+  } else if (readStorageSafe(THEME_STORAGE_KEY) === 'auto') {
+    writeStorageSafe(THEME_STORAGE_KEY, 'dark')
+  }
+}
+
+const colorMode = useColorMode({
+  storageKey: THEME_STORAGE_KEY,
+  initialValue: prodHost ? 'dark' : 'auto',
+  modes: { dark: 'dark', light: 'light' }
+})
+const isDark = computed(() => colorMode.value === 'dark')
+function toggleDark() {
+  const next: SiteTheme = isDark.value ? 'light' : 'dark'
+  colorMode.value = next
+  writeSharedCookie(THEME_COOKIE_NAME, next)
+}
 const narrow = useMediaQuery('(max-width: 639px)')
 const online = useOnline()
 const { copy } = useClipboard({ legacy: true })
@@ -459,13 +490,13 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   flex: none;
   display: flex;
   justify-content: center;
-  padding: 28px 32px 0;
+  padding: 20px 32px 0;
 }
 
 .masthead-in {
   width: 100%;
   max-width: 1080px;
-  padding-bottom: 18px;
+  padding-bottom: 16px;
   border-bottom: 1px solid var(--line-2);
 }
 

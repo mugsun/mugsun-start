@@ -12,15 +12,38 @@
       html.dark { background: #070707; }
     </style>
     <script>
-      // 首帧前应用深浅色，避免闪烁（与 useDark 的 storageKey 一致）
+      // 首帧前应用深浅色，避免闪烁（与 siteCookie.ts / useColorMode 的存储键和 .mugsun.com Cookie 一致）
       try {
+        var h = (location.hostname || '').toLowerCase()
+        var isProd = h === 'mugsun.com' || h.endsWith('.mugsun.com')
+        var ck = ''
+        if (isProd && document.cookie) {
+          var parts = document.cookie.split(';')
+          for (var i = 0; i < parts.length; i++) {
+            var p = parts[i].trim()
+            if (p.indexOf('mugsun_theme=') === 0) {
+              var v = p.slice(13)
+              if (v === 'dark' || v === 'light') ck = v
+              break
+            }
+          }
+        }
         var s = localStorage.getItem('start-mugsun-theme')
-        var isDark = s === 'dark' || ((!s || s === 'auto') && matchMedia('(prefers-color-scheme: dark)').matches)
-        if (isDark) {
+        var theme = ''
+        if (isProd && ck) {
+          theme = ck
+        } else if (s === 'dark' || s === 'light') {
+          theme = s
+        } else if (isProd) {
+          theme = 'dark'
+        } else {
+          theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+        }
+        if (theme === 'dark') {
           document.documentElement.classList.add('dark')
           var m = document.querySelector('meta[name="theme-color"]')
           if (m) m.setAttribute('content', '#070707')
-        } else if (s === 'light') {
+        } else if (ck === 'light' || s === 'light') {
           document.documentElement.classList.add('light')
         }
       } catch (e) {}

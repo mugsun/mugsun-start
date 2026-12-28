@@ -6,7 +6,14 @@ export default {
     github: 'GitHub',
     menu: '菜单',
     mockTag: 'Mock',
-    presetPrefix: '预设'
+    presetPrefix: '预设',
+    nav: {
+      guide: '指南',
+      boot: '后端',
+      pc: '管理后台',
+      app: '移动端',
+      create: '创建工程'
+    }
   },
   masthead: {
     title: '创建 Mugsun 工程',
@@ -311,7 +318,8 @@ export default {
     tagCompliance: '合规',
     shareTitle: '配置分享链接',
     shareHint: '复制当前配置的完整 URL，团队成员打开即可还原相同选项：',
-    copyShareLink: '复制分享链接'
+    copyShareLink: '复制分享链接',
+    cliDocsLink: 'CLI 与自托管文档'
   },
   dock: {
     filesCount: '{n} 文件',

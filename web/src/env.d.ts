@@ -9,4 +9,6 @@ interface ImportMetaEnv {
   readonly VITE_API_BASE?: string
   /** 设为 '1' 时显式使用内置 mock（演示用，优先于 VITE_API_BASE） */
   readonly VITE_USE_MOCK?: string
+  /** 官方主站根地址（如 https://mugsun.com）；未配置但在 start.mugsun.com 运行时自动启用 */
+  readonly VITE_SITE_URL?: string
 }
