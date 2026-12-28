@@ -1,6 +1,6 @@
 # mugsun-start
 
-[English](./README_EN.md) | [在线使用](https://start.mugsun.com) | [文档](https://docs.mugsun.com/start/) | [接口契约](./docs/api-contract.md)
+[English](./README_EN.md) | [在线使用](https://start.mugsun.com) | [管理后台演示](https://demo.mugsun.com) | [文档](https://mugsun.com/start/) | [Gitee 镜像](https://gitee.com/mugsun/mugsun-start) | [接口契约](./docs/api-contract.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 [![JDK 21](https://img.shields.io/badge/JDK-21%2B-ED8B00.svg)](#本地运行)
@@ -24,7 +24,7 @@ Mugsun 开源生态的官方项目脚手架生成器（[start.mugsun.com](https:
 - **零 Spring Initializr，自举 Spring Boot 4 + Jackson 3**：生成服务基于 JDK 21、Spring Boot `4.1.3`、Jackson 3（`tools.jackson.*`）与 Maven Central `com.mugsun:mugsun-bom:1.0.0` 构建，无状态、零数据库依赖。
 - **单一真源（Single Source of Truth）**：所有平台版本、工程形态、可选模块裁剪规则、7 大数据库方言、16 个 Starter 与 5 项可选本地容器服务统一声明在 [`catalog/catalog.json`](./catalog/catalog.json)（v1.1.0），由服务端、Web 规格单与 CLI 共享。
 - **7 大数据库方言与可选本地容器编排**：支持 PostgreSQL 16、MySQL 8.4、达梦 DM8、openGauss 6、人大金仓 KingbaseES 9、Oracle 23 与 SQL Server 2022；按需勾选 RustFS（S3/MinIO 兼容）、PowerJob 5.1、可观测 5 件套、Mailpit 或 Nacos 3，生成 `!test & !prod` 隔离配置与幂等 `scripts/init-env.sh` 零弱口令初始化脚本。
-- **官网同源瑞士规格单与全画幅工程检视器**：与 [`docs.mugsun.com`](https://docs.mugsun.com/) 共用官方朝阳标识与三色体系（纯白/暖石/墨黑与暗黑曜石/琥珀金，无蓝灰卡片墙），一屏双栏细线完成配置；通过全画幅检视器实时查看 `POST /api/v1/preview` 与缓存加速的 `POST /api/v1/preview/file` 语法高亮源码、左栏金线差异、启动步骤、本地服务入口及 CLI/分享链接。
+- **官网同源瑞士规格单与全画幅工程检视器**：与 [`mugsun.com`](https://mugsun.com/) 共用官方朝阳标识与三色体系（纯白/暖石/墨黑与暗黑曜石/琥珀金，无蓝灰卡片墙），一屏双栏细线完成配置；通过全画幅检视器实时查看 `POST /api/v1/preview` 与缓存加速的 `POST /api/v1/preview/file` 语法高亮源码、左栏金线差异、启动步骤、本地服务入口及 CLI/分享链接。
 - **浏览器端秒拼 + 三端一致**：支持 Web Worker 零重压分片拼接（`/api/v1/bundles/*` + `/api/v1/generate/overlay`）、原生下载预热（`/api/v1/generate/prepare`）、单 IP 频控保护，以及 Web、`curl /starter.zip`、`npx create-mugsun` 三端一致契约。
 
 ## 架构与目录
@@ -119,8 +119,8 @@ node dist/cli.js my-app --type starter-service --starters web,i18n,trace,doc --e
 | [mugsun-core](https://github.com/mugsun/mugsun-core) | `v1.0.0` | Maven Central 公共基座（BOM + 核心工具 + 16 个 Spring Boot 4 Starter） |
 | [mugsun-boot](https://github.com/mugsun/mugsun-boot) | `v1.0.0` | Spring Boot 4 模块化单体后端（6 套单基线方言 + 可插拔 GIS / 埋点 / AI） |
 | [mugsun-pc](https://github.com/mugsun/mugsun-pc) | `v1.0.0` | Vue 3.5 + Vite 7 + Element Plus 管理后台 |
-| [mugsun-app](https://github.com/mugsun/mugsun-app) | `v1.0.0` | uni-app x 蒸汽模式跨端移动应用框架 |
-| [mugsun-docs](https://github.com/mugsun/mugsun-docs) | `v1.0.0` | 中英文文档站 [docs.mugsun.com](https://docs.mugsun.com/) |
+| `mugsun-app`（暂未公开） | `v1.0.0` | uni-app x 蒸汽模式跨端移动应用框架（[文档](https://mugsun.com/app/)） |
+| [mugsun-docs](https://github.com/mugsun/mugsun-docs) | `v1.0.0` | 中英文文档站 [mugsun.com](https://mugsun.com/) |
 
 ## 许可
 

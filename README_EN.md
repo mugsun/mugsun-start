@@ -1,6 +1,6 @@
 # mugsun-start
 
-[中文](./README.md) | [Live Site](https://start.mugsun.com) | [Docs](https://docs.mugsun.com/en/start/) | [API Contract](./docs/api-contract.md)
+[中文](./README.md) | [Live Site](https://start.mugsun.com) | [Admin Demo](https://demo.mugsun.com) | [Docs](https://mugsun.com/en/start/) | [Gitee Mirror](https://gitee.com/mugsun/mugsun-start) | [API Contract](./docs/api-contract.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 [![JDK 21](https://img.shields.io/badge/JDK-21%2B-ED8B00.svg)](#run-locally)
@@ -24,7 +24,7 @@ The official project scaffold generator for the Mugsun open-source ecosystem ([s
 - **Zero Spring Initializr, Boot 4 + Jackson 3 Dogfooding**: Stateless Java 21 + Spring Boot `4.1.3` + Jackson 3 (`tools.jackson.*`) generator built directly on `com.mugsun:mugsun-bom:1.0.0` with zero database or session state.
 - **Single Source of Truth**: Platform versions, project types, module pruning globs, 7 database dialects, 16 `mugsun-core` starters, and 5 optional local container services live in [`catalog/catalog.json`](./catalog/catalog.json) (`v1.1.0`) and drive `server/`, `web/`, and `cli/`.
 - **7 Database Dialects & Optional Local Containers**: PostgreSQL 16, MySQL 8.4, Dameng DM8, openGauss 6, KingbaseES 9, Oracle 23, and SQL Server 2022, plus optional RustFS (S3/MinIO-compatible), PowerJob 5.1, 5-container Observability stack, Mailpit, and Nacos 3 with `!test & !prod` profile isolation and idempotent `scripts/init-env.sh` secret bootstrapping.
-- **Swiss Editorial Specification Sheet & Full-Canvas Inspector**: Shares [`docs.mugsun.com`](https://docs.mugsun.com/en/)'s official Mugsun sunrise mark and 3-color editorial system (pure white / warm stone / ink black & obsidian / sunrise gold, zero blue-and-slate card walls), paired with a full-canvas Inspector modal (`Source & Tree`, `Run Steps`, `CLI & Share`) backed by `POST /api/v1/preview` and cached `POST /api/v1/preview/file`.
+- **Swiss Editorial Specification Sheet & Full-Canvas Inspector**: Shares [`mugsun.com`](https://mugsun.com/en/)'s official Mugsun sunrise mark and 3-color editorial system (pure white / warm stone / ink black & obsidian / sunrise gold, zero blue-and-slate card walls), paired with a full-canvas Inspector modal (`Source & Tree`, `Run Steps`, `CLI & Share`) backed by `POST /api/v1/preview` and cached `POST /api/v1/preview/file`.
 - **Browser-Side Zero-Recompression Splicing & Unified Web + REST + CLI**: Web Worker ZIP splicing (`/api/v1/bundles/*` + `/api/v1/generate/overlay`), prepared native downloads (`/api/v1/generate/prepare`), per-IP rate limiting, and one generation contract across the Web UI, `curl /starter.zip`, and `npx create-mugsun`.
 
 ## Layout
@@ -119,8 +119,8 @@ node dist/cli.js my-app --type starter-service --starters web,i18n,trace,doc --e
 | [mugsun-core](https://github.com/mugsun/mugsun-core) | `v1.0.0` | Maven Central shared kernel (BOM + tool + 16 Spring Boot 4 starters) |
 | [mugsun-boot](https://github.com/mugsun/mugsun-boot) | `v1.0.0` | Modular Spring Boot 4 enterprise backend (6-dialect single baseline + GIS / Track / AI) |
 | [mugsun-pc](https://github.com/mugsun/mugsun-pc) | `v1.0.0` | Vue 3.5 + Vite 7 + Element Plus admin console |
-| [mugsun-app](https://github.com/mugsun/mugsun-app) | `v1.0.0` | Cross-platform uni-app x Vapor mobile starter framework |
-| [mugsun-docs](https://github.com/mugsun/mugsun-docs) | `v1.0.0` | Bilingual documentation site [docs.mugsun.com](https://docs.mugsun.com/en/) |
+| `mugsun-app` (private) | `v1.0.0` | Cross-platform uni-app x Vapor mobile starter framework ([docs](https://mugsun.com/en/app/)) |
+| [mugsun-docs](https://github.com/mugsun/mugsun-docs) | `v1.0.0` | Bilingual documentation site [mugsun.com](https://mugsun.com/en/) |
 
 ## License
 
