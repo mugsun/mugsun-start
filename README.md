@@ -112,6 +112,18 @@ node dist/cli.js my-app --type fullstack --database postgresql --modules ai --in
 node dist/cli.js my-app --type starter-service --starters web,i18n,trace,doc --endpoint http://localhost:8090 --yes
 ```
 
+<details>
+<summary>中国大陆网络加速（可选）</summary>
+
+- **源码克隆**：可将仓库地址替换为 Gitee 镜像 `https://gitee.com/mugsun/mugsun-start.git`。
+- **Maven Wrapper（`server/`）**：首次 `./mvnw` 下载 Maven 分发包较慢时，可指定阿里云公共仓库镜像：
+  ```bash
+  MVNW_REPOURL=https://maven.aliyun.com/repository/public ./mvnw spring-boot:run
+  ```
+- **前端与 CLI 依赖（`web/`、`cli/`）**：复制对应目录下的 `.npmrc.cn.example` 为 `.npmrc`（使用 `https://registry.npmmirror.com`，切勿提交 `.npmrc`）；运行 Playwright E2E 时可加 `PLAYWRIGHT_DOWNLOAD_HOST=https://npmmirror.com/mirrors/playwright`。
+
+</details>
+
 ## 相关仓库
 
 | 仓库 | 版本 | 说明 |
