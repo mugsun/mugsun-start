@@ -19,6 +19,7 @@ import java.util.regex.Pattern;
 
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.WriteListener;
+import com.mugsun.start.TemplateFixtures;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -79,6 +80,7 @@ class GeneratePrepareAndConcurrencyTests {
 		writeFile(boot.resolve("mugsun-boot-ai/pom.xml"), "<project/>");
 		writeFile(boot.resolve("mugsun-boot-server/pom.xml"), "<project/>");
 
+		TemplateFixtures.boot(boot);
 		Path pc = fixturesRoot.resolve("pc");
 		writeFile(pc.resolve("package.json"), """
 				{
@@ -87,6 +89,7 @@ class GeneratePrepareAndConcurrencyTests {
 				  "devDependencies": { "vite-plugin-static-copy": "^4.1.1" }
 				}
 				""");
+		TemplateFixtures.pc(pc);
 		writeFile(pc.resolve("index.html"), "<head><title>Mugsun</title></head>");
 		writeFile(pc.resolve("src/config/index.ts"), "export default { systemInfo: { name: 'Mugsun' } }\n");
 		writeFile(pc.resolve(".env"), "VITE_PORT = 3006\nVITE_ENABLE_GIS = true\nVITE_ENABLE_TRACK = true\nVITE_ENABLE_AI = true\n");
@@ -99,7 +102,7 @@ class GeneratePrepareAndConcurrencyTests {
 		writeFile(app.resolve("manifest.json"), "{\"name\":\"mugsun-app\",\"appid\":\"__UNI__000\",\"mp-weixin\":{\"appid\":\"\"}}");
 		writeFile(app.resolve("pages.json"), "{\"globalStyle\":{\"navigationBarTitleText\":\"Mugsun App\"}}");
 		writeFile(app.resolve("index.html"), "<html><head><title>Mugsun App</title></head></html>");
-		writeFile(app.resolve("package.json"), "{\"name\":\"mugsun-app\"}");
+		TemplateFixtures.app(app);
 		writeFile(app.resolve("core/hooks/useDeepLink.ts"), "const CUSTOM_SCHEME_RE = /^(?:mugsun|app):\\/\\/(.*)$/i\n");
 		writeFile(app.resolve("harmony-configs/AppScope/app.example.json5"), "{\"app\":{\"bundleName\":\"com.example.x\"}}");
 		writeFile(app.resolve("config/env.ts"), """

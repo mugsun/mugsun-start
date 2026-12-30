@@ -3,6 +3,7 @@ package com.mugsun.start.generator;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -14,7 +15,13 @@ import com.mugsun.start.model.VirtualProject;
 import com.mugsun.start.request.ResolvedGenerateRequest;
 import com.mugsun.start.source.SourceArchive;
 import com.mugsun.start.source.SourceEntry;
+import com.mugsun.start.web.MugsunRequestException;
 import org.springframework.stereotype.Component;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
+import org.yaml.snakeyaml.error.YAMLException;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -30,7 +37,7 @@ import tools.jackson.databind.node.ObjectNode;
 @Component
 public class PcFrontendSlicer {
 
-	private static final String PROTECTED_PKG = "vite-plugin-static-copy";
+	static final String PROTECTED_PKG = "vite-plugin-static-copy";
 
 	private static final Set<String> UPSTREAM_META_FILES = Set.of(
 			"AGENTS.md",
@@ -59,8 +66,9 @@ public class PcFrontendSlicer {
 
 	/**
 	 * 判断 {@code pc} 仓库内某相对路径是否属于第一档通用死文件（任何模块/交付组合下均被剔除的上游研发垃圾）。
-	 * <p>保留全部可选模块（{@code modules/{gis,track,ai}} 与对应单测）、{@code pnpm-lock.yaml}（全选模块时保留）、
-	 * {@code Dockerfile}/{@code .dockerignore}、{@code scripts/offline-icons.extra.txt} 与已引用头像。
+	 * <p>保留全部可选模块（{@code modules/{gis,track,ai}} 与对应单测）、{@code pnpm-lock.yaml}（按依赖同步裁剪）、
+	 * {@code Dockerfile}/{@code .dockerignore}、{@code scripts/offline-icons.extra.txt}、
+	 * {@code scripts/prepare-dts.mjs}（{@code typecheck}/{@code lint}/{@code build} 前置声明生成脚本）与已引用头像。
 	 */
 	public static boolean isBundleDeadFile(String rel) {
 		if (rel == null || rel.isEmpty()) {
@@ -78,7 +86,8 @@ public class PcFrontendSlicer {
 		if (rel.startsWith("tests/unit/e2e/") || rel.startsWith("design-system/") || rel.startsWith(".github/")) {
 			return true;
 		}
-		return rel.startsWith("scripts/") && !"scripts/offline-icons.extra.txt".equals(rel);
+		return rel.startsWith("scripts/") && !"scripts/offline-icons.extra.txt".equals(rel)
+				&& !"scripts/prepare-dts.mjs".equals(rel);
 	}
 
 	private static boolean startsWithAny(String path, List<String> prefixes) {
@@ -128,21 +137,44 @@ public class PcFrontendSlicer {
 			project.putSourceRef(prefix + rel, entry);
 		}
 
-		// 2. 裁剪依赖后移除过时 lockfile（由 pnpm install 重新锁定）
-		if (!npmToRemove.isEmpty()) {
-			project.remove(prefix + "pnpm-lock.yaml");
+		// 2. 同步裁剪 package.json 和根 importer。全选保留原始锁引用，但仍检查冻结安装前提。
+		String lockPath = prefix + "pnpm-lock.yaml";
+		String pkgPath = prefix + "package.json";
+		String lock = project.readText(lockPath);
+		String pkgRaw = project.readText(pkgPath);
+		if (lock == null || pkgRaw == null) {
+			throw MugsunRequestException.templateUnavailable();
 		}
+		if (!npmToRemove.isEmpty()) {
+			lock = pruneRootImporter(lock, npmToRemove);
+			project.putText(lockPath, lock);
+		}
+		project.putText(pkgPath, rewritePackageJson(pkgRaw, req.artifactId() + "-pc", npmToRemove, lock));
+		project.addKeyFile(pkgPath);
+
+		// 3. 前端镜像须从交付上下文复制锁文件并冻结安装。
 		if (!req.deliveryOptions().dockerfile()) {
 			project.remove(prefix + "Dockerfile");
 			project.remove(prefix + ".dockerignore");
 		}
-
-		// 3. 精准改写 package.json（使用 Jackson 3）
-		String pkgPath = prefix + "package.json";
-		String pkgRaw = project.readText(pkgPath);
-		if (pkgRaw != null) {
-			project.putText(pkgPath, rewritePackageJson(pkgRaw, req.artifactId() + "-pc", npmToRemove));
-			project.addKeyFile(pkgPath);
+		else {
+			String docker = project.readText(prefix + "Dockerfile");
+			if (docker == null || docker.lines().noneMatch(line -> line.matches(
+					"COPY +package[.]json +pnpm-lock[.]yaml +(pnpm-workspace[.]yaml +)?[.]/ *"))
+					|| (docker.contains("pnpm-workspace.yaml") && !project.contains(prefix + "pnpm-workspace.yaml"))
+					|| docker.lines().filter(line -> !line.stripLeading().startsWith("#"))
+							.noneMatch(line -> line.contains("pnpm install --frozen-lockfile"))) {
+				throw MugsunRequestException.templateUnavailable();
+			}
+			// 放行公开的 Vite 特性开关模板 .env（仍排除 .env.local 与 .env.*.local），避免 Docker 构建期忽略裁剪开关。
+			String dockerignorePath = prefix + ".dockerignore";
+			String dockerignore = project.readText(dockerignorePath);
+			if (dockerignore != null && dockerignore.lines().anyMatch(l -> ".env".equals(l.trim()))
+					&& dockerignore.lines().noneMatch(l -> "!.env".equals(l.trim()))) {
+				String normalized = dockerignore.replace("\r\n", "\n");
+				String suffix = normalized.endsWith("\n") ? "!.env\n" : "\n!.env\n";
+				project.putText(dockerignorePath, normalized + suffix);
+			}
 		}
 
 		// 4. 更新 index.html 标题与描述
@@ -166,7 +198,7 @@ public class PcFrontendSlicer {
 			project.addKeyFile(cfgPath);
 		}
 
-		// 6. 更新 .env 与 .env.development
+		// 6. 更新 .env、.env.production 与 .env.development，确保宿主机与 Docker 生产构建口径完全一致
 		String envPath = prefix + ".env";
 		String envRaw = project.readText(envPath);
 		if (envRaw != null) {
@@ -181,6 +213,18 @@ public class PcFrontendSlicer {
 			project.addKeyFile(envPath);
 		}
 
+		String envProdPath = prefix + ".env.production";
+		String envProdRaw = project.readText(envProdPath);
+		if (envProdRaw != null) {
+			String updated = envProdRaw;
+			for (ModuleSpec mod : catalog.modules().values()) {
+				if (mod.pcEnvFlag() != null && !mod.pcEnvFlag().isBlank()) {
+					updated = replaceEnvKey(updated, mod.pcEnvFlag(), Boolean.toString(req.hasModule(mod.id())));
+				}
+			}
+			project.putText(envProdPath, updated);
+		}
+
 		String envDevPath = prefix + ".env.development";
 		String envDevRaw = project.readText(envDevPath);
 		if (envDevRaw != null) {
@@ -190,15 +234,88 @@ public class PcFrontendSlicer {
 		}
 	}
 
-	private String rewritePackageJson(String raw, String pkgName, Set<String> npmToRemove) {
-		JsonNode root = this.jsonMapper.readTree(raw);
-		if (!(root instanceof ObjectNode obj)) {
-			return raw;
+	/** pnpm v9 lock 格式。只处理 importers -> . 下的直接依赖，不重排 YAML 或改动 peer 解析。 */
+	static String pruneRootImporter(String lock, Set<String> removed) {
+		StringBuilder result = new StringBuilder(lock.length());
+		int end = lock.indexOf("\npackages:");
+		String header = end < 0 ? lock : lock.substring(0, end + 1);
+		boolean importers = false, root = false, deps = false, skip = false;
+		for (String line : header.split("(?<=\\n)")) {
+			String key = line.strip();
+			if (!key.isEmpty() && !key.startsWith("#")) {
+				int indent = line.length() - line.stripLeading().length();
+				if (indent == 0) {
+					importers = key.equals("importers:");
+				}
+				if (indent <= 2) {
+					root = importers && indent == 2 && key.equals(".:");
+				}
+				if (indent <= 4) {
+					deps = root && (key.equals("dependencies:") || key.equals("devDependencies:"));
+				}
+				if (indent <= 6) {
+					skip = deps && indent == 6 && key.endsWith(":")
+							&& removed.contains(key.substring(0, key.length() - 1).replace("'", "").replace("\"", ""));
+				}
+			}
+			if (!skip) {
+				result.append(line);
+			}
 		}
-		obj.put("name", pkgName);
-		removeDeps(obj.get("dependencies"), npmToRemove);
-		removeDeps(obj.get("devDependencies"), npmToRemove);
-		return this.jsonMapper.writerWithDefaultPrettyPrinter().writeValueAsString(obj) + "\n";
+		return result.append(lock, header.length(), lock.length()).toString();
+	}
+
+	private String rewritePackageJson(String raw, String pkgName, Set<String> npmToRemove, String lock) {
+		try {
+			if (!(this.jsonMapper.readTree(raw) instanceof ObjectNode obj)) {
+				throw MugsunRequestException.templateUnavailable();
+			}
+			obj.put("name", pkgName);
+			removeDeps(obj.get("dependencies"), npmToRemove);
+			removeDeps(obj.get("devDependencies"), npmToRemove);
+			validateRootImporter(lock, obj);
+			return this.jsonMapper.writerWithDefaultPrettyPrinter().writeValueAsString(obj) + "\n";
+		}
+		catch (JacksonException | YAMLException ex) {
+			throw MugsunRequestException.templateUnavailable();
+		}
+	}
+
+	/** 解析裁剪后的头部，不重新序列化共享解析图；拒绝缺失、重复或已漂移的直接依赖。 */
+	private static void validateRootImporter(String lock, ObjectNode pkg) {
+		int end = lock.indexOf("\npackages:");
+		if (end < 0 || lock.indexOf("\nsnapshots:", end) < 0 || lock.lastIndexOf("\nimporters:") > end) {
+			throw MugsunRequestException.templateUnavailable();
+		}
+		LoaderOptions options = new LoaderOptions();
+		options.setAllowDuplicateKeys(false);
+		options.setMaxAliasesForCollections(0);
+		Object header = new Yaml(new SafeConstructor(options)).load(lock.substring(0, end));
+		if (!(header instanceof Map<?, ?> data) || !"9.0".equals(data.get("lockfileVersion"))
+				|| !(data.get("importers") instanceof Map<?, ?> importers)
+				|| !(importers.get(".") instanceof Map<?, ?> root)
+				|| !root.containsKey("dependencies") || !pkg.has("dependencies")) {
+			throw MugsunRequestException.templateUnavailable();
+		}
+		for (String group : List.of("dependencies", "devDependencies", "optionalDependencies")) {
+			JsonNode declared = pkg.get(group);
+			Object section = root.get(group);
+			if ((declared != null && !declared.isObject()) || (section != null && !(section instanceof Map<?, ?>))) {
+				throw MugsunRequestException.templateUnavailable();
+			}
+			Map<?, ?> locked = section instanceof Map<?, ?> deps ? deps : Map.of();
+			if (locked.size() != (declared == null ? 0 : declared.size())) {
+				throw MugsunRequestException.templateUnavailable();
+			}
+			for (var dep : locked.entrySet()) {
+				if (!(dep.getKey() instanceof String name) || !(dep.getValue() instanceof Map<?, ?> value)
+						|| !(value.get("specifier") instanceof String spec) || spec.isBlank()
+						|| !(value.get("version") instanceof String version) || version.isBlank()
+						|| !spec.equals(declared.path(name).asString(null))) {
+					throw MugsunRequestException.templateUnavailable();
+				}
+			}
+		}
 	}
 
 	private static void removeDeps(JsonNode section, Set<String> npmToRemove) {

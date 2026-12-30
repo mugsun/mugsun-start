@@ -534,18 +534,21 @@
   "sources": {
     "boot": {
       "ready": true,
-      "version": "1.0.0",
-      "mode": "local"
+      "version": "1.1.0",
+      "mode": "local",
+      "provenance": { "origin": "local", "commit": "unknown", "tag": "", "sha256": "" }
     },
     "pc": {
       "ready": true,
-      "version": "1.0.0",
-      "mode": "local"
+      "version": "1.1.0",
+      "mode": "local",
+      "provenance": { "origin": "local", "commit": "unknown", "tag": "", "sha256": "" }
     },
     "app": {
       "ready": true,
-      "version": "1.0.0",
-      "mode": "local"
+      "version": "1.1.0",
+      "mode": "local",
+      "provenance": { "origin": "local", "commit": "unknown", "tag": "", "sha256": "" }
     }
   }
 }
@@ -556,6 +559,13 @@
   - `"DEGRADED"`（HTTP `200`）：`catalog.json` 加载成功（`starter-service` 可正常生成），但至少一个上游源码快照未就绪；
   - `"DOWN"`（HTTP `503`）：目录加载失败或核心服务不可用。
 - `sourceMode` 取值：`"local"` | `"release"` | `"hybrid"`。
+- 已就绪的 `sources.<repo>` 附带 `provenance`，含 `origin`、`commit`、`tag`、`sha256`。
+  未就绪时省略 `provenance`。`version` 是 catalog 声明的模板版本。`mode` 仅说明加载方式。
+  只有 `origin=release` 表示服务已按仓库独立配置核对模板版本、提交和实际归档摘要，
+  标签为 `v<version>`。`local` 表示工作树或其归档声明，`pinned` 表示仅固定了内容摘要。
+  后两者均不认证发布身份。缺失提交时返回
+  `unknown`，无发布标签或归档时对应字段为空。快照 ZIP 的
+  `SOURCE-MANIFEST.properties` 仅记录参与生成的仓库，核验方法见 README。
 
 ---
 

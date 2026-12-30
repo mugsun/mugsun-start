@@ -36,14 +36,15 @@ public class HealthController {
 				.body(down);
 		}
 		Catalog catalog = this.catalogRepository.get();
-		boolean allReady = this.sourceArchiveProvider.allSourcesReady();
+		var sources = this.sourceArchiveProvider.healthSources();
+		boolean allReady = sources.values().stream().allMatch(item -> Boolean.TRUE.equals(item.get("ready")));
 
 		Map<String, Object> body = new LinkedHashMap<>();
 		body.put("status", allReady ? "UP" : "DEGRADED");
 		body.put("catalogVersion", catalog.catalogVersion());
 		body.put("mugsunCoreVersion", catalog.platform().mugsunCoreVersion());
 		body.put("sourceMode", this.sourceArchiveProvider.sourceMode());
-		body.put("sources", this.sourceArchiveProvider.healthSources());
+		body.put("sources", sources);
 
 		return ResponseEntity.ok()
 			.contentType(ErrorResponses.JSON_UTF8)

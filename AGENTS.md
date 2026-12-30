@@ -42,6 +42,13 @@
    - `openGauss` 与社区版 `kingbase` 须设 `spring.flyway.enabled=false` 并生成 `scripts/init-db.sh` 按版本号顺序执行目标目录下 `V1__baseline.sql`、`V18__dba_perf_indexes.sql`、`V19__tenant_audit_chain.sql` 等迁移脚本（兼容 1.0.0 单基线归档与最新 `main`）；`track` 仅原生支持 `postgresql` 与 `mysql`，选其它方言时发出非阻塞警告。
    - 裁剪 `mugsun-boot` 可选模块时，须同步按 `catalog/catalog.json` 的 `serverTestGlobs` 与 `serverSurefireExecutionsRemove` 清理 `mugsun-boot-server` 强耦合测试。
 
+7. **快照交付**：发布归档须有独立的版本、提交与摘要映射（见 README）。
+   本地打包使用来源声明，无清单旧包可显式固定 SHA-256。只允许认证通过的发布来源标为 release。
+   各加载模式均须核对 App 技能对，版本号、来源清单、拼包与缓存必须共用请求快照。
+   App 的 `.agents/skills` 与 Uni-Agent 镜像只允许
+   `server/src/main/resources/app-skills.txt` 中的 `SKILL.md`。
+   调整静态裁剪基线时同步递增 `BUNDLE_RULES_VERSION`，核对默认与自选模块的拼包一致性。
+
 ## 构建与测试
 
 ```bash

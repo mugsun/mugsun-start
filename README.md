@@ -124,6 +124,40 @@ node dist/cli.js my-app --type starter-service --starters web,i18n,trace,doc --e
 
 </details>
 
+## 核对交付物
+
+- 解压后在含后端的目录运行 `docker build .`，组合工程可直接在根目录运行
+  `docker build backend` 和 `docker build frontend`。前端锁文件随模块同步裁剪。
+- 进入移动应用目录，运行 `npm run check:all`。七套技能按
+  [交付清单](server/src/main/resources/app-skills.txt)与 Uni-Agent 镜像核对。
+  若模板仓库自带 `unpackage/res/icons/` 5 尺寸纯 RGB 图标则原样保留；仅旧归档缺失时
+  降级由模板启动图缩放生成至 `nativeResources/icons/`，上架前可用
+  `npm run gen:icons -- --src ./brand-1024.png` 替换为正式品牌图标。
+  独立移动包缺少后端时可以跳过契约检查。组合包始终检查本包的 `../backend`，
+  仅排除未选 Track 和 AI 的默认调用。主适配器必须存在且提供有效调用，
+  其余字典、上传调用和主适配器调用都须匹配。所有模式缺失技能或镜像不一致时均未就绪。
+- `deploy/prepare-archives.sh` 为每个归档写入同名 `.manifest` 和 `.sha256`。
+  发布模式用 Git 解析标签并按提交下载。工作树归档不声明发布标签，
+  其中 HEAD 仅用于定位基线，非 Git 目录标为 `unknown`。将三份文件一起部署，
+  服务端按仓名、目录版本、模板版本、来源和归档摘要校验。无来源清单且未配置
+  下述可信发布映射时，须在部署环境显式配置对应的 `MUGSUN_START_SOURCE_BOOT_SHA256`、
+  `MUGSUN_START_SOURCE_PC_SHA256` 或 `MUGSUN_START_SOURCE_APP_SHA256`。
+- **认证发布来源**。打包机与服务端均须从独立审核的发布记录为每个交付仓配置
+  `MUGSUN_START_SOURCE_BOOT_TRUSTED_RELEASE`、`MUGSUN_START_SOURCE_PC_TRUSTED_RELEASE`
+  或 `MUGSUN_START_SOURCE_APP_TRUSTED_RELEASE`，格式为
+  `<catalog 中该仓的版本>:<完整小写提交 ID>:<压缩包小写 SHA-256>`。请将映射保存在独立的部署配置中，
+  不要从待验证的归档、同目录清单或校验和自动填入。更新模板时同步轮换映射。
+  `--mode release` 先核对标签指向的提交，下载后再核对摘要，全部通过才发布。
+  服务拒绝无独立映射的 release 声明，也拒绝将已固定的发布来源改为 local。
+  无清单的直链可直接按完整映射验明来源。仅固定摘要的归档标为 `pinned`，
+  工作树和工作树归档标为 `local`，二者均不表示已认证的发布来源。
+  可运行 `bash deploy/test-prepare-archives.sh` 离线验证打包和异常清理。
+- 含快照的 ZIP 根目录提供 `SOURCE-MANIFEST.properties`。用
+  `shasum -a 256 <归档文件>` 核对 `archiveSha256`，再对照可信发布记录的提交和标签。
+  生成、分片和下载缓存共用按请求固定的快照。直接读取本地目录时，
+  `treeSha256` 按过滤后相对路径升序计算，对每项依次输入 UTF-8 路径、NUL、
+  可执行标记（1 或 0）、NUL、十进制字节数、NUL 和原始文件字节。
+
 ## 相关仓库
 
 | 仓库 | 版本 | 说明 |

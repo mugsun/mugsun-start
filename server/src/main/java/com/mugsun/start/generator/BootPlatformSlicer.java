@@ -18,6 +18,7 @@ import com.mugsun.start.model.VirtualProject;
 import com.mugsun.start.request.ResolvedGenerateRequest;
 import com.mugsun.start.source.SourceArchive;
 import com.mugsun.start.source.SourceEntry;
+import com.mugsun.start.web.MugsunRequestException;
 import org.springframework.stereotype.Component;
 
 /**
@@ -54,7 +55,8 @@ public class BootPlatformSlicer {
 		if (rel == null || rel.isEmpty()) {
 			return true;
 		}
-		if (rel.startsWith("scripts/") && !"scripts/check-banned-dependencies.sh".equals(rel)) {
+		if (rel.startsWith("scripts/") && !"scripts/check-banned-dependencies.sh".equals(rel)
+				&& !"scripts/pg-enable-log-partitions.sql".equals(rel)) {
 			return true;
 		}
 		if (rel.startsWith("docs/")
@@ -127,10 +129,19 @@ public class BootPlatformSlicer {
 		}
 
 		// 3. 改写根 pom.xml（精确 <modules>：core + 所选模块 + <artifactId>-biz + server）
+		List<String> modules = new ArrayList<>();
+		modules.add("mugsun-boot-core");
+		for (String id : req.modules()) {
+			modules.add(catalog.module(id).bootModuleDir());
+		}
+		modules.add(bizArtifactId);
+		modules.add("mugsun-boot-server");
+		BootExportGuards.adapt(project, prefix, modules, req, standaloneRoot);
+
 		String rootPomPath = prefix + "pom.xml";
 		String rootPom = project.readText(rootPomPath);
 		if (rootPom != null) {
-			project.putText(rootPomPath, rewriteRootPom(rootPom, catalog, req, bizArtifactId));
+			project.putText(rootPomPath, rewriteRootPom(rootPom, modules));
 			project.addKeyFile(rootPomPath);
 		}
 
@@ -142,6 +153,7 @@ public class BootPlatformSlicer {
 		project.putText(serverPomPath,
 				buildServerPom(catalog, req, db, bizArtifactId, removedExecutions));
 		project.addKeyFile(serverPomPath);
+		configureDockerfile(project, prefix, modules, req.deliveryOptions().dockerfile());
 
 		// 6. 方言适配段（mugsun-dialect.yml + application.yml 引入 + application-local.yml.example）
 		String dialectYmlPath = prefix + "mugsun-boot-server/src/main/resources/mugsun-dialect.yml";
@@ -192,11 +204,6 @@ public class BootPlatformSlicer {
 				project.remove(prefix + "docker-compose.yml");
 			}
 
-			if (!req.deliveryOptions().dockerfile()) {
-				project.remove(prefix + "Dockerfile");
-				project.remove(prefix + "Dockerfile.dockerignore");
-			}
-
 			if (req.deliveryOptions().githubCi()) {
 				project.putText(prefix + ".github/workflows/ci.yml", buildBackendCiYml(bizArtifactId));
 			}
@@ -208,28 +215,65 @@ public class BootPlatformSlicer {
 			// 多仓模式（fullstack / backend+app）由根编排统一提供 docker-compose / CI / README，必须移除上游残留子目录 compose
 			project.remove(prefix + "docker-compose.yml");
 			project.removeDirectory(prefix + ".github");
-			if (!req.deliveryOptions().dockerfile()) {
-				project.remove(prefix + "Dockerfile");
-				project.remove(prefix + "Dockerfile.dockerignore");
-			}
 		}
 	}
 
-	private String rewriteRootPom(String originalPom, Catalog catalog, ResolvedGenerateRequest req,
-			String bizArtifactId) {
-		StringBuilder modulesXml = new StringBuilder();
-		modulesXml.append("<modules>\n");
-		modulesXml.append("\t\t<module>mugsun-boot-core</module>\n");
-		for (String modId : req.modules()) {
-			ModuleSpec mod = catalog.module(modId);
-			if (mod != null) {
-				modulesXml.append("\t\t<module>").append(mod.bootModuleDir()).append("</module>\n");
-			}
+	private static String rewriteRootPom(String originalPom, List<String> modules) {
+		StringBuilder modulesXml = new StringBuilder("<modules>\n");
+		for (String module : modules) {
+			modulesXml.append("\t\t<module>").append(StarterAppGenerator.xmlEscape(module)).append("</module>\n");
 		}
-		modulesXml.append("\t\t<module>").append(StarterAppGenerator.xmlEscape(bizArtifactId)).append("</module>\n");
-		modulesXml.append("\t\t<module>mugsun-boot-server</module>\n");
 		modulesXml.append("\t</modules>");
 		return MODULES_BLOCK.matcher(originalPom).replaceFirst(Matcher.quoteReplacement(modulesXml.toString()));
+	}
+
+	// 保留上游固定基础镜像、镜像源参数、分层与非 root 运行阶段，只替换依赖仓库布局的构建段。
+	private static void configureDockerfile(VirtualProject project, String prefix, List<String> modules, boolean enabled) {
+		String path = prefix + "Dockerfile";
+		if (!enabled) {
+			project.remove(path);
+			project.remove(path + ".dockerignore");
+			return;
+		}
+		String docker = project.readText(path);
+		String pom = project.readText(prefix + "pom.xml");
+		if (docker == null || pom == null || MODULES_BLOCK.matcher(pom).results().count() != 1) {
+			throw MugsunRequestException.templateUnavailable();
+		}
+		docker = docker.replace("\r\n", "\n");
+		StringBuilder copy = new StringBuilder("COPY pom.xml ./\n");
+		StringBuilder ignore = new StringBuilder("**\n!pom.xml\n");
+		for (String module : modules) {
+			if (!project.contains(prefix + module + "/pom.xml") || !pom.contains("<module>" + module + "</module>")) {
+				throw MugsunRequestException.templateUnavailable();
+			}
+			copy.append("COPY ").append(module).append("/ ").append(module).append("/\n");
+			ignore.append("!").append(module).append("/pom.xml\n!").append(module).append("/src/**\n");
+		}
+		String reactor = "-pl " + String.join(",", modules) + " -am";
+		docker = docker.replaceFirst("(?ms)\\A((?:# syntax=[^\\n]*\\n)?).*?(?=^FROM )", "$1# docker build .\n")
+			.replaceFirst("(?ms)(^WORKDIR /build\\n).*?(?=^RUN --mount=)", "$1ARG MAVEN_MIRROR_URL=\n" + copy)
+			.replaceFirst("(?:-P\"\\$\\{MUGSUN_DB_PROFILES}\"\\s+)?-pl\\s+\\S+\\s+-am", reactor);
+
+		// 限定为已知的两阶段布局。构建阶段的全部上下文 COPY 和实际 Maven 命令均须与反应堆一致。
+		int runtime = docker.lastIndexOf("\nFROM ");
+		String build = runtime < 0 ? "" : docker.substring(0, runtime);
+		List<String> actualCopies = docker.lines().map(String::strip)
+				.filter(line -> line.matches("(?i)COPY\\s+.*") && !line.startsWith("COPY --from=build ")).toList();
+		String commands = build.replace("\\\n", " ").replaceAll("(?m)^\\s*#.*$", "");
+		if (docker.lines().filter(line -> line.startsWith("FROM ")).count() != 2
+				|| !build.matches("(?s).*?FROM [^\\n]+ AS build\\n.*")
+				|| !build.contains("WORKDIR /build\nARG MAVEN_MIRROR_URL=\n" + copy + "RUN --mount=")
+				|| !actualCopies.equals(copy.toString().lines().toList())
+				|| !commands.matches("(?s).*\\bmvn\\s+[^;\\n]*" + Pattern.quote(reactor) + "\\s+package\\b.*")
+				|| Pattern.compile("(?<!\\S)-pl\\s").matcher(commands).results().count() != 1
+				|| commands.contains("MUGSUN_DB_PROFILES")
+				|| !commands.contains("cp /build/mugsun-boot-server/target/mugsun-boot.jar /tmp/app.jar")
+				|| !docker.substring(runtime).contains("\nCOPY --from=build ")) {
+			throw MugsunRequestException.templateUnavailable();
+		}
+		project.putText(path, docker);
+		project.putText(path + ".dockerignore", ignore.toString());
 	}
 
 	private void addBizModule(VirtualProject project, String prefix, Catalog catalog, ResolvedGenerateRequest req,
@@ -1356,8 +1400,10 @@ public class BootPlatformSlicer {
 			String initEnv = req.deliveryOptions().dockerCompose() ? "set -a && source .env && set +a && " : "";
 			sb.append("# 首次启动前请先执行方言基线初始化脚本\n").append(initEnv).append("./scripts/init-db.sh\n\n");
 		}
-		sb.append("./mvnw -B -pl ").append(bizArtifactId).append(",mugsun-boot-server -am test-compile\n");
-		sb.append("./mvnw -B -pl ").append(bizArtifactId).append(" test\n");
+		sb.append("./mvnw -B -pl ").append(bizArtifactId).append(",mugsun-boot-server -am -Pfast test\n");
+		if (req.deliveryOptions().dockerfile()) {
+			sb.append("# 构建后端镜像\ndocker build .\n");
+		}
 		if (req.deliveryOptions().dockerCompose()) {
 			sb.append("set -a && source .env && set +a && ./mvnw -pl mugsun-boot-server -am spring-boot:run\n```\n");
 		}

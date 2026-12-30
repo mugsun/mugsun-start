@@ -33,6 +33,25 @@ describe('mock API & catalog SSOT alignment', () => {
     expect(meta.starters.length).toBe(17)
   })
 
+  it('reports provenance only for ready sources, using the catalog template versions', async () => {
+    for (const ready of [true, false]) {
+      setMockMode(ready ? null : 'meta-degraded')
+      const response = await mockFetch(MOCK_BASE + '/healthz')
+      expect(response.status).toBe(200)
+      const body = await response.json()
+      expect(body.status).toBe(ready ? 'UP' : 'DEGRADED')
+      expect(body.catalogVersion).toBe(mockCatalog.catalogVersion)
+      for (const repo of ['boot', 'pc', 'app'] as const) {
+        expect(body.sources[repo]).toStrictEqual({
+          ready,
+          version: mockCatalog.platform[`${repo}Version`],
+          mode: 'local',
+          ...(ready ? { provenance: { origin: 'local', commit: 'unknown', tag: '', sha256: '' } } : {})
+        })
+      }
+    }
+  })
+
   it('supports preview, preview/file, and zip across all 4 active project types', async () => {
     const client = createHttpApi(MOCK_BASE, mockFetch)
 

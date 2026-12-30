@@ -1,19 +1,34 @@
 package com.mugsun.start.generator;
 
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import javax.imageio.ImageIO;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+import javax.imageio.stream.MemoryCacheImageOutputStream;
+
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import com.mugsun.start.model.VirtualFile;
 import com.mugsun.start.model.VirtualProject;
 import com.mugsun.start.request.ResolvedGenerateRequest;
 import com.mugsun.start.request.ResolvedGenerateRequest.ResolvedAppOptions;
 import com.mugsun.start.source.SourceArchive;
 import com.mugsun.start.source.SourceEntry;
+import com.mugsun.start.web.MugsunRequestException;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -28,6 +43,9 @@ import tools.jackson.databind.node.ObjectNode;
  */
 @Component
 public class AppClientSlicer {
+
+	// 只缓存不可变归档的图标，每份约 280 KiB，避免每次预览重复缩放。
+	private static final Cache<String, Map<Integer, byte[]>> ICONS = Caffeine.newBuilder().maximumSize(4).build();
 
 	private static final Set<String> DEMO_HOSTS = Set.of(
 			"docs.mugsun.com", "mugsun.com", "github.com", "doc.dcloud.net.cn");
@@ -90,6 +108,10 @@ public class AppClientSlicer {
 			project.addKeyFile(manifestPath);
 		}
 
+		if (manifestRaw != null && manifestRaw.contains("unpackage/res/icons/") && !hasAllRealNativeIcons(project, prefix)) {
+			exportNativeIcons(project, prefix);
+		}
+
 		// 2. pages.json & index.html
 		if (!appName.isEmpty()) {
 			String pagesPath = prefix + "pages.json";
@@ -111,13 +133,33 @@ public class AppClientSlicer {
 		}
 
 		// 3. package.json & core/hooks/useDeepLink.ts
-		if (!slug.isEmpty()) {
+		if (!slug.isEmpty() || pairedWithBackend) {
 			String pkgPath = prefix + "package.json";
 			String pkgRaw = project.readText(pkgPath);
+			if (pairedWithBackend && pkgRaw == null) {
+				throw MugsunRequestException.templateUnavailable();
+			}
 			if (pkgRaw != null) {
 				JsonNode parsed = this.jsonMapper.readTree(pkgRaw);
+				if (pairedWithBackend && !(parsed.path("scripts") instanceof ObjectNode)) {
+					throw MugsunRequestException.templateUnavailable();
+				}
 				if (parsed instanceof ObjectNode obj) {
-					obj.put("name", slug);
+					if (!slug.isEmpty()) {
+						obj.put("name", slug);
+					}
+					if (pairedWithBackend && obj.get("scripts") instanceof ObjectNode scripts) {
+						String check = "node scripts/check-boot-contract.mjs";
+						scripts.put("check:boot", check + " --strict");
+						String all = scripts.path("check:all").asString("");
+						String contract = project.readText(prefix + "scripts/check-boot-contract.mjs");
+						if (!all.contains(check) || contract == null || !contract.contains("../mugsun-boot")
+								|| !contract.contains("const adapterCalls = extractCoreBootEndpoints(rootDir)")
+								|| !contract.contains("if (!res.ok)")) {
+							throw MugsunRequestException.templateUnavailable();
+						}
+						scripts.put("check:all", all.replace(check, check + " --strict"));
+					}
 					project.putText(pkgPath, prettyJson(obj));
 				}
 				project.addKeyFile(pkgPath);
@@ -269,11 +311,105 @@ public class AppClientSlicer {
 		if (pairedWithBackend) {
 			String contractPath = prefix + "scripts/check-boot-contract.mjs";
 			String contractRaw = project.readText(contractPath);
-			if (contractRaw != null && contractRaw.contains("../mugsun-boot/mugsun-boot-core/")) {
-				project.putText(contractPath,
-						contractRaw.replace("../mugsun-boot/mugsun-boot-core/", "../backend/mugsun-boot-core/"));
+			if (contractRaw != null) {
+				project.putText(contractPath, pairedContract(contractRaw, req), project.get(contractPath).executable());
 			}
 		}
+	}
+
+	static boolean hasAllRealNativeIcons(VirtualProject project, String prefix) {
+		for (int size : List.of(72, 96, 144, 192, 1024)) {
+			var file = project.get(prefix + "unpackage/res/icons/" + size + "x" + size + ".png");
+			if (file == null || file.size() <= 0) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// 仅在旧归档缺失仓内真实 unpackage/res/icons/*.png 时降级由启动图缩放生成，不覆盖真 1024×1024 图标。
+	static void exportNativeIcons(VirtualProject project, String prefix) {
+		String dir = "nativeResources/icons";
+		for (String rel : List.of("manifest.json", "scripts/gen-icons.mjs", "tests/gen-icons.test.mjs",
+				"tests/starter-cleanup.test.mjs", "tests/v4-release-compliance.test.mjs")) {
+			String text = project.readText(prefix + rel);
+			if (text != null) {
+				project.putText(prefix + rel, text.replace("unpackage/res/icons", dir),
+						project.get(prefix + rel).executable());
+			}
+		}
+		String icon = prefix + "harmony-configs/AppScope/resources/base/media/startIcon.png";
+		var source = project.get(project.contains(icon) ? icon : prefix + "static/logo.png");
+		if (source == null) {
+			throw MugsunRequestException.templateUnavailable();
+		}
+		String id = source instanceof VirtualFile.SourceRefFile ref ? ref.entry().immutableArchiveId() : null;
+		var icons = id == null ? renderIcons(source) : ICONS.get(id, key -> renderIcons(source));
+		icons.forEach((size, png) -> project.putBytes(prefix + dir + "/" + size + "x" + size + ".png", png, false));
+	}
+
+	private static Map<Integer, byte[]> renderIcons(VirtualFile source) {
+		Map<Integer, byte[]> icons = new LinkedHashMap<>();
+		try (var in = source.openStream()) {
+			BufferedImage original = ImageIO.read(new MemoryCacheImageInputStream(in));
+			if (original == null) {
+				throw MugsunRequestException.templateUnavailable();
+			}
+			for (int size : List.of(72, 96, 144, 192, 1024)) {
+				BufferedImage image = new BufferedImage(size, size, BufferedImage.TYPE_INT_RGB);
+				var graphics = image.createGraphics();
+				try {
+					graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+					graphics.drawImage(original, 0, 0, size, size, null);
+				}
+				finally {
+					graphics.dispose();
+				}
+				var png = new ByteArrayOutputStream();
+				try (var out = new MemoryCacheImageOutputStream(png)) {
+					ImageIO.write(image, "png", out);
+				}
+				icons.put(size, png.toByteArray());
+			}
+			return icons;
+		}
+		catch (IOException ex) {
+			throw new UncheckedIOException(ex);
+		}
+	}
+
+	static String pairedContract(String source, ResolvedGenerateRequest req) {
+		// 只排除本次未交付模块的三个默认 POST 调用，新增或漂移接口仍须逐一匹配。
+		List<String> excluded = new ArrayList<>();
+		if (!req.hasModule("track")) {
+			excluded.add("'POST /track/collect'");
+		}
+		if (!req.hasModule("ai")) {
+			excluded.add("'POST /system/ai/chat/stream'");
+			excluded.add("'POST /system/ai/chat/stop'");
+		}
+		String calls = "const adapterCalls = extractCoreBootEndpoints(rootDir)";
+		String script = source.replace("../mugsun-boot", "../backend")
+				.replace("const strict = process.argv.includes('--strict')", "const strict = true")
+				.replace("ok: true, skipped: true", "ok: false, skipped: true")
+				.replaceFirst("(?s)if \\(res\\.skipped\\) \\{.*?\\n\\s*}", """
+						if (res.skipped) {
+								console.error('check-boot-contract FAILED: ../backend')
+								process.exit(1)
+							}""")
+				.replace("if (!res.ok)", "if (!res.ok || !(res.matched > 0))");
+		// 主适配器必须贡献至少一个本次交付的调用，不能由字典与上传接口代替。
+		String filter = excluded.isEmpty() ? "" : ".filter(call => !excluded.has(call.method + ' ' + call.path))";
+		String exclusions = excluded.isEmpty() ? "" : "const excluded = new Set([" + String.join(", ", excluded) + "])\n\t";
+		return script.replace(calls, exclusions + calls + filter + """
+
+					const mainAdapter = 'core/adapter/mugsun-boot.ts'
+					if (!fs.existsSync(path.join(rootDir, mainAdapter)) || !adapterCalls.some(call => call.file === mainAdapter)) {
+						return { ok: false, skipped: false, matched: 0, missing: [], reason: '主适配器缺失或没有有效调用' }
+					}""")
+				.replace("if (!res.ok || !(res.matched > 0)) {",
+						"if (!res.ok || !(res.matched > 0)) {\n\t\tif (res.reason) {"
+								+ " console.error('check-boot-contract FAILED: ' + res.reason); process.exit(1) }");
 	}
 
 	private JsonNode parseJsonc(String raw) {

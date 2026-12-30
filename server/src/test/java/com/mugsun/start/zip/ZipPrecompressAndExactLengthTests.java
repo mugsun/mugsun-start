@@ -146,6 +146,7 @@ class ZipPrecompressAndExactLengthTests {
 		MugsunStartProperties props = new MugsunStartProperties();
 		props.getSources().setMode("archive-dir");
 		props.getSources().setArchiveDir(archiveDir.toString());
+		props.getSources().getBoot().setSha256(sha256(Files.readAllBytes(tarGz)));
 		props.getSources().setCacheDir(tmp.resolve("cache").toString());
 
 		SourceArchiveProvider provider = new SourceArchiveProvider(props, this.catalogRepository);

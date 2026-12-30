@@ -34,6 +34,7 @@ import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.ZipEntry;
 
+import com.mugsun.start.TemplateFixtures;
 import com.mugsun.start.source.SourceArchiveProvider;
 import com.mugsun.start.zip.DeterministicZipWriter;
 import com.mugsun.start.zip.StaticBundleService;
@@ -110,7 +111,7 @@ class StaticBundleAndOverlayTests {
 				</project>
 				"""));
 		bootFiles.put("mvnw", TarFile.exec("#!/usr/bin/env bash\necho mvnw\n"));
-		bootFiles.put("Dockerfile", TarFile.text("FROM eclipse-temurin:21-jre-alpine\n"));
+		bootFiles.put("Dockerfile", TarFile.text(TemplateFixtures.BOOT_DOCKER));
 		bootFiles.put("Dockerfile.dockerignore", TarFile.text("target/\n"));
 		bootFiles.put("mugsun-boot-core/pom.xml", TarFile.text("<project><artifactId>mugsun-boot-core</artifactId></project>"));
 		bootFiles.put("mugsun-boot-core/src/main/resources/application.yml",
@@ -151,7 +152,7 @@ class StaticBundleAndOverlayTests {
 
 		// 2. pc 归档（含全部可选模块、单测、pnpm-lock、已引用头像与第一档死文件）
 		Map<String, TarFile> pcFiles = new LinkedHashMap<>();
-		pcFiles.put("package.json", TarFile.text("""
+		String pcPackage = """
 				{
 				  "name": "mugsun-pc",
 				  "dependencies": {
@@ -165,9 +166,10 @@ class StaticBundleAndOverlayTests {
 				    "vite-plugin-static-copy": "^4.1.1"
 				  }
 				}
-				"""));
-		pcFiles.put("pnpm-lock.yaml", TarFile.text("lockfileVersion: '9.0'\n"));
-		pcFiles.put("Dockerfile", TarFile.text("FROM nginx:alpine\n"));
+				""";
+		pcFiles.put("package.json", TarFile.text(pcPackage));
+		pcFiles.put("pnpm-lock.yaml", TarFile.text(TemplateFixtures.lock(pcPackage)));
+		pcFiles.put("Dockerfile", TarFile.text(TemplateFixtures.PC_DOCKER));
 		pcFiles.put(".dockerignore", TarFile.text("node_modules/\n"));
 		pcFiles.put("index.html", TarFile.text("<html><head><title>Mugsun</title></head></html>"));
 		pcFiles.put("src/main.ts", TarFile.text("console.log('boot')\n"));
@@ -204,7 +206,9 @@ class StaticBundleAndOverlayTests {
 		appFiles.put("manifest.json", TarFile.text("{\"name\":\"mugsun-app\",\"appid\":\"__UNI__000\",\"mp-weixin\":{\"appid\":\"\"}}"));
 		appFiles.put("pages.json", TarFile.text("{\"globalStyle\":{\"navigationBarTitleText\":\"Mugsun App\"}}"));
 		appFiles.put("index.html", TarFile.text("<html><head><title>Mugsun App</title></head></html>"));
-		appFiles.put("package.json", TarFile.text("{\"name\":\"mugsun-app\"}"));
+		appFiles.put("package.json", TarFile.text(TemplateFixtures.APP_PACKAGE));
+		appFiles.put("scripts/check-boot-contract.mjs", TarFile.exec(TemplateFixtures.APP_CONTRACT));
+		TemplateFixtures.skills().forEach((path, text) -> appFiles.put(path, TarFile.text(text)));
 		appFiles.put("App.uvue", TarFile.text("<script>export default {}</script>\n"));
 		appFiles.put("README.md", TarFile.text("# Mugsun App\n"));
 		appFiles.put("scripts/doctor.mjs", TarFile.exec("#!/usr/bin/env node\nconsole.log('ok')\n"));
@@ -245,6 +249,10 @@ class StaticBundleAndOverlayTests {
 		appFiles.put("harmony-configs/AppScope/app.json5", TarFile.text("{\"app\":{\"bundleName\":\"leaked\"}}"));
 		createTarGz(archiveDir.resolve("mugsun-app-1.1.0.tar.gz"), "mugsun-app-1.1.0/", appFiles);
 
+		for (String repo : List.of("boot", "pc", "app")) {
+			String pin = sha256(Files.readAllBytes(archiveDir.resolve("mugsun-" + repo + "-1.1.0.tar.gz")));
+			registry.add("mugsun.start.sources." + repo + ".sha256", () -> pin);
+		}
 		registry.add("mugsun.start.sources.mode", () -> "archive-dir");
 		registry.add("mugsun.start.sources.archive-dir", archiveDir::toString);
 		registry.add("mugsun.start.sources.cache-dir", cacheDir::toString);

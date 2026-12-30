@@ -176,6 +176,17 @@ public class MugsunStartProperties {
 
 		private String sha256 = "";
 
+		/** 独立部署配置，按仓固定 version:commit:sha256，不能从归档同目录加载。 */
+		private String trustedRelease = "";
+
+		public String getTrustedRelease() {
+			return this.trustedRelease;
+		}
+
+		public void setTrustedRelease(String trustedRelease) {
+			this.trustedRelease = trustedRelease == null ? "" : trustedRelease.trim();
+		}
+
 		public String getLocalDir() {
 			return this.localDir;
 		}

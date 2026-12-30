@@ -17,6 +17,7 @@ import com.mugsun.start.model.VirtualProject;
 import com.mugsun.start.request.ResolvedGenerateRequest;
 import com.mugsun.start.source.SourceArchive;
 import com.mugsun.start.source.SourceArchiveProvider;
+import com.mugsun.start.source.SourceSnapshot;
 import org.springframework.stereotype.Service;
 
 /**
@@ -53,18 +54,41 @@ public class ProjectGeneratorService {
 		this.appClientSlicer = appClientSlicer;
 	}
 
+	public String cacheRevision(ResolvedGenerateRequest req) {
+		return this.sourceArchiveProvider.lightweightRevision(
+				bundleBindings(req).stream().map(BundleBinding::repo).toList());
+	}
+
+	public SourceSnapshot snapshot(ResolvedGenerateRequest req) {
+		return this.sourceArchiveProvider.snapshot(bundleBindings(req).stream().map(BundleBinding::repo).toList());
+	}
+
 	public VirtualProject generate(ResolvedGenerateRequest req) {
+		return generate(req, snapshot(req));
+	}
+
+	public VirtualProject generate(ResolvedGenerateRequest req, SourceSnapshot snapshot) {
 		VirtualProject project = new VirtualProject(req.baseDir(), req.projectType().id());
 		project.setWarnings(req.warnings());
 
+		// 清单与裁剪共用同一批源对象，避免在一次生成中重新解析已被替换的归档。
+		var sources = new LinkedHashMap<String, SourceArchive>();
+		for (BundleBinding binding : bundleBindings(req)) {
+			sources.put(binding.repo(), snapshot.require(binding.repo()));
+		}
 		switch (req.projectType().id()) {
 			case "starter-service" -> this.starterAppGenerator.generate(req, project);
-			case "backend" -> generateBackend(req, project);
-			case "fullstack" -> generateFullstack(req, project);
-			case "mobile-app" -> generateMobileApp(req, project);
+			case "backend" -> generateBackend(req, project, sources.get("boot"), sources.get("app"));
+			case "fullstack" -> generateFullstack(req, project, sources.get("boot"), sources.get("pc"), sources.get("app"));
+			case "mobile-app" -> generateMobileApp(req, project, sources.get("app"));
 			default -> throw new IllegalStateException("Unsupported projectType: " + req.projectType().id());
 		}
 
+		if (!sources.isEmpty()) {
+			var manifest = new StringBuilder("catalogVersion=").append(this.catalogRepository.get().catalogVersion()).append('\n');
+			sources.values().forEach(archive -> archive.provenance().appendTo(manifest, archive));
+			project.putText("SOURCE-MANIFEST.properties", manifest.toString());
+		}
 		populateNextSteps(req, project);
 		project.setCliCommand(buildCliCommand(req));
 		project.setCurlCommand(buildCurlCommand(req));
@@ -100,10 +124,8 @@ public class ProjectGeneratorService {
 		};
 	}
 
-	private void generateBackend(ResolvedGenerateRequest req, VirtualProject project) {
-		SourceArchive boot = this.sourceArchiveProvider.requireArchive("boot");
-		SourceArchive app = req.includeApp() ? this.sourceArchiveProvider.requireArchive("app") : null;
-
+	private void generateBackend(ResolvedGenerateRequest req, VirtualProject project,
+			SourceArchive boot, SourceArchive app) {
 		if (!req.includeApp()) {
 			this.bootPlatformSlicer.sliceInto(req, boot, project, "", true);
 		}
@@ -114,11 +136,8 @@ public class ProjectGeneratorService {
 		}
 	}
 
-	private void generateFullstack(ResolvedGenerateRequest req, VirtualProject project) {
-		SourceArchive boot = this.sourceArchiveProvider.requireArchive("boot");
-		SourceArchive pc = this.sourceArchiveProvider.requireArchive("pc");
-		SourceArchive app = req.includeApp() ? this.sourceArchiveProvider.requireArchive("app") : null;
-
+	private void generateFullstack(ResolvedGenerateRequest req, VirtualProject project,
+			SourceArchive boot, SourceArchive pc, SourceArchive app) {
 		this.bootPlatformSlicer.sliceInto(req, boot, project, "backend/", false);
 		this.pcFrontendSlicer.sliceInto(req, pc, project, "frontend/");
 		if (app != null) {
@@ -127,8 +146,8 @@ public class ProjectGeneratorService {
 		addCompositeRootFiles(req, project, true, app != null);
 	}
 
-	private void generateMobileApp(ResolvedGenerateRequest req, VirtualProject project) {
-		SourceArchive app = this.sourceArchiveProvider.requireArchive("app");
+	private void generateMobileApp(ResolvedGenerateRequest req, VirtualProject project,
+			SourceArchive app) {
 		this.appClientSlicer.sliceInto(req, app, project, "", false);
 		project.addKeyFile("README.md");
 	}
@@ -192,10 +211,10 @@ public class ProjectGeneratorService {
 					        with:
 					          node-version: 22
 					          cache: pnpm
-					          cache-dependency-path: frontend/package.json
+					          cache-dependency-path: frontend/pnpm-lock.yaml
 					      - name: Install and Typecheck
 					        working-directory: frontend
-					        run: pnpm install && pnpm typecheck
+					        run: pnpm install --frozen-lockfile && pnpm typecheck
 					""");
 		}
 		return sb.toString();
@@ -244,8 +263,15 @@ public class ProjectGeneratorService {
 			sb.append("cd frontend && pnpm install && pnpm dev\n");
 		}
 		sb.append("```\n");
-		sb.append("\n> 如仅需验证编译，可执行：`cd backend && ./mvnw -B -pl ").append(bizArtifactId)
-			.append(",mugsun-boot-server -am test-compile`\n");
+		sb.append("\n> 验证后端与快速测试：`cd backend && ./mvnw -B -pl ").append(bizArtifactId)
+			.append(",mugsun-boot-server -am -Pfast test`\n");
+		if (req.deliveryOptions().dockerfile()) {
+			sb.append("\n从工程根目录构建后端镜像 `docker build backend`");
+			if (hasFrontend) {
+				sb.append("，构建前端镜像 `docker build frontend`");
+			}
+			sb.append("\n");
+		}
 		BootPlatformSlicer.appendInfraReadmeSection(sb, req, catalog);
 		if (!req.warnings().isEmpty()) {
 			sb.append("\n## 重要提示\n\n");

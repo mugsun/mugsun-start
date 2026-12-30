@@ -17,6 +17,23 @@
 
 ### Fixed
 
+- 适配导出后端守卫与镜像构建：保留 `SingleBaselineMigrationGuardTest` 原生自适配
+  （不再对新版 `hasTrackModule` 做正则改写），保留分区 SQL，按实际反应堆生成
+  `Dockerfile` 与 `.dockerignore`，并统一 README 与 CI 快速测试命令。
+- 修复前端裁剪与 Docker 构建一致性：按裁剪模块同步更新 `pnpm-lock.yaml` v9
+  根依赖与 `.env.production`，放行 `.dockerignore` 的 `!.env` 与前置声明脚本
+  `scripts/prepare-dts.mjs`，杜绝最小前端构建缺脚本或容器误开可选模块。
+- 修复独立业务服务（`starter-service`）仅选 `scope=test` Starter 时缺少编译期
+  `spring-boot-starter` 的问题，并跳过零上游仓快照扫描。
+- 修复移动应用导出与契约校验：全模式核验七套技能与镜像，白名单保留仓内真实
+  `unpackage/res/icons/` 五尺寸纯 RGB 图标（仅缺失时降级缩放），组合包强制校验
+  相邻 `../backend` 主适配器接口。
+- 加固模板归档来源认证、快照一致性与热路径性能：新增 `.manifest`、`TRUSTED_RELEASE`
+  独立固定与 `SOURCE-MANIFEST.properties`；预览/304 查缓存前改用轻量元数据版本避免
+  本地模式整仓拷堆；恢复解包残留目录自愈并兼容 Git worktree 与 `packed-refs`。
+- 修复 Web 生成 CLI 命令自定义 `baseDir` 丢失 `--base-dir` 及健康 Mock 缺失
+  `provenance` 字段。
+
 - 清理 `UpstreamSnapshotParityTests` 与 `messageGuard.test.ts` 中的本机绝对
   路径，改为工作区相对路径解析与通用示例路径，确保零个人路径残留。
 - 升级 `BootPlatformSlicer` 为 openGauss 与人大金仓生成的 `scripts/init-db.sh`

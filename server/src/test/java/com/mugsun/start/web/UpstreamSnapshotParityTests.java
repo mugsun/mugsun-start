@@ -371,11 +371,15 @@ class UpstreamSnapshotParityTests {
 		MugsunStartProperties props = new MugsunStartProperties();
 		props.getSources().setMode("archive-dir");
 		props.getSources().setArchiveDir(archiveDir.toString());
+		for (String repo : List.of("boot", "pc", "app")) {
+			props.getSources().repo(repo).setSha256(com.mugsun.start.source.ArchiveExtractor.sha256Hex(
+					archiveDir.resolve("mugsun-" + repo + "-1.1.0.tar.gz")));
+		}
 		props.getSources().setCacheDir(cacheDir.toString());
 
 		SourceArchiveProvider archProvider = new SourceArchiveProvider(props, this.catalogRepository);
 		StaticZipEntryCache zipCache = new StaticZipEntryCache();
-		StaticBundleService bundleService = new StaticBundleService(zipCache);
+		StaticBundleService bundleService = new StaticBundleService(zipCache, this.catalogRepository);
 		ProjectGeneratorService genService = new ProjectGeneratorService(this.catalogRepository, props, archProvider,
 				this.starterAppGenerator, this.bootPlatformSlicer, this.pcFrontendSlicer, this.appClientSlicer);
 		StarterDownloadController downloadCtrl = new StarterDownloadController(this.validator, genService, this.guard,

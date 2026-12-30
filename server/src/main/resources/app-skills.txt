@@ -1,0 +1,7 @@
+mugsun-app-backend
+mugsun-app-build
+mugsun-app-ms-ui
+mugsun-app-recipes
+mugsun-app-ship
+mugsun-app-ui-craft
+mugsun-app-vapor-redlines

@@ -11,14 +11,14 @@ function shQuote(v: string): string {
  */
 export function buildCliCommand(req: GenerateRequest, meta?: Metadata | null): string {
   const typeMeta = meta?.projectTypes.find((t) => t.id === req.projectType)
-  const targetDir =
-    req.baseDir?.trim() ||
-    (req.projectType === 'mobile-app' ? req.appOptions?.appSlug?.trim() : req.artifactId?.trim()) ||
-    'mugsun-demo'
+  const isMobileOnly = req.projectType === 'mobile-app'
+  const inferredDir = isMobileOnly ? req.appOptions?.appSlug?.trim() : req.artifactId?.trim()
+  const targetDir = req.baseDir?.trim() || inferredDir || 'mugsun-demo'
 
   const args: string[] = ['npx', 'create-mugsun', shQuote(targetDir), '--type', shQuote(req.projectType)]
 
-  const isMobileOnly = req.projectType === 'mobile-app'
+  // CLI 的位置参数只决定解压目录，ZIP 根目录由独立的 --base-dir 控制。
+  if (req.baseDir?.trim() && targetDir !== inferredDir) args.push('--base-dir', shQuote(targetDir))
   if (!isMobileOnly) {
     if (req.groupId) args.push('--group-id', shQuote(req.groupId))
     if (req.artifactId) args.push('--artifact-id', shQuote(req.artifactId))

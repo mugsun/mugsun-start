@@ -1,7 +1,13 @@
 package com.mugsun.start.source;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -38,6 +44,7 @@ public final class SourceFilter {
 			".impeccable",
 			".gemini",
 			".agents",
+			"uni-agent",
 			".hvigor",
 			"oh_modules",
 			".vapor",
@@ -76,6 +83,51 @@ public final class SourceFilter {
 	private static final Pattern LAB_LOCAL_CONFIG = Pattern.compile(
 			"(^|.*/)config/application-[^/]+-lab\\.yml$", Pattern.CASE_INSENSITIVE);
 
+	// 与 prepare-archives.sh 共用精确文件清单，绝不放行整个 .agents 或编辑器配置目录。
+	private static final Set<String> APP_SKILLS = loadSkills();
+
+	private static Set<String> loadSkills() {
+		try (var in = SourceFilter.class.getResourceAsStream("/app-skills.txt")) {
+			return Set.copyOf(new String(in.readAllBytes(), StandardCharsets.UTF_8).lines().toList());
+		}
+		catch (IOException ex) {
+			throw new UncheckedIOException(ex);
+		}
+	}
+
+	private static final String SKILLS = ".agents/skills/";
+	private static final String MIRROR = ".hbuilderx/uni-agent/skills/";
+	private static final String APP_ICONS = "unpackage/res/icons/";
+	private static final Set<String> APP_ICON_FILES = Set.of(
+			"72x72.png", "96x96.png", "144x144.png", "192x192.png", "1024x1024.png");
+
+	static boolean isAppAllowedDirectory(String repo, String path) {
+		return "app".equals(repo) && (".agents".equals(path) || ".agents/skills".equals(path)
+				|| ".hbuilderx/uni-agent".equals(path) || ".hbuilderx/uni-agent/skills".equals(path)
+				|| "unpackage".equals(path) || "unpackage/res".equals(path) || "unpackage/res/icons".equals(path)
+				|| APP_SKILLS.stream().anyMatch(name -> path.equals(SKILLS + name) || path.equals(MIRROR + name)));
+	}
+
+	/** 按过滤后的普通文件核对。目录、归档、远程下载及显式固定摘要均执行相同规则。 */
+	static boolean validAppSkills(List<SourceEntry> entries) throws IOException {
+		var files = new HashMap<String, SourceEntry>();
+		for (SourceEntry entry : entries) {
+			if (entry.path().startsWith(SKILLS) || entry.path().startsWith(MIRROR)) {
+				files.put(entry.path(), entry);
+			}
+		}
+		for (String name : APP_SKILLS) {
+			String suffix = name + "/SKILL.md";
+			SourceEntry skill = files.get(SKILLS + suffix);
+			SourceEntry mirror = files.get(MIRROR + suffix);
+			if (skill == null || mirror == null || skill.size() == 0 || skill.size() != mirror.size()
+					|| !Arrays.equals(skill.readAllBytes(), mirror.readAllBytes())) {
+				return false;
+			}
+		}
+		return !APP_SKILLS.isEmpty();
+	}
+
 	private SourceFilter() {
 	}
 
@@ -95,6 +147,14 @@ public final class SourceFilter {
 	public static boolean isExcludedPath(String repo, String posixPath) {
 		if (posixPath == null || posixPath.isBlank()) {
 			return true;
+		}
+		if ("app".equals(repo) && (posixPath.startsWith(SKILLS) || posixPath.startsWith(MIRROR))) {
+			String suffix = posixPath.substring(posixPath.indexOf("/skills/") + "/skills/".length());
+			return !suffix.endsWith("/SKILL.md")
+					|| !APP_SKILLS.contains(suffix.substring(0, suffix.length() - "/SKILL.md".length()));
+		}
+		if ("app".equals(repo) && posixPath.startsWith(APP_ICONS)) {
+			return !APP_ICON_FILES.contains(posixPath.substring(APP_ICONS.length()));
 		}
 		String[] segments = posixPath.split("/");
 		for (int i = 0; i < segments.length; i++) {

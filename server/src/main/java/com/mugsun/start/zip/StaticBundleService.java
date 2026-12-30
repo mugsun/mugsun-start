@@ -11,7 +11,9 @@ import java.util.stream.Collectors;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.mugsun.start.catalog.CatalogRepository;
 import com.mugsun.start.generator.BootPlatformSlicer;
+import com.mugsun.start.generator.ExportBaseline;
 import com.mugsun.start.generator.PcFrontendSlicer;
 import com.mugsun.start.source.SourceArchive;
 import com.mugsun.start.source.SourceEntry;
@@ -43,8 +45,11 @@ public class StaticBundleService {
 		.maximumSize(16)
 		.build();
 
-	public StaticBundleService(StaticZipEntryCache staticZipEntryCache) {
+	private final CatalogRepository catalogRepository;
+
+	public StaticBundleService(StaticZipEntryCache staticZipEntryCache, CatalogRepository catalogRepository) {
 		this.staticZipEntryCache = staticZipEntryCache;
+		this.catalogRepository = catalogRepository;
 	}
 
 	public static boolean isSupportedRepo(String repo) {
@@ -70,9 +75,10 @@ public class StaticBundleService {
 	 */
 	public List<SourceEntry> filterBundleEntries(SourceArchive archive) {
 		String repo = archive.repo();
-		return archive.listEntries().stream()
+		List<SourceEntry> entries = archive.listEntries().stream()
 			.filter((e) -> !isBundleDeadFile(repo, e.path()))
 			.toList();
+		return archive.immutable() ? ExportBaseline.render(archive, entries, this.catalogRepository.get()) : entries;
 	}
 
 	/**
@@ -151,10 +157,8 @@ public class StaticBundleService {
 		if (archive == null || !archive.isReady() || !archive.immutable()) {
 			return 0;
 		}
-		List<SourceEntry> entries = filterBundleEntries(archive);
-		int count = this.staticZipEntryCache.warmEntries(entries);
-		getOrComputeMeta(archive);
-		return count;
+		// 元数据计算已预压缩所有分片条目，复用同一份裁剪结果。
+		return getOrComputeMeta(archive).entries().size();
 	}
 
 	public void invalidateAll() {

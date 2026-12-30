@@ -56,9 +56,9 @@ public class StaticBundleController {
 			throw new MugsunRequestException(ErrorCode.FILE_NOT_FOUND);
 		}
 
-		SourceArchive archive = this.sourceArchiveProvider.requireArchive(repo);
-		String currentRev = this.sourceArchiveProvider.currentRevision();
-		if (!rev.equals(currentRev)) {
+		var sources = this.sourceArchiveProvider.snapshot();
+		SourceArchive archive = sources.require(repo);
+		if (!rev.equals(sources.revision())) {
 			throw new MugsunRequestException(ErrorCode.FILE_NOT_FOUND);
 		}
 

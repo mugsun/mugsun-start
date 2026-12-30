@@ -5,6 +5,16 @@ import { buildCliCommand, buildCurlCommand, buildNextSteps } from './commands'
 const meta = buildMockMetadata()
 
 describe('commands', () => {
+  it('preserves custom ZIP roots separately from the CLI destination', () => {
+    const starter = buildCliCommand({ projectType: 'starter-service', artifactId: 'billing', baseDir: 'suite', starters: [] }, meta)
+    expect(starter).toContain('create-mugsun suite --type starter-service --base-dir suite --artifact-id billing')
+    expect(starter).toContain("--starters ''")
+    const mobile = buildCliCommand({ projectType: 'mobile-app', baseDir: 'suite', appOptions: { appSlug: 'shop' } }, meta)
+    expect(mobile).toContain('create-mugsun suite --type mobile-app --base-dir suite --app-slug shop')
+    expect(buildCliCommand({ projectType: 'mobile-app', baseDir: 'shop', appOptions: { appSlug: 'shop' } }, meta))
+      .not.toContain('--base-dir')
+  })
+
   it('builds CLI and cURL commands for fullstack with modules, bizPackage, and mobile add-on', () => {
     const req = {
       projectType: 'fullstack',
@@ -28,6 +38,7 @@ describe('commands', () => {
     }
     const cli = buildCliCommand(req, meta)
     expect(cli).toContain('npx create-mugsun acme-erp --type fullstack')
+    expect(cli).not.toContain('--base-dir')
     expect(cli).toContain('--biz-package com.acme.erp')
     expect(cli).toContain('--database kingbase')
     expect(cli).toContain('--modules gis,ai')

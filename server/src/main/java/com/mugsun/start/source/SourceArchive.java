@@ -16,7 +16,15 @@ public interface SourceArchive {
 
 	boolean isReady();
 
+	default SourceProvenance provenance() {
+		return SourceProvenance.local(contentDigest());
+	}
+
 	List<SourceEntry> listEntries();
+
+	default String treeDigest() {
+		return SourceProvenance.treeDigest(listEntries());
+	}
 
 	/** 是否来自不可变发布快照（{@code archive-dir} / {@code remote-url}），可安全常驻条目清单与预压缩缓存 */
 	default boolean immutable() {

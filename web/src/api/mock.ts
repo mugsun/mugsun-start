@@ -1382,6 +1382,13 @@ export async function mockFetch(url: string, init?: RequestInit): Promise<Respon
   const meta = buildMockMetadata(mode === 'meta-degraded')
 
   if (path === '/healthz') {
+    const ready = mode !== 'meta-degraded'
+    const source = (version: string) => ({
+      ready,
+      version,
+      mode: 'local',
+      ...(ready ? { provenance: { origin: 'local', commit: 'unknown', tag: '', sha256: '' } } : {})
+    })
     return json(
       200,
       {
@@ -1390,9 +1397,9 @@ export async function mockFetch(url: string, init?: RequestInit): Promise<Respon
         mugsunCoreVersion: meta.platform.mugsunCoreVersion,
         sourceMode: 'local',
         sources: {
-          boot: { ready: mode !== 'meta-degraded', version: meta.platform.bootVersion, mode: 'local' },
-          pc: { ready: mode !== 'meta-degraded', version: meta.platform.pcVersion, mode: 'local' },
-          app: { ready: mode !== 'meta-degraded', version: meta.platform.appVersion, mode: 'local' }
+          boot: source(meta.platform.bootVersion),
+          pc: source(meta.platform.pcVersion),
+          app: source(meta.platform.appVersion)
         }
       },
       id

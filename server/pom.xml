@@ -45,6 +45,11 @@
 			<groupId>com.github.ben-manes.caffeine</groupId>
 			<artifactId>caffeine</artifactId>
 		</dependency>
+		<!-- 仅解析 pnpm 的 importer 头，使用 Boot 管理的 SnakeYAML 安全构造器 -->
+		<dependency>
+			<groupId>org.yaml</groupId>
+			<artifactId>snakeyaml</artifactId>
+		</dependency>
 		<!-- 归档解包（tar.gz）与保留 POSIX 可执行权限的确定性 ZIP 写出 -->
 		<dependency>
 			<groupId>org.apache.commons</groupId>

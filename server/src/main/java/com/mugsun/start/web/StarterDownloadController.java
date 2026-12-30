@@ -14,6 +14,7 @@ import java.util.Map;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.mugsun.start.catalog.CatalogRepository;
+import com.mugsun.start.generator.ExportBaseline;
 import com.mugsun.start.generator.ProjectGeneratorService;
 import com.mugsun.start.generator.ProjectGeneratorService.BundleBinding;
 import com.mugsun.start.model.VirtualFile;
@@ -25,6 +26,7 @@ import com.mugsun.start.request.GenerationWarning;
 import com.mugsun.start.request.ResolvedGenerateRequest;
 import com.mugsun.start.source.SourceArchive;
 import com.mugsun.start.source.SourceArchiveProvider;
+import com.mugsun.start.source.SourceSnapshot;
 import com.mugsun.start.zip.DeterministicZipWriter;
 import com.mugsun.start.zip.DeterministicZipWriter.PreparedZip;
 import com.mugsun.start.zip.StaticBundleService;
@@ -110,12 +112,26 @@ public class StarterDownloadController {
 		ResolvedGenerateRequest resolved = this.validator.validateAndResolve(body);
 
 		PreparedArtifact artifact = this.guard.withPermit(() -> {
-			VirtualProject project = this.generatorService.generate(resolved);
+			if (ProjectGeneratorService.bundleBindings(resolved).isEmpty()) {
+				String rev = this.sourceArchiveProvider.lightweightRevision(List.of());
+				VirtualProject project = this.generatorService.generate(resolved,
+						new SourceSnapshot(Map.of(), rev));
+				PreparedZip zip = DeterministicZipWriter.prepare(project, this.staticZipEntryCache);
+				return new PreparedArtifact(project, zip, rev);
+			}
+			if (this.sourceArchiveProvider.isImmutableMode()) {
+				SourceSnapshot sources = this.sourceArchiveProvider.snapshot();
+				VirtualProject project = this.generatorService.generate(resolved, sources);
+				PreparedZip zip = DeterministicZipWriter.prepare(project, this.staticZipEntryCache);
+				return new PreparedArtifact(project, zip, sources.revision());
+			}
+			SourceSnapshot sources = this.generatorService.snapshot(resolved);
+			VirtualProject project = this.generatorService.generate(resolved, sources);
 			PreparedZip zip = DeterministicZipWriter.prepare(project, this.staticZipEntryCache);
-			return new PreparedArtifact(project, zip);
+			return new PreparedArtifact(project, zip, this.sourceArchiveProvider.lightweightRevision());
 		});
 
-		String rev = this.sourceArchiveProvider.currentRevision();
+		String rev = artifact.rev();
 		if (isEtagCacheable(resolved)) {
 			this.preparedZipCache.put(rev + "|" + resolved.cacheKey(), artifact.zip());
 		}
@@ -192,8 +208,9 @@ public class StarterDownloadController {
 	}
 
 	private OverlayArtifact buildOverlayArtifact(ResolvedGenerateRequest resolved) throws IOException {
-		VirtualProject project = this.generatorService.generate(resolved);
-		String rev = this.sourceArchiveProvider.currentRevision();
+		SourceSnapshot sources = this.sourceArchiveProvider.snapshot();
+		VirtualProject project = this.generatorService.generate(resolved, sources);
+		String rev = sources.revision();
 		List<BundleBinding> bindings = ProjectGeneratorService.bundleBindings(resolved);
 
 		Map<String, BundleBinding> bindingByRepo = new LinkedHashMap<>();
@@ -202,8 +219,9 @@ public class StarterDownloadController {
 		Map<String, List<String>> keepEntries = new LinkedHashMap<>();
 
 		for (BundleBinding binding : bindings) {
-			SourceArchive archive = this.sourceArchiveProvider.requireArchive(binding.repo());
+			SourceArchive archive = sources.require(binding.repo());
 			OverlayBundleSnapshot snapshot = this.staticBundleService.inspectForOverlay(archive);
+			ExportBaseline.bind(project, binding.dirPrefix(), snapshot.meta().entries());
 			bindingByRepo.put(binding.repo(), binding);
 			metaByRepo.put(binding.repo(), snapshot.meta());
 			keepEntries.put(binding.repo(), new ArrayList<>());
@@ -258,15 +276,29 @@ public class StarterDownloadController {
 	@GetMapping("/starter.zip")
 	public void downloadGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
 		String requestedRev = request.getParameter("rev");
-		String currentRev = this.sourceArchiveProvider.currentRevision();
-		boolean validRev = requestedRev != null && !requestedRev.isBlank() && requestedRev.equals(currentRev);
-
 		GenerateRequest raw = GenerateRequestBinder.bind(request);
+		boolean starterOnly = "starter-service".equals(raw.getProjectType());
+		SourceSnapshot sources = null;
+		String currentRev = null;
+		if (requestedRev != null && !requestedRev.isBlank()) {
+			if (starterOnly) {
+				currentRev = this.sourceArchiveProvider.lightweightRevision(List.of());
+			}
+			else if (!this.sourceArchiveProvider.isImmutableMode()) {
+				currentRev = this.sourceArchiveProvider.lightweightRevision();
+			}
+			else {
+				sources = this.sourceArchiveProvider.snapshot();
+				currentRev = sources.revision();
+			}
+		}
+		boolean validRev = currentRev != null && requestedRev.equals(currentRev);
+
 		if (validRev && raw.getDescription() == null) {
 			// 带有效 rev 的规范化可缓存下载链接必须完全独立于 Accept-Language，确保与 prepare 字节一致且对 CDN/ESA 缓存安全
 			raw.setDescription(this.catalogRepository.get().defaults().description().zh());
 		}
-		streamZip(raw, request, response, validRev, currentRev);
+		streamZip(raw, request, response, validRev, currentRev, sources);
 	}
 
 	@PostMapping("/starter.zip")
@@ -306,11 +338,11 @@ public class StarterDownloadController {
 			throw new MugsunRequestException(ErrorCode.UNSUPPORTED_MEDIA_TYPE);
 		}
 
-		streamZip(raw, request, response, false, null);
+		streamZip(raw, request, response, false, null, null);
 	}
 
 	private void streamZip(GenerateRequest raw, HttpServletRequest request, HttpServletResponse response,
-			boolean validRev, String currentRev) throws IOException {
+			boolean validRev, String currentRev, SourceSnapshot sources) throws IOException {
 		long buildStartNanos = System.nanoTime();
 		ResolvedGenerateRequest resolved = this.validator.validateAndResolve(raw);
 
@@ -331,7 +363,8 @@ public class StarterDownloadController {
 			PreparedZip prepared = cacheableEtag ? this.preparedZipCache.getIfPresent(etagKey) : null;
 			if (prepared == null) {
 				prepared = this.guard.withPermit(() -> {
-					VirtualProject project = this.generatorService.generate(resolved);
+					VirtualProject project = sources == null ? this.generatorService.generate(resolved)
+							: this.generatorService.generate(resolved, sources);
 					return DeterministicZipWriter.prepare(project, this.staticZipEntryCache);
 				});
 				if (cacheableEtag) {
@@ -449,7 +482,7 @@ public class StarterDownloadController {
 		return t;
 	}
 
-	private record PreparedArtifact(VirtualProject project, PreparedZip zip) {
+	private record PreparedArtifact(VirtualProject project, PreparedZip zip, String rev) {
 	}
 
 	private record OverlayArtifact(

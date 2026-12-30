@@ -2,7 +2,7 @@
 # ============================================================
 # prepare-archives.sh
 # 为 mugsun-start 准备只读上游模板归档（mugsun-boot / mugsun-pc / mugsun-app）
-# 并生成 .sha256 与汇总 SHA256SUMS 校验文件。
+# 并生成 .manifest 来源清单、.sha256 与汇总 SHA256SUMS 校验文件。
 # 兼容 macOS bash 3.2 与 Linux bash 4+。
 # ============================================================
 
@@ -13,6 +13,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 PARENT_DIR="$(cd "${REPO_ROOT}/.." && pwd)"
 CATALOG_FILE="${REPO_ROOT}/catalog/catalog.json"
 
+SKILL_NAMES="${REPO_ROOT}/server/src/main/resources/app-skills.txt"
 MODE="local"
 OUT_DIR="${SCRIPT_DIR}/archives"
 ONLY="boot,pc,app"
@@ -35,6 +36,8 @@ Usage: ./prepare-archives.sh [options]
 Options:
   --mode <local|release>       local: pack sibling local repos (default)
                                release: download GitHub Release tag tarballs
+                               Requires MUGSUN_START_SOURCE_{BOOT,PC,APP}_TRUSTED_RELEASE
+                               for selected repos, set to version:commit:sha256
   --out-dir <dir>              Output directory (default: deploy/archives)
   --only <csv>                 Subset of boot,pc,app (default: boot,pc,app)
   --version <ver>              Override version for all three archives
@@ -57,15 +60,16 @@ read_catalog_version() {
       python3 - "${CATALOG_FILE}" "${key}" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1], encoding="utf-8"))
-print(data.get("platform", {}).get(sys.argv[2], "1.0.0"))
+print((data if sys.argv[2] == "catalogVersion" else data["platform"])[sys.argv[2]])
 PY
       return
     elif command -v node >/dev/null 2>&1; then
-      node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log((d.platform && d.platform[process.argv[2]]) || "1.0.0");' "${CATALOG_FILE}" "${key}"
+      node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log((process.argv[2] === "catalogVersion" ? d : d.platform)[process.argv[2]]);' "${CATALOG_FILE}" "${key}"
       return
     fi
   fi
-  echo "1.0.0"
+  echo "Error: catalog and python3 or node required" >&2
+  return 1
 }
 
 calc_sha256() {
@@ -128,6 +132,7 @@ if [ "${MODE}" != "local" ] && [ "${MODE}" != "release" ]; then
   exit 2
 fi
 
+CATALOG_VERSION="$(read_catalog_version catalogVersion)"
 if [ -z "${BOOT_VERSION}" ]; then
   BOOT_VERSION="$(read_catalog_version bootVersion)"
 fi
@@ -138,22 +143,48 @@ if [ -z "${APP_VERSION}" ]; then
   APP_VERSION="$(read_catalog_version appVersion)"
 fi
 
+SUMS_FILE="${OUT_DIR}/SHA256SUMS"
+STAGE=""
 if [ "${DRY_RUN}" -eq 0 ]; then
   mkdir -p "${OUT_DIR}"
+  STAGE="$(mktemp -d "${OUT_DIR}/.prepare.XXXXXX")"
+  trap 'rm -rf -- "$STAGE"' EXIT
+  trap 'exit 1' HUP INT TERM
+  SUMS_TMP="${STAGE}/SHA256SUMS"
 fi
 
-SUMS_FILE="${OUT_DIR}/SHA256SUMS"
-SUMS_TMP=""
-if [ "${DRY_RUN}" -eq 0 ]; then
-  SUMS_TMP="$(mktemp "${OUT_DIR}/.SHA256SUMS.XXXXXX")"
-  trap 'rm -f "${SUMS_TMP}"' EXIT
-fi
+# 不解压任意归档路径到磁盘。每个技能和镜像必须各有一个非空的普通文件且字节相同。
+verify_archived_skills() {
+  local archive="$1" name root file mirror
+  tar -tzf "$archive" > "$STAGE/entries"
+  root="$(head -n 1 "$STAGE/entries" | cut -d/ -f1)"
+  if [[ ! "$root" =~ ^[a-zA-Z0-9._+-]+$ ]] || [ "$root" = "." ] || [ "$root" = ".." ]; then
+    echo "Error: invalid App archive prefix" >&2
+    return 1
+  fi
+  while IFS= read -r name; do
+    file="$root/.agents/skills/$name/SKILL.md"
+    mirror="$root/.hbuilderx/uni-agent/skills/$name/SKILL.md"
+    if [ "$(grep -Fxc "$file" "$STAGE/entries")" != 1 ] ||
+       [ "$(grep -Fxc "$mirror" "$STAGE/entries")" != 1 ] ||
+       ! tar -xOzf "$archive" "$file" > "$STAGE/skill" ||
+       ! tar -xOzf "$archive" "$mirror" > "$STAGE/mirror" ||
+       [ ! -s "$STAGE/skill" ] || ! cmp -s "$STAGE/skill" "$STAGE/mirror"; then
+      echo "Error: missing or inconsistent archived App skill: $name" >&2
+      return 1
+    fi
+  done < "$SKILL_NAMES"
+}
 
 audit_archive() {
   local tar_file="$1"
   local repo_name="$2"
   local leaks
-  leaks="$(tar -tzf "${tar_file}" | grep -iE '(^|/)(\.git|target|node_modules|oh_modules|dist|logs|unpackage|\.hvigor|\.vapor|\.codex|\.impeccable|\.gemini|\.agents|\.mugsun|\.stryker-tmp|__pycache__)(/|$)|(^|/)(\.jqwik-database|\.auto-import\.json|\.env\.local|\.env\.[^/]+\.local)$|^[^/]+/.+/\.env$|(^|/)harmony-configs/build-profile\.json5$|(^|/)harmony-configs/AppScope/app\.json5$|(^|/)config/application-local\.yml$|(^|/)config/application-[^/]+-lab\.yml$|(^|/)config/env\.local\.(ts|js|json)$|(^|/)\.hbuilderx/launch\.json$|(^|/)uni-config-center/uni-pay/config\.[^/]+$|\.(p12|pem|p8|crt|key|pfx|cer|der|jks|keystore|p7b|csr)$' || true)"
+  local allowed_app_assets='^$'
+  if [ "${repo_name}" = "mugsun-app" ]; then
+    allowed_app_assets='^[^/]+/((\.agents|\.hbuilderx/uni-agent)/skills/('"$(paste -sd '|' "${SKILL_NAMES}")"')/SKILL\.md|unpackage/res/icons/(72x72|96x96|144x144|192x192|1024x1024)\.png)$'
+  fi
+  leaks="$(tar -tzf "${tar_file}" | grep -iE '(^|/)(\.git|target|node_modules|oh_modules|dist|logs|unpackage|\.hvigor|\.vapor|\.codex|\.impeccable|\.gemini|\.agents|uni-agent|\.mugsun|\.stryker-tmp|__pycache__)(/|$)|(^|/)(\.jqwik-database|\.auto-import\.json|\.env\.local|\.env\.[^/]+\.local)$|^[^/]+/.+/\.env$|(^|/)harmony-configs/build-profile\.json5$|(^|/)harmony-configs/AppScope/app\.json5$|(^|/)config/application-local\.yml$|(^|/)config/application-[^/]+-lab\.yml$|(^|/)config/env\.local\.(ts|js|json)$|(^|/)\.hbuilderx/launch\.json$|(^|/)uni-config-center/uni-pay/config\.[^/]+$|\.(p12|pem|p8|crt|key|pfx|cer|der|jks|keystore|p7b|csr)$' | grep -Ev "$allowed_app_assets" || true)"
   if [ "${repo_name}" != "mugsun-pc" ]; then
     local root_env_leaks
     root_env_leaks="$(tar -tzf "${tar_file}" | grep -iE '^[^/]+/\.env$' || true)"
@@ -168,6 +199,43 @@ audit_archive() {
     rm -f "${tar_file}"
     exit 1
   fi
+}
+
+# 先排除所有助手配置，再只追加仓内核准的普通文件，不跟随技能目录的符号链接。
+include_app_skills() {
+  local repo="$1" parent="$2" base="$3" raw="$4" name file mirror
+  if [ "$repo" != "mugsun-app" ]; then
+    cat
+    return
+  fi
+  cat > "$raw"
+  while IFS= read -r name; do
+    file="$base/.agents/skills/$name/SKILL.md"
+    mirror="$base/.hbuilderx/uni-agent/skills/$name/SKILL.md"
+    if [ -L "$parent/$base/.agents" ] || [ -L "$parent/$base/.agents/skills" ] ||
+       [ -L "$parent/${file%/*}" ] || [ -L "$parent/$file" ] || [ ! -f "$parent/$file" ] ||
+       [ -L "$parent/$base/.hbuilderx" ] || [ -L "$parent/$base/.hbuilderx/uni-agent" ] ||
+       [ -L "$parent/$base/.hbuilderx/uni-agent/skills" ] || [ -L "$parent/${mirror%/*}" ] ||
+       [ -L "$parent/$mirror" ] || [ ! -f "$parent/$mirror" ] || ! cmp -s "$parent/$file" "$parent/$mirror"; then
+      echo "Error: missing or inconsistent App skill: $name" >&2
+      rm -f "$raw"
+      return 1
+    fi
+    COPYFILE_DISABLE=1 tar -rf "$raw" -C "$parent" "$file" "$mirror"
+  done < "$SKILL_NAMES"
+  # 白名单放行已提交的 5 尺寸纯 RGB 原生应用图标（跳过 unpackage 下其余构建产物，且不跟随符号链接）。
+  if [ ! -L "$parent/$base/unpackage" ] && [ ! -L "$parent/$base/unpackage/res" ] &&
+     [ ! -L "$parent/$base/unpackage/res/icons" ] && [ -d "$parent/$base/unpackage/res/icons" ]; then
+    local icon_size icon_rel
+    for icon_size in 72x72 96x96 144x144 192x192 1024x1024; do
+      icon_rel="$base/unpackage/res/icons/${icon_size}.png"
+      if [ ! -L "$parent/$icon_rel" ] && [ -f "$parent/$icon_rel" ]; then
+        COPYFILE_DISABLE=1 tar -rf "$raw" -C "$parent" "$icon_rel"
+      fi
+    done
+  fi
+  cat "$raw"
+  rm -f "$raw"
 }
 
 pack_local() {
@@ -200,7 +268,7 @@ pack_local() {
     env_root_exclude_arg="--exclude=.env"
   fi
 
-  local tmp_tar="${out_file}.tmp.$$"
+  local tmp_tar="${STAGE}/${repo_name}-${ver}.tar.gz"
   # shellcheck disable=SC2086
   COPYFILE_DISABLE=1 tar -C "${parent_src}" \
     --exclude='.git' \
@@ -216,6 +284,7 @@ pack_local() {
     --exclude='.impeccable' \
     --exclude='.gemini' \
     --exclude='.agents' \
+    --exclude='uni-agent' \
     --exclude='.mugsun' \
     --exclude='.stryker-tmp' \
     --exclude='.idea' \
@@ -255,25 +324,23 @@ pack_local() {
     --exclude='*.[kK][eE][yY][sS][tT][oO][rR][eE]' \
     --exclude='*.[pP]7[bB]' \
     --exclude='*.[cC][sS][rR]' \
-    -cf - "${base_src}" | gzip -n > "${tmp_tar}"
+    -cf - "${base_src}" | include_app_skills "$repo_name" "$parent_src" "$base_src" "${tmp_tar}.raw" | gzip -n > "${tmp_tar}"
   audit_archive "${tmp_tar}" "${repo_name}"
-  mv "${tmp_tar}" "${out_file}"
 }
 
 download_release() {
   local repo_name="$1"
   local ver="$2"
   local out_file="${OUT_DIR}/${repo_name}-${ver}.tar.gz"
-  local url="${GITHUB_BASE}/${repo_name}/archive/refs/tags/v${ver}.tar.gz"
+  local url="${GITHUB_BASE}/${repo_name}/archive/$3.tar.gz"
 
   echo "[release] Downloading ${url} -> ${out_file}"
   if [ "${DRY_RUN}" -eq 1 ]; then
     return
   fi
 
-  local tmp_tar="${out_file}.tmp.$$"
+  local tmp_tar="${STAGE}/${repo_name}-${ver}.tar.gz"
   curl -fsSL -o "${tmp_tar}" "${url}"
-  mv "${tmp_tar}" "${out_file}"
 }
 
 write_checksum() {
@@ -314,12 +381,55 @@ process_one() {
     return
   fi
 
+  local commit=unknown tag="" archive="${STAGE}/${repo_name}-${ver}.tar.gz"
+  local trust=""
+  if [[ ! "$ver" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
+    echo "Invalid source version" >&2
+    exit 1
+  fi
   if [ "${MODE}" = "local" ]; then
+    # 开发工作树可能有未提交改动，HEAD 只作线索，不能据此断言发布标签。
+    if [ -e "$src_dir/.git" ]; then
+      commit="$(git -C "$src_dir" rev-parse --verify HEAD)"
+    fi
     pack_local "${repo_name}" "${src_dir}" "${ver}"
   else
-    download_release "${repo_name}" "${ver}"
+    tag="v$ver"
+    commit="refs/tags/$tag"
+    if [ "$DRY_RUN" -eq 0 ]; then
+      case "$key" in
+        boot) trust="${MUGSUN_START_SOURCE_BOOT_TRUSTED_RELEASE:-}" ;;
+        pc)   trust="${MUGSUN_START_SOURCE_PC_TRUSTED_RELEASE:-}" ;;
+        app)  trust="${MUGSUN_START_SOURCE_APP_TRUSTED_RELEASE:-}" ;;
+      esac
+      if [ -z "$trust" ]; then
+        echo "Error: missing independent trusted release for $repo_name" >&2
+        exit 1
+      fi
+      # 同时兼容轻量和附注标签。解析后按提交下载，避免标签移动造成记录与内容分叉。
+      commit="$(git ls-remote --tags "$GITHUB_BASE/$repo_name.git" "refs/tags/$tag" "refs/tags/$tag^{}" |
+        awk 'NR==1 || /\^\{\}$/ { sha=$1 } END { print sha }')"
+      if [[ ! "$commit" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || [ "${trust%:*}" != "$ver:$commit" ]; then
+        echo "Error: unresolved or untrusted release tag for $repo_name" >&2
+        exit 1
+      fi
+    fi
+    download_release "${repo_name}" "${ver}" "$commit"
   fi
-  write_checksum "${OUT_DIR}/${repo_name}-${ver}.tar.gz"
+  write_checksum "$archive"
+  if [ "$DRY_RUN" -eq 0 ]; then
+    local hash
+    hash="$(awk 'NR==1 {print $1}' "$archive.sha256")"
+    if [ "$MODE" = release ] && [ "$trust" != "$ver:$commit:$hash" ]; then
+      echo "Error: untrusted release digest for $repo_name" >&2
+      exit 1
+    fi
+    if [ "$key" = app ]; then
+      verify_archived_skills "$archive"
+    fi
+    printf 'repo=%s\ncatalogVersion=%s\nversion=%s\norigin=%s\ncommit=%s\ntag=%s\nsha256=%s\n' \
+      "$key" "$CATALOG_VERSION" "$ver" "$MODE" "$commit" "$tag" "$hash" > "$archive.manifest"
+  fi
 }
 
 process_one "boot" "mugsun-boot" "${BOOT_DIR}" "${BOOT_VERSION}"
@@ -327,8 +437,12 @@ process_one "pc"   "mugsun-pc"   "${PC_DIR}"   "${PC_VERSION}"
 process_one "app"  "mugsun-app"  "${APP_DIR}"  "${APP_VERSION}"
 
 if [ "${DRY_RUN}" -eq 0 ]; then
+  # 所有仓库均通过校验后再发布，失败不触碰已有交付物。
   chmod 644 "${SUMS_TMP}"
+  for file in "$STAGE"/mugsun-*.tar.gz; do
+    [ -f "$file" ] || continue
+    mv "$file" "$file.sha256" "$file.manifest" "$OUT_DIR/"
+  done
   mv "${SUMS_TMP}" "${SUMS_FILE}"
-  trap - EXIT
   echo "Done. Archives & SHA256SUMS written to: ${OUT_DIR}"
 fi

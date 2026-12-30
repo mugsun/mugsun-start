@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
+import com.mugsun.start.TemplateFixtures;
 import com.mugsun.start.catalog.CatalogRepository;
 import com.mugsun.start.config.MugsunStartProperties;
 import com.mugsun.start.model.VirtualProject;
@@ -18,6 +19,13 @@ import com.mugsun.start.request.ResolvedGenerateRequest;
 import com.mugsun.start.source.ArchiveExtractor;
 import com.mugsun.start.source.SourceArchive;
 import com.mugsun.start.source.SourceArchiveProvider;
+import com.mugsun.start.source.SourceEntry;
+import com.mugsun.start.web.GenerationGuard;
+import com.mugsun.start.web.MugsunRequestException;
+import com.mugsun.start.web.StarterDownloadController;
+import com.mugsun.start.web.StaticBundleController;
+import com.mugsun.start.zip.StaticBundleService;
+import com.mugsun.start.zip.StaticZipEntryCache;
 import com.sun.net.httpserver.HttpServer;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
@@ -27,6 +35,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -171,6 +181,7 @@ class SourceArchiveAndSlicersTests {
 		writeFile(pcRoot.resolve("modules/ai/index.ts"), "export {}");
 
 		MugsunStartProperties props = new MugsunStartProperties();
+		TemplateFixtures.pc(pcRoot);
 		props.getSources().getPc().setLocalDir(pcRoot.toString());
 		SourceArchive pcArchive = new SourceArchiveProvider(props, this.catalogRepository).requireArchive("pc");
 
@@ -230,7 +241,7 @@ class SourceArchiveAndSlicersTests {
 				}
 				""");
 		writeFile(appRoot.resolve("index.html"), "<html><head><title>Mugsun App</title></head></html>");
-		writeFile(appRoot.resolve("package.json"), "{\"name\":\"mugsun-app\",\"version\":\"1.0.0\"}");
+		TemplateFixtures.app(appRoot);
 		writeFile(appRoot.resolve("core/hooks/useDeepLink.ts"),
 				"const CUSTOM_SCHEME_RE = /^(?:mugsun|app):\\/\\/(.*)$/i\n");
 		writeFile(appRoot.resolve("tests/v3-features.test.mjs"), """
@@ -243,8 +254,6 @@ class SourceArchiveAndSlicersTests {
 				let symlinkStatus = isWin ? 'warn' : 'fail'
 				let symlinkDetail = '缺失'
 				""");
-		writeFile(appRoot.resolve("scripts/check-boot-contract.mjs"),
-				"const DEFAULT_BOOT_APP_DIR = path.resolve(ROOT, '../mugsun-boot/mugsun-boot-core/src/main/java/com/mugsun/boot/app')\n");
 		writeFile(appRoot.resolve("harmony-configs/AppScope/app.example.json5"),
 				"{\n  \"app\": {\n    \"bundleName\": \"com.example.demo\",\n    \"vendor\": \"demo\"\n  }\n}\n");
 		writeFile(appRoot.resolve("config/env.ts"), """
@@ -431,7 +440,7 @@ class SourceArchiveAndSlicersTests {
 		Path appRoot = tmp.resolve("app-default");
 		writeFile(appRoot.resolve("manifest.json"), "{\"name\":\"mugsun-app\"}");
 		writeFile(appRoot.resolve("pages.json"), "{\"globalStyle\":{\"navigationBarTitleText\":\"Mugsun App\"}}");
-		writeFile(appRoot.resolve("package.json"), "{\"name\":\"mugsun-app\"}");
+		TemplateFixtures.app(appRoot);
 		writeFile(appRoot.resolve("config/env.ts"), """
 				const DEV_CONFIG = {
 					appName: 'Mugsun App',
@@ -542,7 +551,7 @@ class SourceArchiveAndSlicersTests {
 		// 2. mobile-app：全量 11 项 appOptions（含空格、单引号、中文）
 		Path appRoot = tmp.resolve("app-cmd");
 		writeFile(appRoot.resolve("manifest.json"), "{\"name\":\"mugsun-app\"}");
-		writeFile(appRoot.resolve("package.json"), "{\"name\":\"mugsun-app\"}");
+		TemplateFixtures.app(appRoot);
 		MugsunStartProperties props = new MugsunStartProperties();
 		props.getSources().getApp().setLocalDir(appRoot.toString());
 		SourceArchiveProvider prov = new SourceArchiveProvider(props, this.catalogRepository);
@@ -614,6 +623,7 @@ class SourceArchiveAndSlicersTests {
 		writeFile(bootRoot.resolve("mugsun-boot-server/src/test/java/com/mugsun/boot/DemoAccountsApiTest.java"), "");
 
 		MugsunStartProperties props = new MugsunStartProperties();
+		TemplateFixtures.boot(bootRoot);
 		props.getSources().getBoot().setLocalDir(bootRoot.toString());
 		SourceArchive bootArchive = new SourceArchiveProvider(props, this.catalogRepository).requireArchive("boot");
 
@@ -668,6 +678,7 @@ class SourceArchiveAndSlicersTests {
 		writeFile(bootRoot.resolve("mugsun-boot-core/src/main/resources/db/migration-og/V1__baseline.sql"), "-- og v1");
 
 		MugsunStartProperties props = new MugsunStartProperties();
+		TemplateFixtures.boot(bootRoot);
 		props.getSources().getBoot().setLocalDir(bootRoot.toString());
 		SourceArchive bootArchive = new SourceArchiveProvider(props, this.catalogRepository).requireArchive("boot");
 
@@ -779,14 +790,15 @@ class SourceArchiveAndSlicersTests {
 		Path pcRoot = tmp.resolve("pc");
 		writeFile(pcRoot.resolve("package.json"), "{\"name\":\"mugsun-pc\",\"dependencies\":{\"vue\":\"^3.5.0\"}}");
 		writeFile(pcRoot.resolve("index.html"), "<title>Mugsun</title>");
-		writeFile(pcRoot.resolve(".env"), "VITE_PORT = 3006\n");
 
 		Path appRoot = tmp.resolve("app");
 		writeFile(appRoot.resolve("manifest.json"), "{\"name\":\"mugsun-app\"}");
-		writeFile(appRoot.resolve("package.json"), "{\"name\":\"mugsun-app\"}");
+		TemplateFixtures.app(appRoot);
 
 		MugsunStartProperties props = new MugsunStartProperties();
+		TemplateFixtures.boot(bootRoot);
 		props.getSources().getBoot().setLocalDir(bootRoot.toString());
+		TemplateFixtures.pc(pcRoot);
 		props.getSources().getPc().setLocalDir(pcRoot.toString());
 		props.getSources().getApp().setLocalDir(appRoot.toString());
 		SourceArchiveProvider provider = new SourceArchiveProvider(props, this.catalogRepository);
@@ -808,7 +820,8 @@ class SourceArchiveAndSlicersTests {
 		assertThat(fullProj.readText("README.md"))
 			.contains("cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run")
 			.contains("cd frontend && pnpm install && pnpm dev")
-			.contains("demo-suite-biz,mugsun-boot-server -am test-compile");
+			.doesNotContain("-am test-compile");
+		assertFastCommand(fullProj, "demo-suite");
 
 		// 2. backend (standalone mysql): 3 步直接启动，无多余 test-compile 步骤
 		GenerateRequest backRaw = new GenerateRequest();
@@ -816,6 +829,7 @@ class SourceArchiveAndSlicersTests {
 		backRaw.setArtifactId("demo-api");
 		backRaw.setDatabase("mysql");
 		VirtualProject backProj = localGen.generate(this.validator.validateAndResolve(backRaw));
+		assertFastCommand(backProj, "demo-api");
 		assertThat(backProj.nextSteps().get("zh")).containsExactly(
 				"unzip demo-api.zip && cd demo-api",
 				"./scripts/init-env.sh && docker compose up -d",
@@ -828,6 +842,7 @@ class SourceArchiveAndSlicersTests {
 		backAppRaw.setDatabase("opengauss");
 		backAppRaw.setIncludeApp(true);
 		VirtualProject backAppProj = localGen.generate(this.validator.validateAndResolve(backAppRaw));
+		assertFastCommand(backAppProj, "demo-gov");
 		assertThat(backAppProj.nextSteps().get("zh")).containsExactly(
 				"unzip demo-gov.zip && cd demo-gov",
 				"./scripts/init-env.sh && docker compose up -d",
@@ -845,7 +860,6 @@ class SourceArchiveAndSlicersTests {
 		Path pcRoot = tmp.resolve("pc-slim");
 		writeFile(pcRoot.resolve("package.json"), "{\"name\":\"mugsun-pc\",\"dependencies\":{\"vue\":\"^3.5.0\"}}");
 		writeFile(pcRoot.resolve("index.html"), "<title>Mugsun</title>");
-		writeFile(pcRoot.resolve(".env"), "VITE_PORT = 3006\n");
 		// 应剔除项
 		writeFile(pcRoot.resolve("src/mock/json/chinaMap.json"), "{}");
 		writeFile(pcRoot.resolve("e2e/crawl.spec.ts"), "test");
@@ -873,12 +887,14 @@ class SourceArchiveAndSlicersTests {
 		writeFile(pcRoot.resolve("src/assets/images/avatar/avatar9.webp"), "img");
 		// 必须保留项
 		writeFile(pcRoot.resolve("scripts/offline-icons.extra.txt"), "ri:home-line\n");
+		writeFile(pcRoot.resolve("scripts/prepare-dts.mjs"), "console.log('dts')\n");
 		writeFile(pcRoot.resolve("src/assets/images/avatar/avatar5.webp"), "ref-by-chat");
 		writeFile(pcRoot.resolve("src/assets/images/avatar/avatar10.webp"), "ref-by-chat");
 		writeFile(pcRoot.resolve("modules/ai/index.ts"), "export {}");
 		writeFile(pcRoot.resolve("tests/unit/offline-icons.test.ts"), "test");
 
 		MugsunStartProperties props = new MugsunStartProperties();
+		TemplateFixtures.pc(pcRoot);
 		props.getSources().getPc().setLocalDir(pcRoot.toString());
 		SourceArchive pcArchive = new SourceArchiveProvider(props, this.catalogRepository).requireArchive("pc");
 
@@ -920,6 +936,7 @@ class SourceArchiveAndSlicersTests {
 				"frontend/tests/unit/ai/chat.test.ts",
 				"frontend/tests/unit/offline-icons.test.ts",
 				"frontend/scripts/offline-icons.extra.txt",
+				"frontend/scripts/prepare-dts.mjs",
 				"frontend/src/assets/images/avatar/avatar5.webp",
 				"frontend/src/assets/images/avatar/avatar10.webp")) {
 			assertThat(vp.contains(kept)).as("pc must keep " + kept).isTrue();
@@ -955,6 +972,7 @@ class SourceArchiveAndSlicersTests {
 		writeFile(bootRoot.resolve("docs/demo/sql/demo-accounts.sql"), "-- sql");
 
 		MugsunStartProperties props = new MugsunStartProperties();
+		TemplateFixtures.boot(bootRoot);
 		props.getSources().getBoot().setLocalDir(bootRoot.toString());
 		SourceArchive bootArchive = new SourceArchiveProvider(props, this.catalogRepository).requireArchive("boot");
 
@@ -992,6 +1010,638 @@ class SourceArchiveAndSlicersTests {
 				"backend/mugsun-boot-core/src/test/java/com/mugsun/boot/CoreGuardTest.java")) {
 			assertThat(vp.contains(kept)).as("boot must keep " + kept).isTrue();
 		}
+	}
+
+	@Test
+	void starterServiceUsesCompileScopeForBaseStarter() {
+		for (List<String> starters : List.of(List.<String>of(), List.of("test"), List.of("web", "test"))) {
+			var raw = new GenerateRequest();
+			raw.setProjectType("starter-service");
+			raw.setArtifactId("billing");
+			raw.setStarters(starters);
+			String pom = this.projectGeneratorService.generate(this.validator.validateAndResolve(raw)).readText("pom.xml");
+			assertThat(pom.contains("<artifactId>spring-boot-starter</artifactId>")).isEqualTo(!starters.contains("web"));
+			if (starters.contains("test")) {
+				assertThat(pom).containsPattern("mugsun-starter-test</artifactId>\\s*<scope>test</scope>");
+			}
+		}
+	}
+
+	@Test
+	void bootGuardAndDockerInputsFollowExportedReactor(@TempDir Path tmp) throws Exception {
+		writeFile(tmp.resolve("pom.xml"), "<project><modules></modules></project>");
+		writeFile(tmp.resolve("scripts/pg-enable-log-partitions.sql"), "-- DBA");
+		TemplateFixtures.boot(tmp);
+		String tests = "mugsun-boot-core/src/test/java/com/mugsun/boot/";
+		String moduleSwitch = tests + "arch/ModuleSwitchGuardTest.java";
+		writeFile(tmp.resolve(moduleSwitch), """
+				static final java.util.Set<String> NON_MODULES = java.util.Set.of("mugsun-boot-core", "mugsun-boot-server");
+				fakeModule(root, "x", "", true);
+				assertThat(scan(root, new TreeMap<>())).isNotEmpty();
+				""");
+		String enforcer = tests + "arch/NoEnforcerSkipGuardTest.java";
+		writeFile(tmp.resolve(enforcer), """
+				List<String> hits = scan(root, scanned);
+				root.resolve(".github/workflows/ci.yml"), root.resolve("scripts/check-banned-dependencies.sh")
+				List<String> hits = scan(root, scanned);
+				""");
+		String migration = tests + "db/SingleBaselineMigrationGuardTest.java";
+		writeFile(tmp.resolve(migration), """
+				Files.isDirectory(dir.resolve("mugsun-boot-track"))
+				verifyAll(findRepoRoot())
+				verifyAll(tmp)
+				""");
+		var props = new MugsunStartProperties();
+		props.getSources().getBoot().setLocalDir(tmp.toString());
+		var archive = new SourceArchiveProvider(props, this.catalogRepository).requireArchive("boot");
+		for (boolean ci : List.of(true, false)) {
+			for (boolean all : List.of(false, true)) {
+				var raw = new GenerateRequest();
+				raw.setProjectType("backend");
+				raw.setArtifactId("mugsun-boot-billing");
+				raw.setModules(all ? List.of("gis", "track", "ai") : List.of());
+				var delivery = new GenerateRequest.DeliveryOptions();
+				delivery.setGithubCi(ci);
+				raw.setDeliveryOptions(delivery);
+				var req = this.validator.validateAndResolve(raw);
+				var project = new VirtualProject("mugsun-boot-billing", "backend");
+				this.bootPlatformSlicer.sliceInto(req, archive, project, "backend/", false);
+				assertThat(project.readText("backend/scripts/pg-enable-log-partitions.sql")).isEqualTo("-- DBA");
+				assertThat(project.readText("backend/" + moduleSwitch))
+						.contains("NON_MODULES = java.util.Set.of(\"mugsun-boot-billing-biz\", \"mugsun-boot-core\", \"mugsun-boot-server\")",
+								"fakeModule(root, \"x\"", "assertThat(scan(root, new TreeMap<>())).isNotEmpty()");
+				String guard = project.readText("backend/" + enforcer);
+				assertThat(guard).contains("scripts/check-banned-dependencies.sh");
+				if (ci) {
+					assertThat(guard).containsOnlyOnce("scan(root.getParent()").contains("root.getParent().resolve(\".github");
+				}
+				else {
+					assertThat(guard).doesNotContain(".github");
+				}
+				String db = project.readText("backend/" + migration);
+				assertThat(db).contains("verifyAll(tmp)");
+				assertThat(db.contains("verifyAll(findRepoRoot(), false)")).isEqualTo(!all);
+				String docker = project.readText("backend/Dockerfile");
+				assertThat(docker).contains("COPY pom.xml ./", "COPY mugsun-boot-billing-biz/ mugsun-boot-billing-biz/",
+						"mugsun-boot-billing-biz,mugsun-boot-server -am package", "COPY --from=build").doesNotContain("COPY mugsun-boot/");
+				String ignore = project.readText("backend/Dockerfile.dockerignore");
+				assertThat(ignore).contains("!mugsun-boot-billing-biz/pom.xml", "!mugsun-boot-billing-biz/src/**");
+				for (String optional : List.of("gis", "track", "ai")) {
+					String dir = "mugsun-boot-" + optional;
+					assertThat(docker.contains("COPY " + dir + "/")).isEqualTo(all);
+					assertThat(ignore.contains(dir)).isEqualTo(all);
+					assertThat(project.readText("backend/pom.xml").contains("<module>" + dir + "</module>")).isEqualTo(all);
+				}
+				delivery.setDockerfile(false);
+				this.bootPlatformSlicer.sliceInto(this.validator.validateAndResolve(raw), archive, project, "", true);
+				assertThat(project.contains("Dockerfile")).isFalse();
+				assertThat(project.contains("Dockerfile.dockerignore")).isFalse();
+				assertThat(project.contains(".github/workflows/ci.yml")).isEqualTo(ci);
+				assertThat(project.readText(enforcer).contains("root.resolve(\".github")).isEqualTo(ci);
+			}
+		}
+	}
+
+	@Test
+	void lockPruningIsLimitedToRootDirectDependencies() {
+		String lock = """
+				importers:
+				  .:
+				    dependencies:
+				      '@mugsun/track-web':
+				        specifier: 1
+				        version: 1
+				      kept:
+				        specifier: 2
+				    devDependencies:
+				      cesium:
+				        version: 3
+				  other:
+				    dependencies:
+				      cesium:
+				        version: 4
+				snapshots:
+				  kept@2:
+				    dependencies:
+				      cesium: 4
+				""";
+		assertThat(PcFrontendSlicer.pruneRootImporter(lock, java.util.Set.of("@mugsun/track-web", "cesium")))
+				.doesNotContain("track-web", "version: 1", "version: 3")
+				.contains("kept:", "specifier: 2", "version: 4", "cesium: 4");
+	}
+
+	@Test
+	void approvedAppSkillsSurviveLocalAndArchivedSources(@TempDir Path tmp) throws Exception {
+		String skill = ".agents/skills/mugsun-app-backend/SKILL.md";
+		String mirror = ".hbuilderx/uni-agent/skills/mugsun-app-backend/SKILL.md";
+		var files = TemplateFixtures.skills();
+		files.put("manifest.json", "{}");
+		var approved = java.util.Set.copyOf(files.keySet());
+		files.putAll(java.util.Map.of("nested/" + mirror, "private", "nested/" + skill, "private",
+				".agents/skills/personal/SKILL.md", "private", ".agents/skills/mugsun-app-backend/extra.md", "private",
+				".hbuilderx/uni-agent/skills/personal/SKILL.md", "private", ".agents/settings.json", "private", ".hbuilderx/uni-agent/config.json", "private"));
+		for (var entry : files.entrySet()) {
+			writeFile(tmp.resolve("local").resolve(entry.getKey()), entry.getValue());
+		}
+		assertThat(com.mugsun.start.source.SourceFilter.isExcludedPath("pc", skill)).isTrue();
+		var props = new MugsunStartProperties();
+		props.getSources().getApp().setLocalDir(tmp.resolve("local").toString());
+		var provider = new SourceArchiveProvider(props, this.catalogRepository);
+		var local = provider.requireArchive("app");
+		assertThat(local.listEntries()).extracting(e -> e.path()).containsExactlyInAnyOrderElementsOf(approved);
+		var before = new StringBuilder();
+		local.provenance().appendTo(before, local);
+		writeFile(tmp.resolve("local").resolve(skill), "modified");
+		assertThat(provider.getArchive("app").isReady()).isFalse();
+		writeFile(tmp.resolve("local").resolve(mirror), "modified");
+		var after = new StringBuilder();
+		local.provenance().appendTo(after, local);
+		assertThat(after.toString()).contains("app.treeSha256=").doesNotContain(tmp.toString()).isNotEqualTo(before.toString());
+		Path archive = tmp.resolve("mugsun-app.tar.gz");
+		createTarGz(archive, "app/", files);
+		props.getSources().setMode("archive-dir");
+		props.getSources().setArchiveDir(tmp.toString());
+		props.getSources().setCacheDir(tmp.resolve("cache").toString());
+		assertThat(provider.getArchive("app").isReady()).isFalse();
+		String hash = ArchiveExtractor.sha256Hex(archive);
+		String version = this.catalogRepository.get().platform().appVersion();
+		String manifest = "repo=app\nversion=" + version + "\ncatalogVersion=" + this.catalogRepository.get().catalogVersion()
+				+ "\norigin=release\ncommit=" + "a".repeat(40) + "\ntag=v" + version + "\nsha256=" + hash + "\n";
+		Path sidecar = Path.of(archive + ".manifest");
+		writeFile(sidecar, manifest);
+		assertThat(provider.getArchive("app").isReady()).isFalse();
+		props.getSources().getApp().setTrustedRelease(version + ":" + "a".repeat(40) + ":" + hash);
+		var release = provider.requireArchive("app");
+		JsonNode health = this.jsonMapper.valueToTree(provider.healthSources().get("app"));
+		assertThat(health.path("ready").asBoolean()).isTrue();
+		assertThat(health.path("provenance").path("origin").asString()).isEqualTo("release");
+		assertThat(health.path("provenance").path("sha256").asString()).isEqualTo(hash);
+		assertThat(release.listEntries()).extracting(e -> e.path()).containsExactlyInAnyOrderElementsOf(approved);
+		assertThat(release.provenance().commit()).isEqualTo("a".repeat(40));
+		var out = new StringBuilder();
+		release.provenance().appendTo(out, release);
+		assertThat(out.toString()).contains("app.tag=v" + version, "app.archiveSha256=" + hash,
+				"app.commit=" + "a".repeat(40));
+		for (String bad : List.of(manifest.replace("a".repeat(40), "b".repeat(40)),
+				manifest.replace("origin=release", "origin=local").replace("tag=v" + version, "tag="),
+				manifest.replace("repo=app", "repo=pc"), manifest.replace(hash, "b".repeat(64)),
+				manifest.replace("tag=v", "tag=v0"), manifest.replace("version=", "version=0"),
+				manifest.replace("catalogVersion=", "catalogVersion=0"), manifest.replace("commit=", "commit=invalid"))) {
+			writeFile(sidecar, bad);
+			assertThat(provider.getArchive("app").isReady()).isFalse();
+		}
+	}
+
+	@Test
+	void nonDefaultOverlayRestoresOriginalLockInsteadOfKeepingTrimmedBytes(@TempDir Path tmp) throws Exception {
+		String lock = "importers:\n  .:\n    dependencies:\n      ol:\n        specifier: 1\npackages:\n";
+		writeFile(tmp.resolve("pnpm-lock.yaml"), lock);
+		writeFile(tmp.resolve("package.json"), "{}");
+		var props = new MugsunStartProperties();
+		props.getSources().getPc().setLocalDir(tmp.toString());
+		var archive = new SourceArchiveProvider(props, this.catalogRepository).requireArchive("pc");
+		var entries = archive.listEntries();
+		var baseline = ExportBaseline.render(archive, entries, this.catalogRepository.get());
+		var project = new VirtualProject("billing", "fullstack");
+		String path = "frontend/pnpm-lock.yaml";
+		entries.forEach(e -> project.putSourceRef("frontend/" + e.path(), e));
+		ExportBaseline.bind(project, "frontend/", baseline);
+		assertThat(project.readText(path)).isEqualTo(lock);
+		assertThat(project.get(path)).isInstanceOf(com.mugsun.start.model.VirtualFile.MemoryFile.class);
+		project.putText(path, PcFrontendSlicer.pruneRootImporter(lock, java.util.Set.of("ol")));
+		ExportBaseline.bind(project, "frontend/", baseline);
+		assertThat(project.readText(path)).doesNotContain("ol:");
+		assertThat(project.get(path)).isInstanceOf(com.mugsun.start.model.VirtualFile.SourceRefFile.class);
+	}
+
+	@Test
+	void appContractAndIconsFollowDelivery(@TempDir Path tmp) throws Exception {
+		writeFile(tmp.resolve("manifest.json"), """
+				{"name":"shop","app-ios":{"distribute":{"icons":{"appstore":"unpackage/res/icons/1024x1024.png"}}}}
+				""");
+		TemplateFixtures.app(tmp);
+		writeFile(tmp.resolve("scripts/gen-icons.mjs"), "const dir = 'unpackage/res/icons/'");
+		Files.createDirectories(tmp.resolve("static"));
+		var source = new java.awt.image.BufferedImage(8, 8, java.awt.image.BufferedImage.TYPE_INT_RGB);
+		javax.imageio.ImageIO.write(source, "png", tmp.resolve("static/logo.png").toFile());
+		var props = new MugsunStartProperties();
+		props.getSources().getApp().setLocalDir(tmp.toString());
+		var archive = new SourceArchiveProvider(props, this.catalogRepository).requireArchive("app");
+		for (String type : List.of("mobile-app", "backend", "fullstack")) {
+			boolean paired = !"mobile-app".equals(type);
+			var raw = new GenerateRequest();
+			raw.setProjectType(type);
+			raw.setArtifactId("billing");
+			if (paired) {
+				raw.setIncludeApp(true);
+				raw.setModules("backend".equals(type) ? List.of() : List.of("ai", "track"));
+			}
+			var project = new VirtualProject("shop", type);
+			String prefix = paired ? "mobile/" : "";
+			this.appClientSlicer.sliceInto(this.validator.validateAndResolve(raw), archive, project, prefix, paired);
+			String contract = project.readText(prefix + "scripts/check-boot-contract.mjs");
+			String pkg = project.readText(prefix + "package.json");
+			assertThat(pkg).contains("node scripts/check-skills.mjs");
+			if (paired) {
+				assertThat(contract).contains("../backend", "const strict = true", "res.matched > 0",
+						"!adapterCalls.some(call => call.file === mainAdapter)").doesNotContain("../mugsun-boot");
+				assertThat(contract.contains("'POST /track/collect'")).isEqualTo("backend".equals(type));
+				assertThat(contract.contains("'POST /system/ai/chat/stream'")).isEqualTo("backend".equals(type));
+				assertThat(pkg.split("--strict")).hasSize(3);
+			}
+			else {
+				assertThat(contract).contains("../mugsun-boot", "process.argv.includes");
+				assertThat(pkg).doesNotContain("--strict");
+			}
+			assertThat(project.readText(prefix + "manifest.json")).contains("nativeResources/icons/1024x1024.png");
+			assertThat(project.readText(prefix + "scripts/gen-icons.mjs")).contains("nativeResources/icons/");
+			for (int size : List.of(72, 96, 144, 192, 1024)) {
+				try (var in = project.get(prefix + "nativeResources/icons/" + size + "x" + size + ".png").openStream()) {
+					var image = javax.imageio.ImageIO.read(in);
+					assertThat(image.getWidth()).isEqualTo(size);
+					assertThat(image.getColorModel().hasAlpha()).isFalse();
+				}
+			}
+		}
+	}
+
+	@Test
+	void incompleteAppSkillsAreUnavailableEvenWithCorrectPins(@TempDir Path tmp) throws Exception {
+		var props = new MugsunStartProperties();
+		var sources = props.getSources();
+		sources.setArchiveDir(tmp.toString());
+		sources.setCacheDir(tmp.resolve("cache").toString());
+		sources.getApp().setLocalDir(tmp.resolve("local").toString());
+		var provider = new SourceArchiveProvider(props, this.catalogRepository);
+		String version = this.catalogRepository.get().platform().appVersion();
+		Path tar = tmp.resolve("mugsun-app.tar.gz");
+		String mirror = ".hbuilderx/uni-agent/skills/mugsun-app-backend/SKILL.md";
+		for (String defect : List.of("missing", "different", "empty")) {
+			var files = TemplateFixtures.skills();
+			files.put("manifest.json", "{}");
+			if ("missing".equals(defect)) {
+				files.remove(mirror);
+			}
+			else if ("empty".equals(defect)) {
+				files.put(mirror, "");
+				files.put(".agents/skills/mugsun-app-backend/SKILL.md", "");
+			}
+			else {
+				files.put(mirror, "drift");
+			}
+			for (var file : files.entrySet()) {
+				writeFile(tmp.resolve("local").resolve(file.getKey()), file.getValue());
+			}
+			sources.setMode("local-dir");
+			assertThat(provider.getArchive("app").isReady()).as(defect).isFalse();
+			createTarGz(tar, "app/", files);
+			sources.getApp().setSha256(ArchiveExtractor.sha256Hex(tar));
+			sources.setMode("archive-dir");
+			assertThat(provider.getArchive("app").isReady()).as(defect).isFalse();
+			assertThat(provider.healthSources().get("app")).doesNotContainKey("provenance");
+			sources.setMode("remote-url");
+			sources.getApp().setUrl("https://example.invalid/app.tar.gz");
+			Files.copy(tar, tmp.resolve("cache/mugsun-app-" + version + ".tar.gz"),
+					java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+			assertThat(provider.getArchive("app").isReady()).as(defect).isFalse();
+		}
+	}
+
+	@Test
+	void independentReleasePinRejectsCoordinatedReplacement(@TempDir Path tmp) throws Exception {
+		var props = new MugsunStartProperties();
+		var sources = props.getSources();
+		sources.setMode("archive-dir");
+		sources.setArchiveDir(tmp.toString());
+		sources.setCacheDir(tmp.resolve("cache").toString());
+		var provider = new SourceArchiveProvider(props, this.catalogRepository);
+		String version = this.catalogRepository.get().platform().bootVersion();
+		String commit = "a".repeat(40);
+		Path tar = tmp.resolve("mugsun-boot.tar.gz");
+		String fields = "repo=boot\nversion=" + version + "\ncatalogVersion=" + this.catalogRepository.get().catalogVersion()
+				+ "\norigin=release\ncommit=" + commit + "\ntag=v" + version + "\nsha256=";
+		createTarGz(tar, "boot/", java.util.Map.of("pom.xml", "<project/>"));
+		String sha = ArchiveExtractor.sha256Hex(tar);
+		writeFile(Path.of(tar + ".manifest"), fields + sha);
+		sources.getBoot().setTrustedRelease(version + ":" + commit + ":" + sha);
+		assertThat(provider.requireArchive("boot").provenance().origin()).isEqualTo("release");
+		createTarGz(tar, "boot/", java.util.Map.of("pom.xml", "<project>different</project>"));
+		writeFile(Path.of(tar + ".manifest"), fields + ArchiveExtractor.sha256Hex(tar));
+		assertThat(provider.getArchive("boot").isReady()).isFalse();
+		Files.delete(Path.of(tar + ".manifest"));
+		assertThat(provider.getArchive("boot").isReady()).isFalse();
+	}
+
+	@Test
+	void changedBuildTemplatesFailClosed(@TempDir Path tmp) throws Exception {
+		var props = new MugsunStartProperties();
+		var raw = new GenerateRequest();
+		raw.setProjectType("fullstack");
+		raw.setArtifactId("billing");
+		var req = this.validator.validateAndResolve(raw);
+		Path boot = tmp.resolve("boot");
+		TemplateFixtures.boot(boot);
+		writeFile(boot.resolve("pom.xml"), "<project><modules></modules></project>");
+		props.getSources().getBoot().setLocalDir(boot.toString());
+		var provider = new SourceArchiveProvider(props, this.catalogRepository);
+		for (String bad : List.of("", "FROM build", TemplateFixtures.BOOT_DOCKER.replace("WORKDIR /build", "WORKDIR /other"),
+				TemplateFixtures.BOOT_DOCKER.replace("-pl", "--projects"),
+				TemplateFixtures.BOOT_DOCKER.replace("mugsun-boot.jar", "other.jar"),
+				TemplateFixtures.BOOT_DOCKER + "COPY ../wrong ./")) {
+			if (bad.isEmpty()) {
+				Files.delete(boot.resolve("Dockerfile"));
+			}
+			else {
+				writeFile(boot.resolve("Dockerfile"), bad);
+			}
+			assertThatThrownBy(() -> this.bootPlatformSlicer.sliceInto(req, provider.requireArchive("boot"),
+					new VirtualProject("billing", "fullstack"), "backend/", false))
+					.isInstanceOf(MugsunRequestException.class).hasMessage("TEMPLATE_UNAVAILABLE");
+		}
+		Path pc = tmp.resolve("pc");
+		String pkg = "{\"dependencies\":{\"vue\":\"^3.0.0\"}}";
+		writeFile(pc.resolve("package.json"), pkg);
+		writeFile(pc.resolve("Dockerfile"), TemplateFixtures.PC_DOCKER);
+		props.getSources().getPc().setLocalDir(pc.toString());
+		String valid = TemplateFixtures.lock(pkg);
+		for (var modules : List.of(List.<String>of(), List.of("gis", "track", "ai"))) {
+			raw.setModules(modules);
+			var resolved = this.validator.validateAndResolve(raw);
+			Path lock = pc.resolve("pnpm-lock.yaml");
+			for (String bad : List.of("", "lockfileVersion: '9.0'", valid.replace("9.0", "8.0"),
+					valid.replace(".:", "other:"), valid.replace("vue", "old"), valid.replace("^3", "^2"),
+					valid.replace("specifier: '^3.0.0'", "specifier: 'bad'\n        specifier: '^3.0.0'"),
+					valid.replace("version:", "unknown:"), valid.replace("snapshots:", "unsupported:"),
+					valid.replace("importers:", "importers: ["))) {
+				if (bad.isEmpty()) {
+					Files.deleteIfExists(lock);
+				}
+				else {
+					writeFile(lock, bad);
+				}
+				assertThatThrownBy(() -> this.pcFrontendSlicer.sliceInto(resolved, provider.requireArchive("pc"),
+						new VirtualProject("billing", "fullstack"), "frontend/"))
+						.isInstanceOf(MugsunRequestException.class).hasMessage("TEMPLATE_UNAVAILABLE");
+			}
+			writeFile(lock, valid);
+			this.pcFrontendSlicer.sliceInto(resolved, provider.requireArchive("pc"),
+					new VirtualProject("billing", "fullstack"), "frontend/");
+		}
+	}
+
+	@Test
+	void requestPinsArchiveDuringPrepareOverlayAndDownload(@TempDir Path tmp) throws Exception {
+		var props = new MugsunStartProperties();
+		var sources = props.getSources();
+		sources.setMode("archive-dir");
+		sources.setArchiveDir(tmp.toString());
+		sources.setCacheDir(tmp.resolve("cache").toString());
+		Path tar = tmp.resolve("mugsun-boot.tar.gz");
+		String pom = "<project><modules></modules></project>";
+		var loader = new SourceArchiveProvider(props, this.catalogRepository);
+		createTarGz(tar, "boot/", java.util.Map.of("pom.xml", pom, "LICENSE", "A"));
+		sources.getBoot().setSha256(ArchiveExtractor.sha256Hex(tar));
+		var a = loader.snapshot();
+		createTarGz(tar, "boot/", java.util.Map.of("pom.xml", pom, "LICENSE", "B"));
+		sources.getBoot().setSha256(ArchiveExtractor.sha256Hex(tar));
+		var b = loader.snapshot();
+		assertThat(a.revision()).isNotEqualTo(b.revision());
+
+		// 第一次读取返回 A，之后立刻切换到 B。普通 LICENSE 条目路径、长度和权限相同。
+		var reads = new java.util.concurrent.atomic.AtomicInteger();
+		var switching = new SourceArchiveProvider(props, this.catalogRepository) {
+			@Override
+			public SourceArchive getArchive(String repo) {
+				return "boot".equals(repo) && reads.getAndIncrement() == 0 ? a.require(repo) : b.archives().get(repo);
+			}
+		};
+		var generator = new ProjectGeneratorService(this.catalogRepository, props, switching, null,
+				this.bootPlatformSlicer, this.pcFrontendSlicer, this.appClientSlicer);
+		var cache = new StaticZipEntryCache();
+		var bundles = new StaticBundleService(cache, this.catalogRepository);
+		var guard = new GenerationGuard(props);
+		var downloads = new StarterDownloadController(this.validator, generator, guard, this.jsonMapper,
+				this.catalogRepository, switching, cache, bundles);
+		var controller = new StaticBundleController(switching, bundles, guard);
+		var raw = new GenerateRequest();
+		raw.setProjectType("backend");
+		raw.setArtifactId("billing");
+		var options = new GenerateRequest.DeliveryOptions();
+		options.setDockerfile(false);
+		options.setDockerCompose(false);
+		raw.setDeliveryOptions(options);
+		var http = new MockHttpServletRequest();
+		JsonNode overlay = this.jsonMapper.valueToTree(downloads.overlay(http, raw).getBody());
+		assertThat(reads.get()).isOne();
+		assertThat(overlay.path("rev").asString()).isEqualTo(a.revision());
+		assertThat(overlay.path("bundles").get(0).path("sha256").asString())
+				.isEqualTo(bundles.getOrComputeMeta(a.require("boot")).sha256());
+		assertThat(overlay.path("keepEntries").path("boot").toString()).contains("LICENSE");
+		var manifest = overlay.path("overlayFiles").valueStream()
+				.filter(f -> f.path("path").asString().equals("SOURCE-MANIFEST.properties")).findFirst().orElseThrow();
+		assertThat(new String(java.util.Base64.getDecoder().decode(manifest.path("contentBase64").asString()), StandardCharsets.UTF_8))
+				.contains("boot.archiveSha256=" + a.require("boot").contentDigest());
+		assertThatThrownBy(() -> controller.downloadBundle("boot", a.revision(), http, new MockHttpServletResponse()))
+				.isInstanceOf(MugsunRequestException.class).hasMessage("FILE_NOT_FOUND");
+
+		reads.set(0);
+		var prepared = downloads.prepare(http, raw).getBody();
+		assertThat(prepared.get("rev")).isEqualTo(a.revision());
+		assertThat(reads.get()).isOne();
+		for (var expected : List.of(b, a)) {
+			reads.set(expected == a ? 0 : 1);
+			var get = new MockHttpServletRequest("GET", "/starter.zip");
+			get.setParameter("projectType", "backend");
+			get.setParameter("artifactId", "billing");
+			get.setParameter("dockerfile", "false");
+			get.setParameter("dockerCompose", "false");
+			get.setParameter("rev", expected.revision());
+			var response = new MockHttpServletResponse();
+			downloads.downloadGet(get, response);
+			var contents = new java.util.HashMap<String, String>();
+			try (var zip = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(response.getContentAsByteArray()))) {
+				for (var e = zip.getNextEntry(); e != null; e = zip.getNextEntry()) {
+					contents.put(e.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
+				}
+			}
+			assertThat(contents.get("billing/LICENSE")).isEqualTo(expected == a ? "A" : "B");
+			assertThat(contents.get("billing/SOURCE-MANIFEST.properties")).contains(expected.require("boot").contentDigest());
+		}
+	}
+
+	@Test
+	void localSnapshotKeepsBytesAndChangesRevisionWithoutHeadChange(@TempDir Path tmp) throws Exception {
+		var props = new MugsunStartProperties();
+		props.getSources().getBoot().setLocalDir(tmp.toString());
+		writeFile(tmp.resolve("pom.xml"), "<project/>");
+		writeFile(tmp.resolve("LICENSE"), "original");
+		var provider = new SourceArchiveProvider(props, this.catalogRepository);
+		var snapshot = provider.snapshot();
+		writeFile(tmp.resolve("LICENSE"), "modified");
+		assertThat(provider.currentRevision()).isNotEqualTo(snapshot.revision());
+		var file = snapshot.require("boot").listEntries().stream().filter(e -> e.path().equals("LICENSE")).findFirst().orElseThrow();
+		assertThat(file.readAllBytes()).isEqualTo("original".getBytes(StandardCharsets.UTF_8));
+	}
+
+	@Test
+	void overlayRejectsSamePathAndModeFromAnotherArchive(@TempDir Path tmp) {
+		var project = new VirtualProject("billing", "backend");
+		project.putSourceRef("src/a", new SourceEntry.PathSourceEntry("src/a", tmp, 1, false, "boot:old", "boot"));
+		var other = new SourceEntry.PathSourceEntry("src/a", tmp, 1, false, "boot:new", "boot");
+		assertThatThrownBy(() -> ExportBaseline.bind(project, "", List.of(other)))
+				.isInstanceOf(MugsunRequestException.class).hasMessage("TEMPLATE_UNAVAILABLE");
+	}
+
+	private static boolean nodeAvailable() {
+		return java.util.Arrays.stream(System.getenv().getOrDefault("PATH", "").split(java.io.File.pathSeparator))
+				.anyMatch(dir -> Files.isExecutable(Path.of(dir, "node")) || Files.isExecutable(Path.of(dir, "node.exe")));
+	}
+
+	@Test
+	@org.junit.jupiter.api.condition.EnabledIf("nodeAvailable")
+	void emptyMainAdapterCannotPassWithThreeAuxiliaryCalls(@TempDir Path tmp) throws Exception {
+		var raw = new GenerateRequest();
+		raw.setProjectType("backend");
+		raw.setIncludeApp(true);
+		String script = AppClientSlicer.pairedContract(TemplateFixtures.APP_CONTRACT, this.validator.validateAndResolve(raw));
+		writeFile(tmp.resolve("check.mjs"), script);
+		Path main = tmp.resolve("core/adapter/mugsun-boot.ts");
+		for (String body : List.of("call", "", "missing")) {
+			if ("missing".equals(body)) {
+				Files.delete(main);
+			}
+			else {
+				writeFile(main, body);
+			}
+			Process child = new ProcessBuilder("node", "check.mjs", "--strict").directory(tmp.toFile())
+					.redirectErrorStream(true).start();
+			String output = new String(child.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+			assertThat(child.waitFor()).as(output).isEqualTo("call".equals(body) ? 0 : 1);
+		}
+	}
+
+	@Test
+	void modernSingleBaselineGuardWithHasTrackModuleIsUntouched(@TempDir Path tmp) throws Exception {
+		writeFile(tmp.resolve("pom.xml"), "<project><modules></modules></project>");
+		TemplateFixtures.boot(tmp);
+		String guardPath = "mugsun-boot-core/src/test/java/com/mugsun/boot/db/SingleBaselineMigrationGuardTest.java";
+		String modern = """
+				class SingleBaselineMigrationGuardTest {
+					private static final java.util.List<String> TRACK_DIRS = java.util.List.of("a", "b");
+					void test1() {
+						if (hasTrackModule(root)) {
+							for (String dir : TRACK_DIRS) { }
+						}
+					}
+					void test2() {
+						for (String dir : TRACK_DIRS) { }
+					}
+					private static boolean hasTrackModule(java.nio.file.Path root) { return false; }
+				}
+				""";
+		writeFile(tmp.resolve(guardPath), modern);
+		var props = new MugsunStartProperties();
+		props.getSources().getBoot().setLocalDir(tmp.toString());
+		var archive = new SourceArchiveProvider(props, this.catalogRepository).requireArchive("boot");
+		var raw = new GenerateRequest();
+		raw.setProjectType("backend");
+		raw.setArtifactId("demo");
+		raw.setModules(List.of());
+		var project = new VirtualProject("demo", "backend");
+		this.bootPlatformSlicer.sliceInto(this.validator.validateAndResolve(raw), archive, project, "", true);
+		assertThat(project.readText(guardPath)).isEqualTo(modern);
+	}
+
+	@Test
+	void pcFrontendSlicerUnignoresEnvAndWritesEnvProductionFlags(@TempDir Path tmp) throws Exception {
+		Path pcRoot = tmp.resolve("pc");
+		writeFile(pcRoot.resolve("package.json"), "{\"name\":\"mugsun-pc\",\"dependencies\":{\"vue\":\"^3.5.0\"}}");
+		TemplateFixtures.pc(pcRoot);
+		writeFile(pcRoot.resolve(".dockerignore"), "node_modules\n.env\n.env.*\n!.env.production\n!.env.development\n");
+		writeFile(pcRoot.resolve(".env"), "VITE_PORT = 3006\nVITE_ENABLE_GIS = true\nVITE_ENABLE_TRACK = true\nVITE_ENABLE_AI = true\n");
+		writeFile(pcRoot.resolve(".env.production"), "VITE_BASE_URL = /\nVITE_API_URL = /\n");
+		var props = new MugsunStartProperties();
+		props.getSources().getPc().setLocalDir(pcRoot.toString());
+		var archive = new SourceArchiveProvider(props, this.catalogRepository).requireArchive("pc");
+		var raw = new GenerateRequest();
+		raw.setProjectType("fullstack");
+		raw.setArtifactId("acme");
+		raw.setModules(List.of());
+		var project = new VirtualProject("acme", "fullstack");
+		this.pcFrontendSlicer.sliceInto(this.validator.validateAndResolve(raw), archive, project, "frontend/");
+		assertThat(project.readText("frontend/.dockerignore")).contains("!.env\n");
+		assertThat(project.readText("frontend/.env.production"))
+			.contains("VITE_ENABLE_GIS = false", "VITE_ENABLE_TRACK = false", "VITE_ENABLE_AI = false");
+	}
+
+	@Test
+	void appPreservesCommittedRealNativeIconsAndRejectsUnpackageDist(@TempDir Path tmp) throws Exception {
+		writeFile(tmp.resolve("manifest.json"), """
+				{"name":"shop","app-ios":{"distribute":{"icons":{"appstore":"unpackage/res/icons/1024x1024.png"}}}}
+				""");
+		TemplateFixtures.app(tmp);
+		writeFile(tmp.resolve("unpackage/dist/leak.js"), "secret");
+		byte[] sentinel1024 = "REAL-1024-PNG-SENTINEL".getBytes(StandardCharsets.UTF_8);
+		for (int size : List.of(72, 96, 144, 192, 1024)) {
+			Path icon = tmp.resolve("unpackage/res/icons/" + size + "x" + size + ".png");
+			Files.createDirectories(icon.getParent());
+			Files.write(icon, size == 1024 ? sentinel1024 : ("REAL-" + size).getBytes(StandardCharsets.UTF_8));
+		}
+		var props = new MugsunStartProperties();
+		props.getSources().getApp().setLocalDir(tmp.toString());
+		var archive = new SourceArchiveProvider(props, this.catalogRepository).requireArchive("app");
+		assertThat(archive.listEntries()).extracting(SourceEntry::path)
+			.contains("unpackage/res/icons/1024x1024.png")
+			.doesNotContain("unpackage/dist/leak.js");
+		var raw = new GenerateRequest();
+		raw.setProjectType("mobile-app");
+		var project = new VirtualProject("shop", "mobile-app");
+		this.appClientSlicer.sliceInto(this.validator.validateAndResolve(raw), archive, project, "", false);
+		assertThat(project.readText("manifest.json")).contains("unpackage/res/icons/1024x1024.png");
+		assertThat(project.contains("nativeResources/icons/1024x1024.png")).isFalse();
+		assertThat(project.get("unpackage/res/icons/1024x1024.png").readBytes()).isEqualTo(sentinel1024);
+	}
+
+	@Test
+	void archiveExtractionSelfHealsIncompleteTargetAndWorktreeResolvesCommit(@TempDir Path tmp) throws Exception {
+		// 1. 残留无 marker 的不完整 extracted 目录时，ensureExtracted 须自动清理并成功解包
+		var props = new MugsunStartProperties();
+		props.getSources().setMode("archive-dir");
+		props.getSources().setArchiveDir(tmp.resolve("archives").toString());
+		props.getSources().setCacheDir(tmp.resolve("cache").toString());
+		Path tar = tmp.resolve("archives/mugsun-boot.tar.gz");
+		Files.createDirectories(tar.getParent());
+		createTarGz(tar, "boot/", java.util.Map.of("pom.xml", "<project/>"));
+		String sha = ArchiveExtractor.sha256Hex(tar);
+		props.getSources().getBoot().setSha256(sha);
+		String ver = this.catalogRepository.get().platform().bootVersion();
+		Path stale = tmp.resolve("cache/extracted-boot-" + ver + "-" + sha + "-5");
+		writeFile(stale.resolve("partial.tmp"), "broken");
+		var provider = new SourceArchiveProvider(props, this.catalogRepository);
+		assertThat(provider.requireArchive("boot").isReady()).isTrue();
+		assertThat(Files.exists(stale.resolve("partial.tmp"))).isFalse();
+		assertThat(Files.isRegularFile(stale.resolve("pom.xml"))).isTrue();
+
+		// 2. Git worktree（.git 为文件）+ packed-refs 须正确解析 commit SHA 而非 unknown
+		Path commonGit = tmp.resolve("repo.git");
+		Path wtGit = commonGit.resolve("worktrees/wt1");
+		String expectedCommit = "1234567890abcdef1234567890abcdef12345678";
+		writeFile(commonGit.resolve("packed-refs"), "# pack-refs\n" + expectedCommit + " refs/heads/main\n");
+		writeFile(wtGit.resolve("commondir"), "../..\n");
+		writeFile(wtGit.resolve("HEAD"), "ref: refs/heads/main\n");
+		Path wt = tmp.resolve("wt-boot");
+		writeFile(wt.resolve("pom.xml"), "<project/>");
+		writeFile(wt.resolve(".git"), "gitdir: " + wtGit.toAbsolutePath() + "\n");
+		var wtProps = new MugsunStartProperties();
+		wtProps.getSources().getBoot().setLocalDir(wt.toString());
+		var wtArchive = new SourceArchiveProvider(wtProps, this.catalogRepository).requireArchive("boot");
+		assertThat(wtArchive.provenance().commit()).isEqualTo(expectedCommit);
+	}
+
+	private static void assertFastCommand(VirtualProject project, String artifact) {
+		String command = "./mvnw -B -pl " + artifact + "-biz,mugsun-boot-server -am -Pfast test";
+		assertThat(project.readText("README.md")).contains(command);
+		assertThat(project.readText(".github/workflows/ci.yml")).contains(command);
 	}
 
 	private static void writeFile(Path path, String content) throws IOException {

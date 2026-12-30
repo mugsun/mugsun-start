@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
+import com.mugsun.start.TemplateFixtures;
 import com.mugsun.start.generator.BootPlatformSlicer;
 import com.mugsun.start.generator.ProjectGeneratorService;
 import com.mugsun.start.model.VirtualFile;
@@ -87,6 +88,7 @@ class InfraServicesAndComposeTests {
 		writeFile(boot.resolve("mugsun-boot-ai/pom.xml"), "<project/>");
 		writeFile(boot.resolve("mugsun-boot-server/pom.xml"), "<project/>");
 
+		TemplateFixtures.boot(boot);
 		Path pc = fixturesRoot.resolve("pc");
 		writeFile(pc.resolve("package.json"), """
 				{
@@ -95,6 +97,7 @@ class InfraServicesAndComposeTests {
 				  "devDependencies": { "vite-plugin-static-copy": "^4.1.1" }
 				}
 				""");
+		TemplateFixtures.pc(pc);
 		writeFile(pc.resolve("index.html"), "<head><title>Mugsun</title></head>");
 		writeFile(pc.resolve("src/config/index.ts"), "export default { systemInfo: { name: 'Mugsun' } }\n");
 		writeFile(pc.resolve(".env"), "VITE_PORT = 3006\nVITE_ENABLE_GIS = true\nVITE_ENABLE_TRACK = true\nVITE_ENABLE_AI = true\n");

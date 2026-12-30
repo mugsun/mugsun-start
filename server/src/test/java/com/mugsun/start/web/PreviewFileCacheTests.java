@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import com.mugsun.start.TemplateFixtures;
 import com.mugsun.start.config.MugsunStartProperties;
 import com.mugsun.start.generator.ProjectGeneratorService;
 import com.mugsun.start.model.FilePreviewReader.FilePreview;
@@ -76,6 +77,7 @@ class PreviewFileCacheTests {
 		writeFile(boot.resolve("mugsun-boot-ai/pom.xml"), "<project/>");
 		writeFile(boot.resolve("mugsun-boot-server/pom.xml"), "<project/>");
 
+		TemplateFixtures.boot(boot);
 		Path pc = fixturesRoot.resolve("pc");
 		writeFile(pc.resolve("package.json"), """
 				{
@@ -84,6 +86,7 @@ class PreviewFileCacheTests {
 				  "devDependencies": { "vite-plugin-static-copy": "^4.1.1" }
 				}
 				""");
+		TemplateFixtures.pc(pc);
 		writeFile(pc.resolve("index.html"), "<head><title>Mugsun</title></head>");
 		writeFile(pc.resolve("src/config/index.ts"), "export default { systemInfo: { name: 'Mugsun' } }\n");
 		writeFile(pc.resolve(".env"), "VITE_PORT = 3006\nVITE_ENABLE_GIS = true\nVITE_ENABLE_TRACK = true\nVITE_ENABLE_AI = true\n");
@@ -154,7 +157,7 @@ class PreviewFileCacheTests {
 				.content(fullstackReq))
 			.andExpect(status().isOk())
 			.andReturn();
-		verify(this.generatorService, times(1)).generate(any());
+		verify(this.generatorService, times(1)).generate(any(), any());
 
 		JsonNode previewJson = this.jsonMapper.readTree(previewRes.getResponse().getContentAsString());
 		List<String> keyFiles = new ArrayList<>();
@@ -194,7 +197,7 @@ class PreviewFileCacheTests {
 		}
 
 		// 零二次生成，且全部 keyFiles 均直接命中 previewFileCache
-		verify(this.generatorService, times(1)).generate(any());
+		verify(this.generatorService, times(1)).generate(any(), any());
 		assertThat(this.guard.fileStats().hitCount() - hitsBefore).isEqualTo(keyFiles.size());
 		assertThat(this.guard.fileStats().missCount()).isEqualTo(missesBefore);
 	}
@@ -235,7 +238,7 @@ class PreviewFileCacheTests {
 		finally {
 			this.guard.permits().release(permits);
 		}
-		verify(this.generatorService, times(0)).generate(any());
+		verify(this.generatorService, times(0)).generate(any(), any());
 
 		// 2. 释放信号量后首次未命中 -> 生成一次并缓存
 		long missesBefore = this.guard.fileStats().missCount();
@@ -249,7 +252,7 @@ class PreviewFileCacheTests {
 		JsonNode firstJson = this.jsonMapper.readTree(first.getResponse().getContentAsString());
 		assertThat(firstJson.path("path").asString()).isEqualTo(nonKeyPath);
 		assertThat(firstJson.path("content").asString()).contains("target/");
-		verify(this.generatorService, times(1)).generate(any());
+		verify(this.generatorService, times(1)).generate(any(), any());
 		assertThat(this.guard.fileStats().missCount()).isGreaterThan(missesBefore);
 
 		// 3. 再次占满信号量：同请求与等价规范化请求均零信号量、零重建命中
@@ -277,7 +280,7 @@ class PreviewFileCacheTests {
 			this.guard.permits().release(permits);
 		}
 
-		verify(this.generatorService, times(1)).generate(any());
+		verify(this.generatorService, times(1)).generate(any(), any());
 		assertThat(this.guard.fileStats().hitCount()).isGreaterThan(hitsBefore);
 	}
 
@@ -385,7 +388,7 @@ class PreviewFileCacheTests {
 		synthetic.putText("big.txt", "a".repeat(262_145)); // 256 KiB + 1 byte
 		synthetic.addKeyFile("big.txt");
 
-		doReturn(synthetic).when(this.generatorService).generate(any(ResolvedGenerateRequest.class));
+		doReturn(synthetic).when(this.generatorService).generate(any(ResolvedGenerateRequest.class), any());
 
 		String req = "{\"projectType\":\"starter-service\",\"artifactId\":\"synthetic-app\"}";
 		this.mvc.perform(post("/api/v1/preview")

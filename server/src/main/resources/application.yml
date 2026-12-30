@@ -51,14 +51,17 @@ mugsun:
         local-dir: ${MUGSUN_START_SOURCE_BOOT:}
         url: ${MUGSUN_START_SOURCE_BOOT_URL:}
         sha256: ${MUGSUN_START_SOURCE_BOOT_SHA256:}
+        trusted-release: ${MUGSUN_START_SOURCE_BOOT_TRUSTED_RELEASE:}
       pc:
         local-dir: ${MUGSUN_START_SOURCE_PC:}
         url: ${MUGSUN_START_SOURCE_PC_URL:}
         sha256: ${MUGSUN_START_SOURCE_PC_SHA256:}
+        trusted-release: ${MUGSUN_START_SOURCE_PC_TRUSTED_RELEASE:}
       app:
         local-dir: ${MUGSUN_START_SOURCE_APP:}
         url: ${MUGSUN_START_SOURCE_APP_URL:}
         sha256: ${MUGSUN_START_SOURCE_APP_SHA256:}
+        trusted-release: ${MUGSUN_START_SOURCE_APP_TRUSTED_RELEASE:}
     preview:
       max-nodes: 5000
       max-file-bytes: 262144

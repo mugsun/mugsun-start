@@ -139,19 +139,21 @@ public class StarterAppGenerator {
 
 		if (req.starters().isEmpty()) {
 			appendDep(deps, "com.mugsun", "mugsun-core-tool", null, null);
-			appendDep(deps, "org.springframework.boot", "spring-boot-starter", null, null);
 		}
-		else {
-			for (String starterId : req.starters()) {
-				StarterSpec spec = catalog.starter(starterId);
-				if (spec != null) {
-					String scope = "test".equals(spec.scope()) ? "test" : null;
-					appendDep(deps, spec.groupId(), spec.artifactId(), null, scope);
-				}
+		boolean hasCompileStarter = false;
+		for (String starterId : req.starters()) {
+			StarterSpec spec = catalog.starter(starterId);
+			if (spec != null) {
+				boolean compile = spec.scope() == null || "compile".equals(spec.scope());
+				hasCompileStarter |= compile;
+				appendDep(deps, spec.groupId(), spec.artifactId(), null, compile ? null : spec.scope());
 			}
-			if (needsWebMvc && !hasWebStarter) {
-				appendDep(deps, "org.springframework.boot", "spring-boot-starter-webmvc", null, null);
-			}
+		}
+		if (needsWebMvc && !hasWebStarter) {
+			appendDep(deps, "org.springframework.boot", "spring-boot-starter-webmvc", null, null);
+		}
+		else if (!hasCompileStarter) {
+			appendDep(deps, "org.springframework.boot", "spring-boot-starter", null, null);
 		}
 
 		if (hasMybatis && db != null) {
