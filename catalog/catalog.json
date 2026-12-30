@@ -2,7 +2,7 @@
   "schemaVersion": "1.0.0",
   "catalogVersion": "1.1.0",
   "platform": {
-    "mugsunCoreVersion": "1.0.0",
+    "mugsunCoreVersion": "1.1.0",
     "springBootVersion": "4.1.4",
     "javaVersion": "21",
     "bootVersion": "1.0.0",
@@ -76,8 +76,8 @@
         "en": "Standalone Service (mugsun-core Starters)"
       },
       "description": {
-        "zh": "基于 Maven Central 发布的 com.mugsun:mugsun-bom:1.0.0 从零构建轻量 Spring Boot 4 独立服务，自由命名包路径并按需勾选 Starter。",
-        "en": "Greenfield lightweight Spring Boot 4 service built on Maven Central com.mugsun:mugsun-bom:1.0.0 with custom base package and cherry-picked starters."
+        "zh": "基于 Maven Central 发布的 com.mugsun:mugsun-bom:1.1.0 从零构建轻量 Spring Boot 4 独立服务，自由命名包路径并按需勾选 Starter。",
+        "en": "Greenfield lightweight Spring Boot 4 service built on Maven Central com.mugsun:mugsun-bom:1.1.0 with custom base package and cherry-picked starters."
       },
       "supportsModules": false,
       "supportsStarters": true,
@@ -774,6 +774,34 @@
       "notes": {
         "zh": "依赖数据库数据源：生成器会自动引入所选方言驱动、Flyway 起步脚本与测试期 H2 内存库，确保 mvn test 离线通过。",
         "en": "Requires a JDBC DataSource: generator wires the chosen dialect driver, Flyway starter SQL, and test-scoped H2 so mvn test passes offline."
+      }
+    },
+    {
+      "id": "datasource",
+      "groupId": "com.mugsun",
+      "artifactId": "mugsun-starter-datasource",
+      "category": "data",
+      "scope": "compile",
+      "default": false,
+      "requiresWeb": false,
+      "requiresDatabase": false,
+      "requiresRedis": false,
+      "requiresNacos": false,
+      "testProfileRequired": false,
+      "defaultDisabled": true,
+      "bootFrozen": false,
+      "name": {
+        "zh": "读写分离底座（@ReadOnly + 写后粘滞）",
+        "en": "Read/Write Splitting (@ReadOnly + Write-Sticky)"
+      },
+      "description": {
+        "zh": "默认关闭，按需开启；提供声明式 @ReadOnly 只读副本路由、写后即读主库粘滞、副本主动探活与复制延迟熔断。",
+        "en": "Disabled by default; adds declarative @ReadOnly replica routing, read-your-writes sticky window, active health probes, and replication lag circuit-breaking."
+      },
+      "testProperties": {},
+      "notes": {
+        "zh": "配合持久层主从数据源使用；默认关闭路由开关，零后台线程开销，无 Redis 时粘滞自动降级本地 TTL 缓存。",
+        "en": "Pairs with primary/replica persistence datasources; routing disabled by default with zero background threads and local TTL fallback when Redis is absent."
       }
     },
     {

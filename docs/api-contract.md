@@ -48,7 +48,7 @@
     "app": true
   },
   "platform": {
-    "mugsunCoreVersion": "1.0.0",
+    "mugsunCoreVersion": "1.1.0",
     "springBootVersion": "4.1.4",
     "javaVersion": "21",
     "bootVersion": "1.0.0",
@@ -529,7 +529,7 @@
 {
   "status": "UP",
   "catalogVersion": "1.1.0",
-  "mugsunCoreVersion": "1.0.0",
+  "mugsunCoreVersion": "1.1.0",
   "sourceMode": "local",
   "sources": {
     "boot": {

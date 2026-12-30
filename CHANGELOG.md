@@ -50,6 +50,9 @@
 
 ### Changed
 
+- 升级自举依赖与 `catalog/catalog.json` 至 Maven Central 正式版 `mugsun-core`
+  `1.1.0`，将 `mugsun-starter-datasource` 纳入独立业务服务 17 个 Starter 列表，
+  并同步 `mockCatalog.json`、契约文档、中英文 README 与三端测试。
 - 升级 `server/` 父 POM 与 `catalog/catalog.json`（及 `mockCatalog.json`）至
   Spring Boot `4.1.4` 与 Jackson `3.1.9`（保持 `mugsun-bom:1.0.0` 发布版），
   同步 `mugsun-cloud` 最新自治领域架构规划与中英文文档说明。

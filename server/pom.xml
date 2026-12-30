@@ -19,7 +19,7 @@
 
 	<properties>
 		<java.version>21</java.version>
-		<mugsun.version>1.0.0</mugsun.version>
+		<mugsun.version>1.1.0</mugsun.version>
 		<commons-compress.version>1.28.0</commons-compress.version>
 	</properties>
 
@@ -36,7 +36,7 @@
 	</dependencyManagement>
 
 	<dependencies>
-		<!-- 自举 mugsun-core:1.0.0（零 DB / 零 Redis，提供 WebMVC + Jackson 3 单管道校验） -->
+		<!-- 自举 mugsun-core:1.1.0（零 DB / 零 Redis，提供 WebMVC + Jackson 3 单管道校验） -->
 		<dependency>
 			<groupId>com.mugsun</groupId>
 			<artifactId>mugsun-starter-web</artifactId>

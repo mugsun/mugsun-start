@@ -20,7 +20,7 @@ describe('mock API & catalog SSOT alignment', () => {
     const meta = buildMockMetadata()
     expect(meta.platform.springBootVersion).toBe('4.1.4')
     expect(meta.platform.jacksonVersion).toBe('3.1.9')
-    expect(meta.platform.mugsunCoreVersion).toBe('1.0.0')
+    expect(meta.platform.mugsunCoreVersion).toBe('1.1.0')
     expect(meta.databases.map((d) => d.id)).toEqual([
       'postgresql',
       'mysql',
@@ -30,7 +30,7 @@ describe('mock API & catalog SSOT alignment', () => {
       'oracle',
       'sqlserver'
     ])
-    expect(meta.starters.length).toBe(16)
+    expect(meta.starters.length).toBe(17)
   })
 
   it('supports preview, preview/file, and zip across all 4 active project types', async () => {

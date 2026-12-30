@@ -234,10 +234,10 @@ await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name
   await page.keyboard.press('Escape')
   await page.waitForSelector('[data-testid="drawer-downloaded-banner"]', { state: 'hidden' })
 
-  // 切换 starter-service：16 Starters、未选 MyBatis 弱化数据库、不误显首次建表命令、勾选 cloud 浮现 Nacos 3
+  // 切换 starter-service：17 Starters、未选 MyBatis 弱化数据库、不误显首次建表命令、勾选 cloud 浮现 Nacos 3
   await page.locator('[data-project-type="starter-service"]').click()
   await page.waitForSelector('[data-starter-id="mybatis"]')
-  check((await page.locator('[data-starter-id]').count()) === 16, '1440 zh: starter-service renders 16 starters')
+  check((await page.locator('[data-starter-id]').count()) === 17, '1440 zh: starter-service renders 17 starters')
   check(await page.locator('[data-testid="db-dim-note"]').isVisible(), '1440 zh: DB section gently dimmed when MyBatis unchecked')
   await page.locator('[data-testid="toggle-more-dbs"]').click()
   await page.locator('[data-db-id="opengauss"]').click()

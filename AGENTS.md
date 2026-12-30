@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | `fullstack` | 完整企业级前后端（`mugsun-boot` + `mugsun-pc`，可选附带 `mugsun-app`） | 发布快照裁剪与参数化改写 |
 | `backend` | 完整模块化单体后端（`mugsun-boot`，可选附带 `mugsun-app`） | 发布快照裁剪与参数化改写 |
-| `starter-service` | 基于 Maven Central `com.mugsun:mugsun-bom:1.0.0` 从零构建独立 Spring Boot 4 业务服务 | 内存确定性模板渲染（零外部源码依赖） |
+| `starter-service` | 基于 Maven Central `com.mugsun:mugsun-bom:1.1.0` 从零构建独立 Spring Boot 4 业务服务 | 内存确定性模板渲染（零外部源码依赖） |
 | `mobile-app` | 独立初始化的跨端移动应用（`mugsun-app`，uni-app x 蒸汽模式） | `mugsun-app` 快照 + 对齐 `init-app.mjs` 改写 |
 
 > `cloud`（`mugsun-cloud` 自治领域微服务套件：6 核心必选 + 4 可选服务、默认 8 物理分库、Transactional Outbox、Cell 单元化与 K8s 极简 Profile，零 `src/boot/` 拷贝）在 `catalog/catalog.json` 中预留为 `status: "planned"` 扩展位，v1 不生成。
@@ -19,9 +19,9 @@
 
 | 路径 | 职责 |
 | --- | --- |
-| `catalog/catalog.json` | 声明式单一真源（v1.1.0：平台版本、工程形态、可选模块裁剪清单、7 大数据库方言、16 个 `mugsun-core:1.0.0` Starters（`main` `1.1.0` 新增 `mugsun-starter-datasource`）、5 项可选本地容器服务 `infraServices`、移动端配置与默认值） |
+| `catalog/catalog.json` | 声明式单一真源（v1.1.0：平台版本、工程形态、可选模块裁剪清单、7 大数据库方言、17 个 `mugsun-core:1.1.0` Starters（含 `mugsun-starter-datasource`）、5 项可选本地容器服务 `infraServices`、移动端配置与默认值） |
 | `docs/api-contract.md` | 前后端与 CLI 共享的 HTTP API / `GenerateRequest` / 错误码 / CLI 参数精确契约 |
-| `server/` | 无状态生成服务：JDK 21 + Spring Boot 4.1.4 + Jackson 3.1.9（`tools.jackson.*`），自举 `com.mugsun:mugsun-bom:1.0.0`，**不使用 Spring Initializr**，监听 `:8090` |
+| `server/` | 无状态生成服务：JDK 21 + Spring Boot 4.1.4 + Jackson 3.1.9（`tools.jackson.*`），自举 `com.mugsun:mugsun-bom:1.1.0`，**不使用 Spring Initializr**，监听 `:8090` |
 | `web/` | 官网同源瑞士印刷规格单与全画幅工程检视器（`docs.mugsun.com` 三色朝阳体系、零蓝灰卡片墙）：Vue 3 + TypeScript + Vite + `highlight.js` + Web Worker 零重压 ZIP 拼接，开发端口 `:3093` |
 | `cli/` | 薄 TypeScript CLI（`create-mugsun`）：动态拉取 `/api/v1/metadata`，提交 `/starter.zip` 并安全解压 |
 | `deploy/` | 非 root 只读单容器 `Dockerfile`、`docker-compose.yml` 与 `prepare-archives.sh` |

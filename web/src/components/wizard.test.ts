@@ -211,7 +211,7 @@ describe('Swiss Editorial Specification Sheet Vue components', () => {
     wrapper.unmount()
   })
 
-  it('StarterSelector renders 16 concise starters with <=16 CJK short copy, search, typographic category tabs, and Escape detail close', async () => {
+  it('StarterSelector renders 17 concise starters with <=16 CJK short copy, search, typographic category tabs, and Escape detail close', async () => {
     for (const [id, desc] of Object.entries(zh.starters.short)) {
       expect(desc.length, `starters.short.${id} exceeds 22 chars`).toBeLessThanOrEqual(22)
       const cjkCount = (desc.match(/[\u4e00-\u9fff]/g) ?? []).length
@@ -221,10 +221,10 @@ describe('Swiss Editorial Specification Sheet Vue components', () => {
     await loadMetadata()
     form.projectType = 'starter-service'
     const wrapper = mount(StarterSelector, { global: { plugins: [ElementPlus, i18n] } })
-    expect(wrapper.findAll('[data-starter-id]')).toHaveLength(16)
+    expect(wrapper.findAll('[data-starter-id]')).toHaveLength(17)
 
     await wrapper.find('[data-testid="starter-cat-data"]').trigger('click')
-    expect(wrapper.findAll('[data-starter-id]')).toHaveLength(5)
+    expect(wrapper.findAll('[data-starter-id]')).toHaveLength(6)
 
     await wrapper.find('[data-testid="starter-cat-all"]').trigger('click')
     const searchInput = wrapper.find('[data-testid="starter-search-input"]')

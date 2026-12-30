@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * 独立业务服务生成器（{@code projectType = "starter-service"}）：
- * 基于 Maven Central {@code com.mugsun:mugsun-bom:1.0.0} + Spring Boot 4.1.4，
+ * 基于 Maven Central {@code com.mugsun:mugsun-bom:1.1.0} + Spring Boot 4.1.4，
  * 100% 内存确定性渲染，零外部源码依赖，生成产物离线 {@code mvn test} 直接全绿。
  */
 @Component
