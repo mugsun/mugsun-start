@@ -82,8 +82,8 @@ class SourceArchiveAndSlicersTests {
 		// 2. archive-dir + SHA-256 校验（正确通过，错误 fail-closed）
 		Path archiveDir = tmp.resolve("archives");
 		Files.createDirectories(archiveDir);
-		Path tarGz = archiveDir.resolve("mugsun-boot-1.0.0.tar.gz");
-		createTarGz(tarGz, "mugsun-boot-1.0.0/", java.util.Map.of(
+		Path tarGz = archiveDir.resolve("mugsun-boot-1.1.0.tar.gz");
+		createTarGz(tarGz, "mugsun-boot-1.1.0/", java.util.Map.of(
 				"pom.xml", "<project/>",
 				"mvnw", "#!/bin/sh\n",
 				"config/application-local.yml", "leaked: true"));
@@ -113,7 +113,7 @@ class SourceArchiveAndSlicersTests {
 		// 3. remote-url（通过本机 JDK HttpServer 提供 tar.gz）
 		byte[] tarBytes = Files.readAllBytes(tarGz);
 		HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-		server.createContext("/mugsun-boot-1.0.0.tar.gz", (ex) -> {
+		server.createContext("/mugsun-boot-1.1.0.tar.gz", (ex) -> {
 			ex.sendResponseHeaders(200, tarBytes.length);
 			try (OutputStream os = ex.getResponseBody()) {
 				os.write(tarBytes);
@@ -125,7 +125,7 @@ class SourceArchiveAndSlicersTests {
 			remoteProps.getSources().setMode("remote-url");
 			remoteProps.getSources().setCacheDir(tmp.resolve("cache-remote").toString());
 			remoteProps.getSources().getBoot().setUrl("http://127.0.0.1:" + server.getAddress().getPort()
-					+ "/mugsun-boot-1.0.0.tar.gz");
+					+ "/mugsun-boot-1.1.0.tar.gz");
 			remoteProps.getSources().getBoot().setSha256(validSha);
 			SourceArchiveProvider remoteProvider = new SourceArchiveProvider(remoteProps, this.catalogRepository);
 			SourceArchive remoteArchive = remoteProvider.getArchive("boot");

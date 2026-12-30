@@ -147,7 +147,7 @@ class StaticBundleAndOverlayTests {
 		bootFiles.put("docker-compose.full.yml", TarFile.text("services: {}"));
 		bootFiles.put("AGENTS.md", TarFile.text("# agents"));
 		bootFiles.put(".github/workflows/upstream.yml", TarFile.text("name: upstream"));
-		createTarGz(archiveDir.resolve("mugsun-boot-1.0.0.tar.gz"), "mugsun-boot-1.0.0/", bootFiles);
+		createTarGz(archiveDir.resolve("mugsun-boot-1.1.0.tar.gz"), "mugsun-boot-1.1.0/", bootFiles);
 
 		// 2. pc 归档（含全部可选模块、单测、pnpm-lock、已引用头像与第一档死文件）
 		Map<String, TarFile> pcFiles = new LinkedHashMap<>();
@@ -197,7 +197,7 @@ class StaticBundleAndOverlayTests {
 		pcFiles.put("src/assets/images/3d/icon1.webp", TarFile.bin("RIFFDEADWEBP".getBytes(StandardCharsets.US_ASCII)));
 		pcFiles.put("src/assets/images/avatar/avatar.webp", TarFile.bin("RIFFDEADWEBP".getBytes(StandardCharsets.US_ASCII)));
 		pcFiles.put("src/assets/images/avatar/avatar1.webp", TarFile.bin("RIFFDEADWEBP".getBytes(StandardCharsets.US_ASCII)));
-		createTarGz(archiveDir.resolve("mugsun-pc-1.0.0.tar.gz"), "mugsun-pc-1.0.0/", pcFiles);
+		createTarGz(archiveDir.resolve("mugsun-pc-1.1.0.tar.gz"), "mugsun-pc-1.1.0/", pcFiles);
 
 		// 3. app 归档（含 .github 保留给单仓 mobile-app、脚本权限位、敏感文件排除）
 		Map<String, TarFile> appFiles = new LinkedHashMap<>();
@@ -243,7 +243,7 @@ class StaticBundleAndOverlayTests {
 		// 敏感文件（应被 SourceFilter 排除）
 		appFiles.put("harmony-configs/build-profile.json5", TarFile.text("{\"signing\":true}"));
 		appFiles.put("harmony-configs/AppScope/app.json5", TarFile.text("{\"app\":{\"bundleName\":\"leaked\"}}"));
-		createTarGz(archiveDir.resolve("mugsun-app-1.0.0.tar.gz"), "mugsun-app-1.0.0/", appFiles);
+		createTarGz(archiveDir.resolve("mugsun-app-1.1.0.tar.gz"), "mugsun-app-1.1.0/", appFiles);
 
 		registry.add("mugsun.start.sources.mode", () -> "archive-dir");
 		registry.add("mugsun.start.sources.archive-dir", archiveDir::toString);

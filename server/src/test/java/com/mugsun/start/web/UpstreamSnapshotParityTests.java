@@ -364,8 +364,8 @@ class UpstreamSnapshotParityTests {
 		Files.createDirectories(archiveDir);
 		for (String repo : List.of("boot", "pc", "app")) {
 			SourceArchive local = this.localSourceArchiveProvider.requireArchive(repo);
-			packArchiveEntries(archiveDir.resolve("mugsun-" + repo + "-1.0.0.tar.gz"),
-					"mugsun-" + repo + "-1.0.0/", local.listEntries());
+			packArchiveEntries(archiveDir.resolve("mugsun-" + repo + "-1.1.0.tar.gz"),
+					"mugsun-" + repo + "-1.1.0/", local.listEntries());
 		}
 
 		MugsunStartProperties props = new MugsunStartProperties();

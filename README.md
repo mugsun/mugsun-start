@@ -12,10 +12,10 @@ Mugsun 开源生态的官方项目脚手架生成器（[start.mugsun.com](https:
 
 | 形态 ID | 名称 | 说明 |
 | --- | --- | --- |
-| `fullstack` | 全栈平台（默认） | 基于 `mugsun-boot 1.0.0` + `mugsun-pc 1.0.0` 裁剪并配置，支持可选附带 `mugsun-app` 移动端与业务扩展包 |
-| `backend` | 单体后端 | 基于 `mugsun-boot 1.0.0` 的模块化企业级后端，按需裁剪 GIS / 埋点 / AI，支持可选附带 `mugsun-app` |
+| `fullstack` | 全栈平台（默认） | 基于 `mugsun-boot 1.1.0` + `mugsun-pc 1.1.0` 裁剪并配置，支持可选附带 `mugsun-app` 移动端与业务扩展包 |
+| `backend` | 单体后端 | 基于 `mugsun-boot 1.1.0` 的模块化企业级后端，按需裁剪 GIS / 埋点 / AI，支持可选附带 `mugsun-app` |
 | `starter-service` | 独立业务服务 | 基于 Maven Central `com.mugsun:mugsun-bom:1.1.0` 从零构建独立 Spring Boot 4 业务服务，按需勾选 17 个 Starter |
-| `mobile-app` | 跨端移动应用 | 基于 `mugsun-app 1.0.0`（uni-app x 蒸汽模式）预初始化的五端工程，对齐 `init-app.mjs` 全量参数 |
+| `mobile-app` | 跨端移动应用 | 基于 `mugsun-app 1.1.0`（uni-app x 蒸汽模式）预初始化的五端工程，对齐 `init-app.mjs` 全量参数 |
 
 > `cloud`（`mugsun-cloud` 自治领域微服务套件：6 核心必选 + 4 可选服务、默认 8 物理分库、Transactional Outbox、Cell 单元化与 K8s 极简 Profile，零 `src/boot/` 拷贝）已在 `catalog/catalog.json` 中预留为 `planned` 扩展位。
 
@@ -129,10 +129,10 @@ node dist/cli.js my-app --type starter-service --starters web,i18n,trace,doc --e
 | 仓库 | 版本 | 说明 |
 | --- | --- | --- |
 | [mugsun-core](https://github.com/mugsun/mugsun-core) | `v1.1.0` | Maven Central 公共基座（BOM + 核心工具 + 17 个 Spring Boot 4 Starter，含 `mugsun-starter-datasource`） |
-| [mugsun-boot](https://github.com/mugsun/mugsun-boot) | `v1.0.0` | Spring Boot 4 模块化单体后端（6 套单基线方言 + 可插拔 GIS / 埋点 / AI） |
-| [mugsun-pc](https://github.com/mugsun/mugsun-pc) | `v1.0.0` | Vue 3.5 + Vite 7 + Element Plus 管理后台 |
-| `mugsun-app`（暂未公开） | `v1.0.0` | uni-app x 蒸汽模式跨端移动应用框架（[文档](https://mugsun.com/app/)） |
-| [mugsun-docs](https://github.com/mugsun/mugsun-docs) | `v1.0.0` | 中英文文档站 [mugsun.com](https://mugsun.com/) |
+| [mugsun-boot](https://github.com/mugsun/mugsun-boot) | `v1.1.0` | Spring Boot 4 模块化单体后端（6 套单基线方言 + 可插拔 GIS / 埋点 / AI） |
+| [mugsun-pc](https://github.com/mugsun/mugsun-pc) | `v1.1.0` | Vue 3.5 + Vite 7 + Element Plus 管理后台 |
+| `mugsun-app`（暂未公开） | `v1.1.0` | uni-app x 蒸汽模式跨端移动应用框架（[文档](https://mugsun.com/app/)） |
+| [mugsun-docs](https://github.com/mugsun/mugsun-docs) | `v1.1.0` | 中英文文档站 [mugsun.com](https://mugsun.com/) |
 
 ## 许可
 

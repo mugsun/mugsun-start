@@ -12,10 +12,10 @@ The official project scaffold generator for the Mugsun open-source ecosystem ([s
 
 | Type ID | Name | Description |
 | --- | --- | --- |
-| `fullstack` | Full-Stack Platform (default) | Tailored `mugsun-boot 1.0.0` + `mugsun-pc 1.0.0` enterprise workspace with optional `mugsun-app` mobile client and custom business package |
-| `backend` | Backend Platform | Modular `mugsun-boot 1.0.0` backend with optional GIS / Track / AI modules, 7 database dialects, and optional `mugsun-app` |
+| `fullstack` | Full-Stack Platform (default) | Tailored `mugsun-boot 1.1.0` + `mugsun-pc 1.1.0` enterprise workspace with optional `mugsun-app` mobile client and custom business package |
+| `backend` | Backend Platform | Modular `mugsun-boot 1.1.0` backend with optional GIS / Track / AI modules, 7 database dialects, and optional `mugsun-app` |
 | `starter-service` | Standalone Service | Greenfield Spring Boot 4 service on Maven Central `com.mugsun:mugsun-bom:1.1.0` with cherry-picked starters |
-| `mobile-app` | Cross-Platform Mobile App | Pre-initialized `mugsun-app 1.0.0` (uni-app x Vapor) project aligned with all `init-app.mjs` options |
+| `mobile-app` | Cross-Platform Mobile App | Pre-initialized `mugsun-app 1.1.0` (uni-app x Vapor) project aligned with all `init-app.mjs` options |
 
 > `cloud` (`mugsun-cloud` autonomous domain microservices suite: 6 core + 4 optional services, 8 isolated domain databases, Transactional Outbox, Cell-based routing, minimal K8s profile, zero `src/boot/` copy) is reserved in `catalog/catalog.json` as a `planned` extension slot.
 
@@ -117,10 +117,10 @@ node dist/cli.js my-app --type starter-service --starters web,i18n,trace,doc --e
 | Repository | Version | Description |
 | --- | --- | --- |
 | [mugsun-core](https://github.com/mugsun/mugsun-core) | `v1.1.0` | Maven Central shared kernel (BOM + tool + 17 Spring Boot 4 starters, including `mugsun-starter-datasource`) |
-| [mugsun-boot](https://github.com/mugsun/mugsun-boot) | `v1.0.0` | Modular Spring Boot 4 enterprise backend (6-dialect single baseline + GIS / Track / AI) |
-| [mugsun-pc](https://github.com/mugsun/mugsun-pc) | `v1.0.0` | Vue 3.5 + Vite 7 + Element Plus admin console |
-| `mugsun-app` (private) | `v1.0.0` | Cross-platform uni-app x Vapor mobile starter framework ([docs](https://mugsun.com/en/app/)) |
-| [mugsun-docs](https://github.com/mugsun/mugsun-docs) | `v1.0.0` | Bilingual documentation site [mugsun.com](https://mugsun.com/en/) |
+| [mugsun-boot](https://github.com/mugsun/mugsun-boot) | `v1.1.0` | Modular Spring Boot 4 enterprise backend (6-dialect single baseline + GIS / Track / AI) |
+| [mugsun-pc](https://github.com/mugsun/mugsun-pc) | `v1.1.0` | Vue 3.5 + Vite 7 + Element Plus admin console |
+| `mugsun-app` (private) | `v1.1.0` | Cross-platform uni-app x Vapor mobile starter framework ([docs](https://mugsun.com/en/app/)) |
+| [mugsun-docs](https://github.com/mugsun/mugsun-docs) | `v1.1.0` | Bilingual documentation site [mugsun.com](https://mugsun.com/en/) |
 
 ## License
 

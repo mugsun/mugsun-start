@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 升级上游模板基线 `bootVersion`、`pcVersion` 与 `appVersion` 至 `1.1.0`，
+  同步达梦驱动 `DmJdbcDriver18` 至 `8.1.3.140` 与生态版本总表。
+
 ### Added
 
 - 为 `web/` 与 `deploy/Dockerfile` 接入默认关闭、环境变量驱动的 51.LA V6 与
