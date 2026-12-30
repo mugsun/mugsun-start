@@ -3,12 +3,12 @@
   "catalogVersion": "1.1.0",
   "platform": {
     "mugsunCoreVersion": "1.0.0",
-    "springBootVersion": "4.1.3",
+    "springBootVersion": "4.1.4",
     "javaVersion": "21",
     "bootVersion": "1.0.0",
     "pcVersion": "1.0.0",
     "appVersion": "1.0.0",
-    "jacksonVersion": "3.1.8",
+    "jacksonVersion": "3.1.9",
     "nodeVersion": ">=22.13",
     "pnpmVersion": "11.28.2",
     "packaging": "jar",
@@ -126,8 +126,8 @@
         "en": "Microservices Suite (mugsun-cloud)"
       },
       "description": {
-        "zh": "规划中的扩展位：未来将支持基于 mugsun-cloud 的微服务业务插件与网关/Nacos 编排脚手架。",
-        "en": "Reserved planned slot for future mugsun-cloud business microservice plugin and gateway/Nacos scaffolding."
+        "zh": "规划中的扩展位：未来将对接 mugsun-cloud 自治领域微服务架构（6 核心必选 + 4 可选服务、默认 8 物理分库、Transactional Outbox、Cell 单元化与 K8s 极简 Profile，零 src/boot/ 拷贝）提供业务插件与编排脚手架。",
+        "en": "Reserved planned slot for mugsun-cloud autonomous domain microservices (6 core + 4 optional services, 8 isolated domain databases, Transactional Outbox, Cell-based routing, and minimal K8s profile, with zero src/boot/ copy)."
       },
       "supportsModules": false,
       "supportsStarters": false,
@@ -149,11 +149,12 @@
       "plannedCapabilities": [
         "cloud-biz-service-plugin",
         "nacos-gateway-route-snippet",
-        "split-db-outbox-starter"
+        "split-db-outbox-starter",
+        "cell-minimal-k8s-profile"
       ],
       "notes": {
-        "zh": "待 mugsun-cloud-common/rpc/api 发布或开放微服务插件模板后，通过扩展 projectTypes[id=cloud] 接入，不破坏 v1 契约。",
-        "en": "Will be enabled by activating projectTypes[id=cloud] once mugsun-cloud plugin artifacts are published, without breaking v1 contract."
+        "zh": "mugsun-cloud 已演进为 6 核心必选 + 4 可选自治领域服务架构（默认 8 物理分库、Transactional Outbox、Cell 单元化与 K8s 极简 Profile，零 src/boot/ 拷贝）；待微服务业务插件模板发布后，通过扩展 projectTypes[id=cloud] 接入，不破坏 v1 契约。",
+        "en": "mugsun-cloud evolves as 6 core + 4 optional autonomous domain services (8 isolated domain DBs, Transactional Outbox, Cell-based routing, minimal K8s profile, zero src/boot/ copy); will be enabled by activating projectTypes[id=cloud] once plugin templates are published, without breaking v1 contract."
       }
     }
   },
@@ -462,8 +463,8 @@
       "flywayEnabled": false,
       "initScriptRequired": true,
       "initCommandHint": {
-        "zh": "CREATE DATABASE mugsun DBCOMPATIBILITY 'PG'; 后执行：gsql -1 -v ON_ERROR_STOP=1 -f mugsun-boot-core/src/main/resources/db/migration-og/V1__baseline.sql",
-        "en": "Create database with DBCOMPATIBILITY 'PG', then run: gsql -1 -v ON_ERROR_STOP=1 -f mugsun-boot-core/src/main/resources/db/migration-og/V1__baseline.sql"
+        "zh": "CREATE DATABASE mugsun DBCOMPATIBILITY 'PG'; 后运行 ./scripts/init-db.sh（按版本号依次经 gsql -1 -v ON_ERROR_STOP=1 执行 db/migration-og/V1__baseline.sql、V18__dba_perf_indexes.sql、V19__tenant_audit_chain.sql 等脚本）",
+        "en": "Create database with DBCOMPATIBILITY 'PG', then run ./scripts/init-db.sh (applies db/migration-og/V1__baseline.sql, V18__dba_perf_indexes.sql, V19__tenant_audit_chain.sql, etc. in version order via gsql -1 -v ON_ERROR_STOP=1)"
       },
       "defaultPort": 5432,
       "defaultJdbcUrl": "jdbc:postgresql://{host}:{port}/{dbName}",
@@ -471,8 +472,8 @@
       "trackSupported": false,
       "trackFlywayLocations": null,
       "warnings": {
-        "zh": "openGauss 不兼容社区 Flyway 的 SET ROLE 行为：已自动设置 spring.flyway.enabled=false，首次部署须用 gsql 手工灌入 db/migration-og/V1__baseline.sql（建库须指定 DBCOMPATIBILITY 'PG'）；埋点库须关闭或独立指向 PostgreSQL/MySQL。",
-        "en": "openGauss rejects community Flyway's SET ROLE statement: spring.flyway.enabled=false is preconfigured. Initialize manually via gsql with db/migration-og/V1__baseline.sql on a DBCOMPATIBILITY 'PG' database; Track DB requires a separate PostgreSQL/MySQL instance."
+        "zh": "openGauss 不兼容社区 Flyway 的 SET ROLE 行为：已自动设置 spring.flyway.enabled=false，首次部署须经 ./scripts/init-db.sh（或 gsql）按版本号顺序灌入 db/migration-og/ 基线与增量迁移（V1__baseline.sql、V18__dba_perf_indexes.sql、V19__tenant_audit_chain.sql 等，建库须指定 DBCOMPATIBILITY 'PG'）；埋点库须关闭或独立指向 PostgreSQL/MySQL。",
+        "en": "openGauss rejects community Flyway's SET ROLE statement: spring.flyway.enabled=false is preconfigured. Initialize manually via ./scripts/init-db.sh (or gsql) in version order across db/migration-og/ scripts (V1__baseline.sql, V18__dba_perf_indexes.sql, V19__tenant_audit_chain.sql, etc.) on a DBCOMPATIBILITY 'PG' database; Track DB requires a separate PostgreSQL/MySQL instance."
       }
     },
     {
@@ -497,8 +498,8 @@
       "flywayEnabled": false,
       "initScriptRequired": true,
       "initCommandHint": {
-        "zh": "确保 DB_MODE=pg 后执行：ksql -v ON_ERROR_STOP=1 -f mugsun-boot-core/src/main/resources/db/migration/V1__baseline.sql，并配置 mugsun.db.default-schema",
-        "en": "Ensure DB_MODE=pg, run: ksql -v ON_ERROR_STOP=1 -f mugsun-boot-core/src/main/resources/db/migration/V1__baseline.sql, and set mugsun.db.default-schema"
+        "zh": "确保 DB_MODE=pg 后运行 ./scripts/init-db.sh（按版本号依次经 ksql -v ON_ERROR_STOP=1 执行 db/migration/V1__baseline.sql、V18__dba_perf_indexes.sql、V19__tenant_audit_chain.sql 等脚本），并配置 mugsun.db.default-schema",
+        "en": "Ensure DB_MODE=pg, run ./scripts/init-db.sh (applies db/migration/V1__baseline.sql, V18__dba_perf_indexes.sql, V19__tenant_audit_chain.sql, etc. in version order via ksql -v ON_ERROR_STOP=1), and set mugsun.db.default-schema"
       },
       "defaultPort": 54321,
       "defaultJdbcUrl": "jdbc:kingbase8://{host}:{port}/{dbName}",
@@ -506,8 +507,8 @@
       "trackSupported": false,
       "trackFlywayLocations": null,
       "warnings": {
-        "zh": "金仓需运行在 PG 兼容模式（DB_MODE=pg），驱动已发布至 Maven Central。社区版因 pg_catalog 差异已默认关闭 Flyway，首次启动前须用 ksql 手工导入 db/migration/V1__baseline.sql 并配置 mugsun.db.default-schema；埋点库须关闭或独立指向 PostgreSQL/MySQL。",
-        "en": "KingbaseES must run in PG mode (DB_MODE=pg); JDBC driver resolves from Maven Central. Flyway is disabled by default for community edition—import db/migration/V1__baseline.sql via ksql and set mugsun.db.default-schema; Track DB requires a separate PostgreSQL/MySQL instance."
+        "zh": "金仓需运行在 PG 兼容模式（DB_MODE=pg），驱动已发布至 Maven Central。社区版因 pg_catalog 差异已默认关闭 Flyway，首次启动前须经 ./scripts/init-db.sh（或 ksql）按版本号顺序导入 db/migration/ 基线与增量迁移（V1__baseline.sql、V18__dba_perf_indexes.sql、V19__tenant_audit_chain.sql 等）并配置 mugsun.db.default-schema；埋点库须关闭或独立指向 PostgreSQL/MySQL。",
+        "en": "KingbaseES must run in PG mode (DB_MODE=pg); JDBC driver resolves from Maven Central. Flyway is disabled by default for community edition—apply db/migration/ scripts in version order (V1__baseline.sql, V18__dba_perf_indexes.sql, V19__tenant_audit_chain.sql, etc.) via ./scripts/init-db.sh (or ksql) and set mugsun.db.default-schema; Track DB requires a separate PostgreSQL/MySQL instance."
       }
     },
     {
@@ -545,8 +546,8 @@
       "trackSupported": false,
       "trackFlywayLocations": null,
       "warnings": {
-        "zh": "支持 Oracle 19c / 21c / 23c / 23ai，使用 db/migration-oracle/V1__baseline.sql。GIS 与 AI 知识库向量检索自动回落应用层；埋点库须关闭或独立指向 PostgreSQL/MySQL。",
-        "en": "Supports Oracle 19c / 21c / 23c / 23ai via db/migration-oracle/V1__baseline.sql. GIS and AI vector search fall back in-app; Track DB must be disabled or pointed to a separate PostgreSQL/MySQL instance."
+        "zh": "支持 Oracle 19c / 21c / 23c / 23ai，使用 db/migration-oracle/ 迁移脚本（Flyway 自动执行）。GIS 与 AI 知识库向量检索自动回落应用层；埋点库须关闭或独立指向 PostgreSQL/MySQL。",
+        "en": "Supports Oracle 19c / 21c / 23c / 23ai via db/migration-oracle/ migrations (auto-applied by Flyway). GIS and AI vector search fall back in-app; Track DB must be disabled or pointed to a separate PostgreSQL/MySQL instance."
       }
     },
     {

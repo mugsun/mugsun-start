@@ -656,6 +656,111 @@ class SourceArchiveAndSlicersTests {
 	}
 
 	@Test
+	@DisplayName("openGauss 与 KingbaseES 的 scripts/init-db.sh 按版本号顺序执行 V1/V18/V19 并兼容 1.0.0 单基线归档")
+	void initDbScriptAppliesMigrationsInVersionOrderAndSupportsBaselineOnlyArchive(@TempDir Path tmp) throws Exception {
+		Path bootRoot = tmp.resolve("boot");
+		writeFile(bootRoot.resolve("pom.xml"),
+				"<project><modules><module>mugsun-boot-core</module><module>mugsun-boot-server</module></modules></project>");
+		writeFile(bootRoot.resolve("mugsun-boot-core/src/main/resources/application.yml"),
+				"spring:\n  config:\n    import: []\n");
+		writeFile(bootRoot.resolve("mugsun-boot-server/pom.xml"), "<project/>");
+		writeFile(bootRoot.resolve("mugsun-boot-core/src/main/resources/db/migration/V1__baseline.sql"), "-- pg v1");
+		writeFile(bootRoot.resolve("mugsun-boot-core/src/main/resources/db/migration-og/V1__baseline.sql"), "-- og v1");
+
+		MugsunStartProperties props = new MugsunStartProperties();
+		props.getSources().getBoot().setLocalDir(bootRoot.toString());
+		SourceArchive bootArchive = new SourceArchiveProvider(props, this.catalogRepository).requireArchive("boot");
+
+		// 构造模拟 gsql / ksql 桩程序，记录实际按序传入的 -f 文件名
+		Path binDir = tmp.resolve("fake-bin");
+		Files.createDirectories(binDir);
+		for (String tool : List.of("gsql", "ksql")) {
+			Path stub = binDir.resolve(tool);
+			writeFile(stub, """
+					#!/usr/bin/env bash
+					set -euo pipefail
+					while [ "$#" -gt 0 ]; do
+					  if [ "$1" = "-f" ]; then
+					    shift
+					    printf '%s\\n' "$(basename "$1")" >> "${FAKE_SQL_LOG}"
+					  fi
+					  shift || true
+					done
+					""");
+			stub.toFile().setExecutable(true);
+		}
+
+		for (String dialect : List.of("opengauss", "kingbase")) {
+			GenerateRequest raw = new GenerateRequest();
+			raw.setProjectType("backend");
+			raw.setArtifactId("xinchuang-erp");
+			raw.setDatabase(dialect);
+			VirtualProject vp = new VirtualProject("xinchuang-erp", "backend");
+			this.bootPlatformSlicer.sliceInto(this.validator.validateAndResolve(raw), bootArchive, vp, "", true);
+
+			String script = vp.readText("scripts/init-db.sh");
+			assertThat(script)
+				.contains("V1__baseline.sql")
+				.contains("V18__dba_perf_indexes.sql")
+				.contains("V19__tenant_audit_chain.sql");
+
+			String migSubDir = "opengauss".equals(dialect) ? "db/migration-og" : "db/migration";
+
+			// 场景 A：1.0.0 单基线归档（路径含空格），仅存在 V1__baseline.sql
+			Path baselineWork = tmp.resolve(dialect + " baseline only");
+			Path scriptA = baselineWork.resolve("scripts/init-db.sh");
+			writeFile(scriptA, script);
+			scriptA.toFile().setExecutable(true);
+			writeFile(baselineWork.resolve("mugsun-boot-core/src/main/resources/" + migSubDir + "/V1__baseline.sql"),
+					"-- v1\n");
+			writeFile(baselineWork.resolve("mugsun-boot-core/src/main/resources/" + migSubDir + "/README.md"),
+					"# readme\n");
+
+			assertThat(runBashWithStub(baselineWork, binDir, null, "bash", "-n", scriptA.toString())).isEqualTo(0);
+			Path logA = baselineWork.resolve("applied.log");
+			assertThat(runBashWithStub(baselineWork, binDir, logA, "bash", scriptA.toString())).isEqualTo(0);
+			assertThat(Files.readAllLines(logA, StandardCharsets.UTF_8)).containsExactly("V1__baseline.sql");
+
+			// 场景 B：最新 main 快照（含 V1、V18、V19、V2、V100 及无关 README/子目录），须严格按数值版本升序执行
+			Path mainWork = tmp.resolve(dialect + "-main");
+			Path scriptB = mainWork.resolve("scripts/init-db.sh");
+			writeFile(scriptB, script);
+			scriptB.toFile().setExecutable(true);
+			Path migDirB = mainWork.resolve("mugsun-boot-core/src/main/resources/" + migSubDir);
+			writeFile(migDirB.resolve("V19__tenant_audit_chain.sql"), "-- v19\n");
+			writeFile(migDirB.resolve("V1__baseline.sql"), "-- v1\n");
+			writeFile(migDirB.resolve("V18__dba_perf_indexes.sql"), "-- v18\n");
+			writeFile(migDirB.resolve("V2__future_small.sql"), "-- v2\n");
+			writeFile(migDirB.resolve("V100__future_large.sql"), "-- v100\n");
+			writeFile(migDirB.resolve("README.md"), "# ignore\n");
+			writeFile(migDirB.resolve("dm/V99__subdir_ignore.sql"), "-- ignore subdir\n");
+
+			Path logB = mainWork.resolve("applied.log");
+			assertThat(runBashWithStub(mainWork, binDir, logB, "bash", scriptB.toString())).isEqualTo(0);
+			assertThat(Files.readAllLines(logB, StandardCharsets.UTF_8)).containsExactly(
+					"V1__baseline.sql",
+					"V2__future_small.sql",
+					"V18__dba_perf_indexes.sql",
+					"V19__tenant_audit_chain.sql",
+					"V100__future_large.sql");
+		}
+	}
+
+	private static int runBashWithStub(Path workDir, Path fakeBin, Path logFile, String... cmd) throws Exception {
+		ProcessBuilder pb = new ProcessBuilder(cmd).directory(workDir.toFile()).redirectErrorStream(true);
+		String existingPath = System.getenv("PATH");
+		pb.environment().put("PATH", fakeBin.toAbsolutePath() + (existingPath != null ? ":" + existingPath : ""));
+		if (logFile != null) {
+			pb.environment().put("FAKE_SQL_LOG", logFile.toAbsolutePath().toString());
+		}
+		Process p = pb.start();
+		String output = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+		int exit = p.waitFor();
+		assertThat(exit).as("command output: " + output).isEqualTo(0);
+		return exit;
+	}
+
+	@Test
 	@DisplayName("fullstack 与 backend 的 nextSteps 及根 README 给出可直接运行的 spring-boot:run 启动命令")
 	void fullstackAndBackendNextStepsUseSpringBootRun(@TempDir Path tmp) throws Exception {
 		Path bootRoot = tmp.resolve("boot");

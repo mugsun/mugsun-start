@@ -12,6 +12,12 @@
 
 ### Fixed
 
+- 清理 `UpstreamSnapshotParityTests` 与 `messageGuard.test.ts` 中的本机绝对
+  路径，改为工作区相对路径解析与通用示例路径，确保零个人路径残留。
+- 升级 `BootPlatformSlicer` 为 openGauss 与人大金仓生成的 `scripts/init-db.sh`
+  按版本号顺序执行 `V1__baseline.sql`、`V18__dba_perf_indexes.sql`、
+  `V19__tenant_audit_chain.sql` 及后续迁移脚本（自动跳过不存在项，同时兼容
+  1.0.0 单基线归档与最新 `main`）。
 - 加固 `IpRateLimitFilter`：按段剥离矩阵参数与 RFC 3986 百分号解码并消解点段
   防绕过，新增零 DNS CIDR 受信任代理校验阻止伪造 `X-Mugsun-Client-IP`，
   且 `429` 直接按 `Accept-Language` 返回中英文文案。
@@ -44,6 +50,9 @@
 
 ### Changed
 
+- 升级 `server/` 父 POM 与 `catalog/catalog.json`（及 `mockCatalog.json`）至
+  Spring Boot `4.1.4` 与 Jackson `3.1.9`（保持 `mugsun-bom:1.0.0` 发布版），
+  同步 `mugsun-cloud` 最新自治领域架构规划与中英文文档说明。
 - 对齐主站 `mugsun.com` 64px 统一导航栏与规范链接，在 `*.mugsun.com` 启用
   跨子域 `.mugsun.com` 主题与语言 Cookie 预绘制同步（默认暗色零白闪），并
   为独立自托管保留精简回退，检视器补全 CLI 与自托管文档入口。

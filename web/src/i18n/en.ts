@@ -42,7 +42,7 @@ const en: typeof zh = {
     sectionTitle: 'Project Type',
     plannedBadge: 'Microservices · Planned',
     plannedTitle: 'Microservices Suite (mugsun-cloud)',
-    plannedNote: 'Microservice business plugins and Gateway/Nacos scaffolding are planned and will be available once plugin artifacts are published.',
+    plannedNote: 'Scaffolding for mugsun-cloud autonomous domain microservices (6 core + 4 optional services, 8 isolated domain DBs, Transactional Outbox, Cell-based routing, minimal K8s profile, zero src/boot/ copy) is planned once plugin templates are published.',
     plannedCapabilitiesLabel: 'Planned capabilities: ',
     copy: {
       fullstack: {
@@ -364,7 +364,7 @@ const en: typeof zh = {
   warn: {
     trackDb: '{db} cannot host the analytics store directly. Remove Analytics unless attaching a dedicated PG/MySQL.',
     actionRemoveTrack: 'Remove Analytics',
-    manualInit: '{db} requires a one-time CLI schema import before first launch.',
+    manualInit: '{db} requires running ./scripts/init-db.sh before first launch to apply baseline and incremental SQL migrations in order.',
     actionViewInit: 'View init command',
     fallbackInfo: '{db} lacks PostGIS/pgvector; {mods} will run in app-level fallback mode automatically.',
     starterH2: 'Test-scoped H2 is added automatically so offline ./mvnw test passes.',

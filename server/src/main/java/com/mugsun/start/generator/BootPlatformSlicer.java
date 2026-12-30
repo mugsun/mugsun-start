@@ -27,7 +27,7 @@ import org.springframework.stereotype.Component;
  * <li>重写根 {@code pom.xml} 与 {@code mugsun-boot-server/pom.xml}，彻底摆脱原 profile 单选限制；</li>
  * <li>新增 {@code <artifactId>-biz} 独立业务扩展模块，通过 {@code AutoConfiguration.imports} 自动装配；</li>
  * <li>按 7 大数据库方言生成 {@code mugsun-dialect.yml}（{@code on-profile: "!test"}）、{@code scripts/init-db.sh} 等；</li>
- * <li>严守不改 {@code com.mugsun.boot} 底层包名、不删 {@code V1__baseline.sql} 的架构防线。</li>
+ * <li>严守不改 {@code com.mugsun.boot} 底层包名、不删 {@code db/migration*} 基线与增量迁移脚本的架构防线。</li>
  * </ul>
  */
 @Component
@@ -707,33 +707,85 @@ public class BootPlatformSlicer {
 			return """
 					#!/usr/bin/env bash
 					set -euo pipefail
-					# openGauss 6 基线初始化脚本（建库须指定 DBCOMPATIBILITY 'PG'）
+					# openGauss 6 数据库初始化脚本（建库须指定 DBCOMPATIBILITY 'PG'）
+					# 按版本号顺序依次执行目录内 V1__baseline.sql、V18__dba_perf_indexes.sql、V19__tenant_audit_chain.sql
+					# 及后续 Vn__*.sql（自动跳过不存在的脚本，兼容 1.0.0 单基线归档与最新增量迁移）
 					DB_HOST="${MUGSUN_DB_HOST:-127.0.0.1}"
 					DB_PORT="${MUGSUN_DB_PORT:-5432}"
 					DB_NAME="${MUGSUN_DB_NAME:-mugsun}"
 					DB_USER="${MUGSUN_DB_USERNAME:-mugsun}"
 					SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-					BASELINE="${SCRIPT_DIR}/../mugsun-boot-core/src/main/resources/db/migration-og/V1__baseline.sql"
+					MIGRATION_DIR="${SCRIPT_DIR}/../mugsun-boot-core/src/main/resources/db/migration-og"
+
+					if [ ! -f "${MIGRATION_DIR}/V1__baseline.sql" ]; then
+					  echo "Missing baseline migration: ${MIGRATION_DIR}/V1__baseline.sql" >&2
+					  exit 1
+					fi
 
 					echo "Initializing openGauss database ${DB_NAME} on ${DB_HOST}:${DB_PORT} ..."
-					gsql -h "${DB_HOST}" -p "${DB_PORT}" -U "${DB_USER}" -d "${DB_NAME}" -1 -v ON_ERROR_STOP=1 -f "${BASELINE}"
-					echo "Done."
+					APPLIED=0
+					while IFS= read -r name; do
+					  [ -n "${name}" ] || continue
+					  echo "Applying ${name} ..."
+					  gsql -h "${DB_HOST}" -p "${DB_PORT}" -U "${DB_USER}" -d "${DB_NAME}" -1 -v ON_ERROR_STOP=1 -f "${MIGRATION_DIR}/${name}"
+					  APPLIED=$((APPLIED + 1))
+					done <<EOF
+					$(
+					  for f in "${MIGRATION_DIR}"/V*__*.sql; do
+					    [ -f "${f}" ] || continue
+					    base="${f##*/}"
+					    ver="${base#V}"
+					    ver="${ver%%__*}"
+					    case "${ver}" in
+					      ''|*[!0-9]*) continue ;;
+					    esac
+					    printf '%s\\t%s\\n' "${ver}" "${base}"
+					  done | LC_ALL=C sort -t "$(printf '\\t')" -k1,1n -k2,2 | cut -f2-
+					)
+					EOF
+					echo "Done (${APPLIED} migration script(s) applied)."
 					""";
 		}
 		return """
 				#!/usr/bin/env bash
 				set -euo pipefail
-				# 人大金仓 KingbaseES 9 基线初始化脚本（须运行在 DB_MODE=pg 模式）
+				# 人大金仓 KingbaseES 9 数据库初始化脚本（须运行在 DB_MODE=pg 模式）
+				# 按版本号顺序依次执行目录内 V1__baseline.sql、V18__dba_perf_indexes.sql、V19__tenant_audit_chain.sql
+				# 及后续 Vn__*.sql（自动跳过不存在的脚本，兼容 1.0.0 单基线归档与最新增量迁移）
 				DB_HOST="${MUGSUN_DB_HOST:-127.0.0.1}"
 				DB_PORT="${MUGSUN_DB_PORT:-54321}"
 				DB_NAME="${MUGSUN_DB_NAME:-mugsun}"
 				DB_USER="${MUGSUN_DB_USERNAME:-system}"
 				SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-				BASELINE="${SCRIPT_DIR}/../mugsun-boot-core/src/main/resources/db/migration/V1__baseline.sql"
+				MIGRATION_DIR="${SCRIPT_DIR}/../mugsun-boot-core/src/main/resources/db/migration"
+
+				if [ ! -f "${MIGRATION_DIR}/V1__baseline.sql" ]; then
+				  echo "Missing baseline migration: ${MIGRATION_DIR}/V1__baseline.sql" >&2
+				  exit 1
+				fi
 
 				echo "Initializing KingbaseES database ${DB_NAME} on ${DB_HOST}:${DB_PORT} ..."
-				ksql -h "${DB_HOST}" -p "${DB_PORT}" -U "${DB_USER}" -d "${DB_NAME}" -v ON_ERROR_STOP=1 -f "${BASELINE}"
-				echo "Done."
+				APPLIED=0
+				while IFS= read -r name; do
+				  [ -n "${name}" ] || continue
+				  echo "Applying ${name} ..."
+				  ksql -h "${DB_HOST}" -p "${DB_PORT}" -U "${DB_USER}" -d "${DB_NAME}" -v ON_ERROR_STOP=1 -f "${MIGRATION_DIR}/${name}"
+				  APPLIED=$((APPLIED + 1))
+				done <<EOF
+				$(
+				  for f in "${MIGRATION_DIR}"/V*__*.sql; do
+				    [ -f "${f}" ] || continue
+				    base="${f##*/}"
+				    ver="${base#V}"
+				    ver="${ver%%__*}"
+				    case "${ver}" in
+				      ''|*[!0-9]*) continue ;;
+				    esac
+				    printf '%s\\t%s\\n' "${ver}" "${base}"
+				  done | LC_ALL=C sort -t "$(printf '\\t')" -k1,1n -k2,2 | cut -f2-
+				)
+				EOF
+				echo "Done (${APPLIED} migration script(s) applied)."
 				""";
 	}
 

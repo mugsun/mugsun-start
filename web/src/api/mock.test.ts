@@ -18,7 +18,8 @@ describe('mock API & catalog SSOT alignment', () => {
       expect(mockCatalog).toEqual(ssot)
     }
     const meta = buildMockMetadata()
-    expect(meta.platform.springBootVersion).toBe('4.1.3')
+    expect(meta.platform.springBootVersion).toBe('4.1.4')
+    expect(meta.platform.jacksonVersion).toBe('3.1.9')
     expect(meta.platform.mugsunCoreVersion).toBe('1.0.0')
     expect(meta.databases.map((d) => d.id)).toEqual([
       'postgresql',

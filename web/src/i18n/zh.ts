@@ -40,7 +40,7 @@ export default {
     sectionTitle: '工程形态',
     plannedBadge: '微服务 · 规划中',
     plannedTitle: '微服务套件（mugsun-cloud）',
-    plannedNote: '微服务业务插件与网关/Nacos 编排脚手架正在规划中，待插件构件开放后将在生成器直接支持。',
+    plannedNote: 'mugsun-cloud 自治领域微服务架构（6 核心必选 + 4 可选服务、默认 8 物理分库、Transactional Outbox、Cell 单元化与 K8s 极简 Profile，零 src/boot/ 拷贝）插件脚手架正在规划中，待插件模板开放后将在生成器直接支持。',
     plannedCapabilitiesLabel: '规划能力：',
     copy: {
       fullstack: {
@@ -362,7 +362,7 @@ export default {
   warn: {
     trackDb: '{db} 暂不支持直接作埋点主库：若不单独配 PG/MySQL，建议先取消埋点。',
     actionRemoveTrack: '移除埋点',
-    manualInit: '{db} 首次启动前需使用命令行手工导入基线 SQL。',
+    manualInit: '{db} 首次启动前需运行 ./scripts/init-db.sh 按版本号顺序导入基线与增量迁移 SQL。',
     actionViewInit: '查看建表命令',
     fallbackInfo: '{db} 不含 PostGIS/pgvector，已选的 {mods} 将自动使用应用层兼容模式。',
     starterH2: '测试期自动加入 H2 内存库，离线 ./mvnw test 可直接通过。',

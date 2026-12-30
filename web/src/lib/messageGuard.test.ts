@@ -7,7 +7,7 @@ describe('messageGuard', () => {
     expect(guardMessage('失败', { locale: 'zh-CN', status: 400, code: 'GENERATION_FAILED' })).toBe('serverError')
     expect(guardMessage('java.lang.NullPointerException: x', { locale: 'en', status: 400 })).toBe('stack')
     expect(guardMessage('Error at com.mugsun.Foo.bar(Foo.java:10)', { locale: 'en', status: 400 })).toBe('stack')
-    expect(guardMessage('Missing /home/wdx/mugsun/secret', { locale: 'en', status: 400 })).toBe('stack')
+    expect(guardMessage('Missing /home/alice/project/secret', { locale: 'en', status: 400 })).toBe('stack')
     expect(guardMessage('Cannot read C:\\Users\\admin\\file', { locale: 'en', status: 400 })).toBe('stack')
     expect(guardMessage('Line1\nLine2', { locale: 'en', status: 400 })).toBe('stack')
   })

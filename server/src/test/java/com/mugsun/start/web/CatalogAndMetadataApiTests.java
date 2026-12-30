@@ -69,7 +69,8 @@ class CatalogAndMetadataApiTests {
 		assertThat(body.path("catalogVersion").asString()).isEqualTo("1.1.0");
 		assertThat(body.path("sourceMode").asString()).isEqualTo("local");
 		assertThat(body.path("sourcesReady").path("boot").asBoolean()).isFalse();
-		assertThat(body.path("platform").path("springBootVersion").asString()).isEqualTo("4.1.3");
+		assertThat(body.path("platform").path("springBootVersion").asString()).isEqualTo("4.1.4");
+		assertThat(body.path("platform").path("jacksonVersion").asString()).isEqualTo("3.1.9");
 		assertThat(body.path("projectTypes").size()).isEqualTo(5);
 		assertThat(body.path("modules").size()).isEqualTo(3);
 		assertThat(body.path("databases").size()).isEqualTo(7);

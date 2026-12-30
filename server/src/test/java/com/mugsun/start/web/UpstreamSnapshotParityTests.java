@@ -68,11 +68,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 class UpstreamSnapshotParityTests {
 
-	private static final Path BOOT_DIR = Path.of("/home/wdx/mugsun/mugsun-boot");
+	private static final Path WORKSPACE_DIR = resolveWorkspaceDir();
 
-	private static final Path PC_DIR = Path.of("/home/wdx/mugsun/mugsun-pc");
+	private static final Path BOOT_DIR = WORKSPACE_DIR.resolve("mugsun-boot");
 
-	private static final Path APP_DIR = Path.of("/home/wdx/mugsun/mugsun-app");
+	private static final Path PC_DIR = WORKSPACE_DIR.resolve("mugsun-pc");
+
+	private static final Path APP_DIR = WORKSPACE_DIR.resolve("mugsun-app");
+
+	private static Path resolveWorkspaceDir() {
+		Path cwd = Path.of("").toAbsolutePath().normalize();
+		Path repoRoot = Files.isDirectory(cwd.resolve("catalog")) ? cwd : cwd.getParent();
+		return (repoRoot != null && repoRoot.getParent() != null) ? repoRoot.getParent() : cwd;
+	}
 
 	@DynamicPropertySource
 	static void configureLocalSources(DynamicPropertyRegistry registry) {
@@ -222,6 +230,11 @@ class UpstreamSnapshotParityTests {
 				"frontend/scripts/offline-icons.extra.txt",
 				"frontend/src/assets/images/avatar/avatar5.webp",
 				"frontend/src/assets/images/avatar/avatar10.webp");
+		for (String mig : List.of("V18__dba_perf_indexes.sql", "V19__tenant_audit_chain.sql")) {
+			if (Files.isRegularFile(BOOT_DIR.resolve("mugsun-boot-core/src/main/resources/db/migration/" + mig))) {
+				assertThat(entries).containsKey("backend/mugsun-boot-core/src/main/resources/db/migration/" + mig);
+			}
+		}
 		assertThat(entries.keySet()).anyMatch((p) -> p.startsWith("backend/mugsun-boot-core/src/test/"));
 
 		// 未选 gis/track 目录被彻底移除

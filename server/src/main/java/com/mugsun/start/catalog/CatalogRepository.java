@@ -68,7 +68,7 @@ public class CatalogRepository {
 				reqText(p, "bootVersion"),
 				reqText(p, "pcVersion"),
 				reqText(p, "appVersion"),
-				optText(p, "jacksonVersion", "3.1.8"),
+				optText(p, "jacksonVersion", "3.1.9"),
 				optText(p, "nodeVersion", ">=22.13"),
 				optText(p, "pnpmVersion", "11.28.2"),
 				optText(p, "packaging", "jar"),

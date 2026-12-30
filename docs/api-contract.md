@@ -1,6 +1,6 @@
 # mugsun-start API & CLI 契约（v1.1.0）
 
-本文档是 `server/`（Java 21 + Spring Boot 4.1.3 + Jackson 3）、`web/`（Vue 3 + TS）与 `cli/`（`create-mugsun`）并行开发与联调的唯一接口规范，配合 [`catalog/catalog.json`](../catalog/catalog.json) 单一真源使用。
+本文档是 `server/`（Java 21 + Spring Boot 4.1.4 + Jackson 3.1.9）、`web/`（Vue 3 + TS）与 `cli/`（`create-mugsun`）并行开发与联调的唯一接口规范，配合 [`catalog/catalog.json`](../catalog/catalog.json) 单一真源使用。
 
 ---
 
@@ -49,12 +49,12 @@
   },
   "platform": {
     "mugsunCoreVersion": "1.0.0",
-    "springBootVersion": "4.1.3",
+    "springBootVersion": "4.1.4",
     "javaVersion": "21",
     "bootVersion": "1.0.0",
     "pcVersion": "1.0.0",
     "appVersion": "1.0.0",
-    "jacksonVersion": "3.1.8",
+    "jacksonVersion": "3.1.9",
     "nodeVersion": ">=22.13",
     "pnpmVersion": "11.28.2",
     "packaging": "jar",

@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 [![JDK 21](https://img.shields.io/badge/JDK-21%2B-ED8B00.svg)](#run-locally)
-[![Spring Boot 4.1.3](https://img.shields.io/badge/Spring%20Boot-4.1.3-6DB33F.svg)](#layout)
+[![Spring Boot 4.1.4](https://img.shields.io/badge/Spring%20Boot-4.1.4-6DB33F.svg)](#layout)
 
 The official project scaffold generator for the Mugsun open-source ecosystem ([start.mugsun.com](https://start.mugsun.com)). Choose a project type, optional modules, database dialect, or `mugsun-core` starters, preview the directory tree and key files in real time, and download a deterministic ZIP or scaffold directly via CLI.
 
@@ -17,11 +17,11 @@ The official project scaffold generator for the Mugsun open-source ecosystem ([s
 | `starter-service` | Standalone Service | Greenfield Spring Boot 4 service on Maven Central `com.mugsun:mugsun-bom:1.0.0` with cherry-picked starters |
 | `mobile-app` | Cross-Platform Mobile App | Pre-initialized `mugsun-app 1.0.0` (uni-app x Vapor) project aligned with all `init-app.mjs` options |
 
-> `cloud` (`mugsun-cloud` microservices suite) is reserved in `catalog/catalog.json` as a `planned` extension slot.
+> `cloud` (`mugsun-cloud` autonomous domain microservices suite: 6 core + 4 optional services, 8 isolated domain databases, Transactional Outbox, Cell-based routing, minimal K8s profile, zero `src/boot/` copy) is reserved in `catalog/catalog.json` as a `planned` extension slot.
 
 ## Key Capabilities
 
-- **Zero Spring Initializr, Boot 4 + Jackson 3 Dogfooding**: Stateless Java 21 + Spring Boot `4.1.3` + Jackson 3 (`tools.jackson.*`) generator built directly on `com.mugsun:mugsun-bom:1.0.0` with zero database or session state.
+- **Zero Spring Initializr, Boot 4 + Jackson 3 Dogfooding**: Stateless Java 21 + Spring Boot `4.1.4` + Jackson `3.1.9` (`tools.jackson.*`) generator built directly on `com.mugsun:mugsun-bom:1.0.0` with zero database or session state.
 - **Single Source of Truth**: Platform versions, project types, module pruning globs, 7 database dialects, 16 `mugsun-core` starters, and 5 optional local container services live in [`catalog/catalog.json`](./catalog/catalog.json) (`v1.1.0`) and drive `server/`, `web/`, and `cli/`.
 - **7 Database Dialects & Optional Local Containers**: PostgreSQL 16, MySQL 8.4, Dameng DM8, openGauss 6, KingbaseES 9, Oracle 23, and SQL Server 2022, plus optional RustFS (S3/MinIO-compatible), PowerJob 5.1, 5-container Observability stack, Mailpit, and Nacos 3 with `!test & !prod` profile isolation and idempotent `scripts/init-env.sh` secret bootstrapping.
 - **Swiss Editorial Specification Sheet & Full-Canvas Inspector**: Shares [`mugsun.com`](https://mugsun.com/en/)'s official Mugsun sunrise mark and 3-color editorial system (pure white / warm stone / ink black & obsidian / sunrise gold, zero blue-and-slate card walls), paired with a full-canvas Inspector modal (`Source & Tree`, `Run Steps`, `CLI & Share`) backed by `POST /api/v1/preview` and cached `POST /api/v1/preview/file`.
@@ -33,7 +33,7 @@ The official project scaffold generator for the Mugsun open-source ecosystem ([s
 | --- | --- |
 | [`catalog/catalog.json`](./catalog/catalog.json) | Declarative metadata single source of truth (`v1.1.0`) |
 | [`docs/api-contract.md`](./docs/api-contract.md) | Exact HTTP API, validation, error envelope, and CLI mapping contract |
-| `server/` | Java 21 + Spring Boot 4.1.3 stateless generator service (default `:8090`) |
+| `server/` | Java 21 + Spring Boot 4.1.4 stateless generator service (default `:8090`) |
 | `web/` | Vue 3 + TypeScript Swiss Editorial Specification Sheet & Full-Canvas Inspector (default dev `:3093`) |
 | `cli/` | Thin TypeScript CLI `create-mugsun` consuming `/api/v1/metadata` and `/starter.zip` |
 | `deploy/` | Non-root read-only single-container `Dockerfile`, `docker-compose.yml`, and upstream archive packager |
@@ -116,7 +116,7 @@ node dist/cli.js my-app --type starter-service --starters web,i18n,trace,doc --e
 
 | Repository | Version | Description |
 | --- | --- | --- |
-| [mugsun-core](https://github.com/mugsun/mugsun-core) | `v1.0.0` | Maven Central shared kernel (BOM + tool + 16 Spring Boot 4 starters) |
+| [mugsun-core](https://github.com/mugsun/mugsun-core) | `v1.0.0` | Maven Central shared kernel (BOM + tool + 16 Spring Boot 4 starters; `main` `1.1.0` adds `mugsun-starter-datasource`) |
 | [mugsun-boot](https://github.com/mugsun/mugsun-boot) | `v1.0.0` | Modular Spring Boot 4 enterprise backend (6-dialect single baseline + GIS / Track / AI) |
 | [mugsun-pc](https://github.com/mugsun/mugsun-pc) | `v1.0.0` | Vue 3.5 + Vite 7 + Element Plus admin console |
 | `mugsun-app` (private) | `v1.0.0` | Cross-platform uni-app x Vapor mobile starter framework ([docs](https://mugsun.com/en/app/)) |
