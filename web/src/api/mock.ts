@@ -527,12 +527,12 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
       files.push({
         path: 'Dockerfile',
         content: [
-          `FROM eclipse-temurin:21-jdk AS build`,
+          `FROM eclipse-temurin:25-jdk AS build`,
           `WORKDIR /app`,
           `COPY . .`,
           `RUN ./mvnw -B -DskipTests package`,
           '',
-          `FROM eclipse-temurin:21-jre`,
+          `FROM eclipse-temurin:25-jre`,
           `WORKDIR /app`,
           `COPY --from=build /app/target/*.jar app.jar`,
           `EXPOSE 8080`,
@@ -965,7 +965,7 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
     for (const path of ['.dockerignore', 'Dockerfile.dockerignore']) files.push({ path: bk(path), content: ignore })
     files.push({
       path: bk('Dockerfile'),
-      content: `FROM eclipse-temurin:21-jre\nWORKDIR /app\nCOPY mugsun-boot-server/target/*.jar app.jar\nEXPOSE 8080\nENTRYPOINT ["java","-jar","/app/app.jar"]\n`
+      content: `FROM eclipse-temurin:25-jre\nWORKDIR /app\nCOPY mugsun-boot-server/target/*.jar app.jar\nEXPOSE 8080\nENTRYPOINT ["java","-jar","/app/app.jar"]\n`
     })
   }
   if (req.deliveryOptions.githubCi) {

@@ -89,7 +89,7 @@ export default {
       },
       dockerfile: {
         name: '多阶段 Dockerfile',
-        desc: '基于 JDK 21 的生产构建镜像文件'
+        desc: '基于 JDK 25 的生产构建镜像文件'
       },
       githubCi: {
         name: 'GitHub Actions CI',
@@ -105,8 +105,8 @@ export default {
       name: '项目名称最长 50 个字符。',
       baseDir: '目录名仅支持字母、数字、点、下划线和连字符，不能以点开头或含 ..，最长 64 字符。',
       packageRequired: '请填写基础包名。',
-      packageName: '包名须由小写字母、数字和下划线组成的段以点连接，不能包含 Java 21 关键字或 true/false/null。',
-      bizPackage: '业务扩展包名须合法且不含 Java 21 关键字或 true/false/null，最长 120 字符。',
+      packageName: '包名须由小写字母、数字和下划线组成的段以点连接，不能包含 Java 25 关键字或 true/false/null。',
+      bizPackage: '业务扩展包名须合法且不含 Java 25 关键字或 true/false/null，最长 120 字符。',
       prohibitedRootPackage: 'JVM 禁止使用 java 作为根包。请更换包名的第一段，例如 com.example。',
       version: '版本号仅支持字母、数字、点、下划线和连字符，须以字母或数字开头，最长 50 字符。',
       description: '项目描述最长 200 个字符。',

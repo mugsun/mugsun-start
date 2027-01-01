@@ -377,15 +377,15 @@ public class GenerateRequestValidator {
 			return;
 		}
 		for (String segment : segments) {
-			if (isJava21KeywordOrLiteral(segment)) {
+			if (isJava25KeywordOrLiteral(segment)) {
 				problems.add(new FieldProblem(fieldName, "keyword", segment));
 				return;
 			}
 		}
 	}
 
-	public static boolean isJava21KeywordOrLiteral(String segment) {
-		return segment != null && (SourceVersion.isKeyword(segment, SourceVersion.RELEASE_21)
+	public static boolean isJava25KeywordOrLiteral(String segment) {
+		return segment != null && (SourceVersion.isKeyword(segment, SourceVersion.RELEASE_25)
 				|| JAVA_LITERALS.contains(segment));
 	}
 

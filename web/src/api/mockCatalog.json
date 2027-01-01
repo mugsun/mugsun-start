@@ -2,9 +2,9 @@
   "schemaVersion": "1.0.0",
   "catalogVersion": "1.1.0",
   "platform": {
-    "mugsunCoreVersion": "1.1.0",
+    "mugsunCoreVersion": "2.0.0",
     "springBootVersion": "4.1.4",
-    "javaVersion": "21",
+    "javaVersion": "25",
     "bootVersion": "1.1.0",
     "pcVersion": "1.1.0",
     "appVersion": "1.1.0",
@@ -39,7 +39,7 @@
       "supportsInfraServices": true,
       "sourcesRequired": ["boot", "pc"],
       "optionalSources": ["app"],
-      "requirements": ["JDK 21+", "Maven 3.9+", "Node.js 22.13+", "pnpm 11+", "Docker (Compose v2)"]
+      "requirements": ["JDK 25+", "Maven 3.9+", "Node.js 22.13+", "pnpm 11+", "Docker (Compose v2)"]
     },
     {
       "id": "backend",
@@ -64,7 +64,7 @@
       "supportsInfraServices": true,
       "sourcesRequired": ["boot"],
       "optionalSources": ["app"],
-      "requirements": ["JDK 21+", "Maven 3.9+", "Docker (Compose v2)"]
+      "requirements": ["JDK 25+", "Maven 3.9+", "Docker (Compose v2)"]
     },
     {
       "id": "starter-service",
@@ -76,8 +76,8 @@
         "en": "Standalone Service (mugsun-core Starters)"
       },
       "description": {
-        "zh": "基于 Maven Central 发布的 com.mugsun:mugsun-bom:1.1.0 从零构建轻量 Spring Boot 4 独立服务，自由命名包路径并按需勾选 Starter。",
-        "en": "Greenfield lightweight Spring Boot 4 service built on Maven Central com.mugsun:mugsun-bom:1.1.0 with custom base package and cherry-picked starters."
+        "zh": "基于 Maven Central 发布的 com.mugsun:mugsun-bom:2.0.0 从零构建轻量 Spring Boot 4 独立服务，自由命名包路径并按需勾选 Starter。",
+        "en": "Greenfield lightweight Spring Boot 4 service built on Maven Central com.mugsun:mugsun-bom:2.0.0 with custom base package and cherry-picked starters."
       },
       "supportsModules": false,
       "supportsStarters": true,
@@ -89,7 +89,7 @@
       "supportsInfraServices": true,
       "sourcesRequired": [],
       "optionalSources": [],
-      "requirements": ["JDK 21+", "Maven 3.9+"]
+      "requirements": ["JDK 25+", "Maven 3.9+"]
     },
     {
       "id": "mobile-app",
@@ -1294,8 +1294,8 @@
         "en": "Multi-Stage Dockerfile"
       },
       "description": {
-        "zh": "生成基于 JDK 21（及管理台 Nginx）的生产多阶段构建 Dockerfile。",
-        "en": "Generates production multi-stage JDK 21 (and Nginx for console) Dockerfiles."
+        "zh": "生成基于 JDK 25（及管理台 Nginx）的生产多阶段构建 Dockerfile。",
+        "en": "Generates production multi-stage JDK 25 (and Nginx for console) Dockerfiles."
       }
     },
     {

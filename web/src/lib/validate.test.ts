@@ -12,7 +12,7 @@ import {
 const meta = buildMockMetadata()
 
 describe('validate', () => {
-  it('rejects Java 21 keywords & literals while allowing contextual keywords', () => {
+  it('rejects Java 25 keywords & literals while allowing contextual keywords', () => {
     expect(isReservedSegment('class')).toBe(true)
     expect(isReservedSegment('enum')).toBe(true)
     expect(isReservedSegment('_')).toBe(true)

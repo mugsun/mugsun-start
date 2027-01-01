@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   verify:
-    name: Build, Verify & Generated Project Gate (JDK 21)
+    name: Build, Verify & Generated Project Gate (JDK 25)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     defaults:
@@ -33,7 +33,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
           cache: maven
           cache-dependency-path: server/pom.xml
 
@@ -152,7 +152,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
           cache: maven
           cache-dependency-path: mugsun-start/server/pom.xml
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

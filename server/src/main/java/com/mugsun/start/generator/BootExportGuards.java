@@ -36,7 +36,7 @@ final class BootExportGuards {
 
 	static void adaptPlatform(VirtualProject project, String tests, List<String> modules, boolean ai, boolean track,
 			boolean standalone, boolean ci, String biz) {
-		// JDK 21 下嵌套泛型调用会令 AssertJ 在 Predicate 重载间歧义。先推导树类型，保留原相等断言。
+		// 嵌套泛型调用会令 AssertJ 在 Predicate 重载间歧义。先推导树类型，保留原相等断言。
 		editFile(project, tests + "log/AuditMaskTest.java", s -> s.replace(
 				"assertThat(FieldMaskContext.maskedRead(() -> om.valueToTree(user))).isEqualTo(masked);",
 				"var maskedTree = FieldMaskContext.maskedRead(() -> om.valueToTree(user));\n"

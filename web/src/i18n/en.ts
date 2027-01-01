@@ -91,7 +91,7 @@ const en: typeof zh = {
       },
       dockerfile: {
         name: 'Multi-stage Dockerfile',
-        desc: 'Production JDK 21 image build definition'
+        desc: 'Production JDK 25 image build definition'
       },
       githubCi: {
         name: 'GitHub Actions CI',
@@ -107,9 +107,9 @@ const en: typeof zh = {
       name: 'Project name can be up to 50 characters.',
       baseDir: 'Directory name may contain letters, digits, dots, underscores and hyphens, cannot start with a dot or contain .. (max 64 chars).',
       packageRequired: 'Enter a base package name.',
-      packageName: 'Package must be dot-separated lowercase segments and cannot contain Java 21 keywords or true/false/null.',
+      packageName: 'Package must be dot-separated lowercase segments and cannot contain Java 25 keywords or true/false/null.',
       prohibitedRootPackage: 'The JVM prohibits java as the root package. Start with a different segment, such as com.example.',
-      bizPackage: 'Business package must be a valid Java package without Java 21 keywords or true/false/null (max 120 chars).',
+      bizPackage: 'Business package must be a valid Java package without Java 25 keywords or true/false/null (max 120 chars).',
       version: 'Version must start with an alphanumeric character and use only letters, digits, dots, underscores and hyphens (max 50 chars).',
       description: 'Description can be up to 200 characters.',
       controlChars: 'Control characters or line breaks are not allowed.'

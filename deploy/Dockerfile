@@ -6,8 +6,8 @@
 #   docker build -f deploy/Dockerfile -t mugsun/start:latest .
 #
 # Stage 1: Node 22 + pnpm 构建 web/（VITE_API_BASE=/ 同源部署）
-# Stage 2: JDK 21 + Maven 构建 server/（打包 ../catalog/catalog.json）
-# Stage 3: 轻量 JRE 21 运行时（非 root 用户 mugsun，兼容只读根文件系统）
+# Stage 2: JDK 25 + Maven 构建 server/（打包 ../catalog/catalog.json）
+# Stage 3: 轻量 JRE 25 运行时（非 root 用户 mugsun，兼容只读根文件系统）
 # ============================================================
 
 # ---------- Stage 1: Web 前端构建 ----------
@@ -34,7 +34,7 @@ ENV VITE_API_BASE=$VITE_API_BASE \
 RUN pnpm build
 
 # ---------- Stage 2: 后端生成服务构建 ----------
-FROM --platform=$BUILDPLATFORM maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320 AS server-build
+FROM --platform=$BUILDPLATFORM maven:3.9-eclipse-temurin-25@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d00976 AS server-build
 WORKDIR /build
 COPY catalog/catalog.json ./catalog/catalog.json
 COPY server/pom.xml ./server/pom.xml
@@ -47,8 +47,8 @@ RUN --mount=type=cache,target=/root/.m2 \
     && test -n "$jar" \
     && cp "$jar" /build/server.jar
 
-# ---------- Stage 3: 精简 JRE 21 运行时（非 root，只读根文件系统友好） ----------
-FROM eclipse-temurin:21-jre-jammy@sha256:f04fb34e053148344e83317976114ec3f37e4b830ec8bdab5a2fe3cecd7d010b
+# ---------- Stage 3: 精简 JRE 25 运行时（非 root，只读根文件系统友好） ----------
+FROM eclipse-temurin:25-jre-noble@sha256:e1f573688f5faf6da5726c0edc3a52bfd8b160f512532ba3aa5a37a79d5c9ffb
 
 LABEL org.opencontainers.image.title="mugsun-start" \
       org.opencontainers.image.description="Mugsun official project scaffolding generator (start.mugsun.com)" \

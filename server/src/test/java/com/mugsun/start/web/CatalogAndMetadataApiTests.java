@@ -69,7 +69,7 @@ class CatalogAndMetadataApiTests {
 		assertThat(body.path("catalogVersion").asString()).isEqualTo("1.1.0");
 		assertThat(body.path("sourceMode").asString()).isEqualTo("local");
 		assertThat(body.path("sourcesReady").path("boot").asBoolean()).isFalse();
-		assertThat(body.path("platform").path("mugsunCoreVersion").asString()).isEqualTo("1.1.0");
+		assertThat(body.path("platform").path("mugsunCoreVersion").asString()).isEqualTo("2.0.0");
 		assertThat(body.path("platform").path("springBootVersion").asString()).isEqualTo("4.1.4");
 		assertThat(body.path("platform").path("jacksonVersion").asString()).isEqualTo("3.1.9");
 		assertThat(body.path("projectTypes").size()).isEqualTo(5);
@@ -108,7 +108,7 @@ class CatalogAndMetadataApiTests {
 			JsonNode body = this.jsonMapper.readTree(json);
 			assertThat(body.path("status").asString()).isEqualTo("DEGRADED");
 			assertThat(body.path("catalogVersion").asString()).isEqualTo("1.1.0");
-			assertThat(body.path("mugsunCoreVersion").asString()).isEqualTo("1.1.0");
+			assertThat(body.path("mugsunCoreVersion").asString()).isEqualTo("2.0.0");
 			assertThat(body.path("sources").path("boot").path("ready").asBoolean()).isFalse();
 			assertThat(res.getResponse().getHeader(RequestIds.HEADER)).matches(ULID);
 		}

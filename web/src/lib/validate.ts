@@ -1,8 +1,8 @@
 import type { AppOptionFieldMeta, AppOptionsRequest, FieldSpec, GenerateRequest, Metadata } from '@/api'
 
 /**
- * 与后端一致：javax.lang.model.SourceVersion.isKeyword(s, RELEASE_21)。
- * 即 JLS 21 §3.9 的 51 个保留关键字（含 const、goto、strictfp 和 Java 9 起的 _）；
+ * 与后端一致：javax.lang.model.SourceVersion.isKeyword(s, RELEASE_25)。
+ * 即 JLS 25 §3.9 的 51 个保留关键字（含 const、goto、strictfp 和 Java 9 起的 _）；
  * 上下文关键字（var、record、yield、sealed、permits、module 等）不算，可以作包名段。
  */
 export const JAVA_KEYWORDS: ReadonlySet<string> = new Set(
@@ -92,7 +92,7 @@ export function isValidSafeHttpUrl(raw: string): boolean {
   return parseAppApiUrl(raw) !== null
 }
 
-/** 按 metadata 下发的 FieldSpec 校验；附带 Java 21 关键字、目录穿越、控制字符与禁止前缀检查 */
+/** 按 metadata 下发的 FieldSpec 校验；附带 Java 25 关键字、目录穿越、控制字符与禁止前缀检查 */
 export function checkField(v: string, spec: FieldSpec | undefined, opts: CheckFieldOptions = {}): FieldError {
   if (!spec && !opts.javaPackage) return null
   spec ??= {}

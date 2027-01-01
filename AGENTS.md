@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | `fullstack` | 完整企业级前后端（`mugsun-boot` + `mugsun-pc`，可选附带 `mugsun-app`） | 发布快照裁剪与参数化改写 |
 | `backend` | 完整模块化单体后端（`mugsun-boot`，可选附带 `mugsun-app`） | 发布快照裁剪与参数化改写 |
-| `starter-service` | 基于 Maven Central `com.mugsun:mugsun-bom:1.1.0` 从零构建独立 Spring Boot 4 业务服务 | 内存确定性模板渲染（零外部源码依赖） |
+| `starter-service` | 基于 Maven Central `com.mugsun:mugsun-bom:2.0.0` 从零构建独立 Spring Boot 4 业务服务 | 内存确定性模板渲染（零外部源码依赖） |
 | `mobile-app` | 独立初始化的跨端移动应用（`mugsun-app`，uni-app x 蒸汽模式） | `mugsun-app` 快照 + 对齐 `init-app.mjs` 改写 |
 
 > `cloud`（`mugsun-cloud` 自治领域微服务套件：6 核心必选 + 4 可选服务、默认 8 物理分库、Transactional Outbox、Cell 单元化与 K8s 极简 Profile，零 `src/boot/` 拷贝）在 `catalog/catalog.json` 中预留为 `status: "planned"` 扩展位，v1 不生成。
@@ -21,7 +21,7 @@
 | --- | --- |
 | `catalog/catalog.json` | 声明式单一真源（v1.1.0：平台版本、工程形态、可选模块裁剪清单、7 大数据库方言、17 个 `mugsun-core:1.1.0` Starters（含 `mugsun-starter-datasource`）、5 项可选本地容器服务 `infraServices`、移动端配置与默认值） |
 | `docs/api-contract.md` | 前后端与 CLI 共享的 HTTP API / `GenerateRequest` / 错误码 / CLI 参数精确契约 |
-| `server/` | 无状态生成服务：JDK 21 + Spring Boot 4.1.4 + Jackson 3.1.9（`tools.jackson.*`），自举 `com.mugsun:mugsun-bom:1.1.0`，**不使用 Spring Initializr**，监听 `:8090` |
+| `server/` | 无状态生成服务：JDK 25 + Spring Boot 4.1.4 + Jackson 3.1.9（`tools.jackson.*`），自举 `com.mugsun:mugsun-bom:2.0.0`，**不使用 Spring Initializr**，监听 `:8090` |
 | `web/` | 官网同源瑞士印刷规格单与全画幅工程检视器（`docs.mugsun.com` 三色朝阳体系、零蓝灰卡片墙）：Vue 3 + TypeScript + Vite + `highlight.js` + Web Worker 零重压 ZIP 拼接，开发端口 `:3093` |
 | `cli/` | 薄 TypeScript CLI（`create-mugsun`）：动态拉取 `/api/v1/metadata`，提交 `/starter.zip` 并安全解压 |
 | `deploy/` | 非 root 只读单容器 `Dockerfile`、`docker-compose.yml` 与 `prepare-archives.sh` |
@@ -34,7 +34,7 @@
 4. **不在本仓囤积上游源码**：禁止把 `mugsun-boot` / `mugsun-pc` / `mugsun-app` 源码复制入库；运行期通过 `mugsun.start.sources.mode`（`local-dir` / `archive-dir` / `remote-url`）加载只读快照，静态分片版本号须混入 `BUNDLE_RULES_VERSION`。
 5. **确定性 ZIP、缓存与安全边界**：
    - ZIP 必须流式输出、条目按 POSIX 路径升序、统一固定时间戳、保留 `mvnw` / `*.sh` 可执行权限，绝不打包 `.git/`、`target/`、`node_modules/`、`config/application-local.yml`；本地基础设施口令一律由幂等 `scripts/init-env.sh` 在用户本机生成（0600 `.env`，严禁硬编码弱口令）。
-   - `POST /api/v1/preview` 同轮预热 `previewFileCache`，`POST /api/v1/preview/file` 校验路径后命中缓存零信号量放行；严格校验 Java 21 关键字、`baseDir` 与 `preview/file` 路径（严禁 `..`、反斜杠、NUL、绝对路径），预览单文件上限 256 KiB 且拒绝二进制文件。
+   - `POST /api/v1/preview` 同轮预热 `previewFileCache`，`POST /api/v1/preview/file` 校验路径后命中缓存零信号量放行；严格校验 Java 25 关键字、`baseDir` 与 `preview/file` 路径（严禁 `..`、反斜杠、NUL、绝对路径），预览单文件上限 256 KiB 且拒绝二进制文件。
    - 过滤器链顺序固定为 `RequestIdFilter`（`HIGHEST_PRECEDENCE`）→ `SecurityHeadersFilter`（`+2`）→ `CorsFilter`（`+5`）→ `IpRateLimitFilter`（`+10`，单 IP 60s 窗口：生成 20 / 目录预览 60 / 单文件预览 240，IPv6 `/64` 归并，仅对受信任代理 CIDR 采信 `X-Mugsun-Client-IP`，矩阵参数归一化防绕过），确保 `429` 按 `Accept-Language` 返回文案并保留 CORS / `Retry-After` 头。
    - 面向用户的错误文案遵循 `{code, message, requestId, timestamp, details[]}`，严禁泄漏 Java 异常类名、堆栈、文件路径或上游地址；并发保护与频控超限统一返回 `429` 与 `Retry-After`。
 6. **上游方言与裁剪实证**：
@@ -52,7 +52,7 @@
 ## 构建与测试
 
 ```bash
-# 后端生成服务（JDK 21）
+# 后端生成服务（JDK 25）
 cd server && ./mvnw -B verify
 
 # 前端瑞士规格单与工程检视器（Node 22+ / pnpm 11+）

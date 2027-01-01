@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * 独立业务服务生成器（{@code projectType = "starter-service"}）：
- * 基于 Maven Central {@code com.mugsun:mugsun-bom:1.1.0} + Spring Boot 4.1.4，
+ * 基于 Maven Central {@code com.mugsun:mugsun-bom:2.0.0} + Spring Boot 4.1.4，
  * 100% 内存确定性渲染，零外部源码依赖，生成产物离线 {@code mvn test} 直接全绿。
  */
 @Component
@@ -717,7 +717,7 @@ public class StarterAppGenerator {
 
 	private static String buildDockerfile(String artifactId) {
 		return """
-				FROM eclipse-temurin:21-jdk-alpine AS build
+				FROM eclipse-temurin:25-jdk-alpine AS build
 				WORKDIR /workspace
 				COPY .mvn .mvn
 				COPY mvnw pom.xml ./
@@ -725,7 +725,7 @@ public class StarterAppGenerator {
 				COPY src src
 				RUN ./mvnw -B package -DskipTests
 
-				FROM eclipse-temurin:21-jre-alpine
+				FROM eclipse-temurin:25-jre-alpine
 				WORKDIR /app
 				RUN addgroup -S app && adduser -S app -G app
 				COPY --from=build /workspace/target/*.jar app.jar
@@ -749,10 +749,10 @@ public class StarterAppGenerator {
 				    runs-on: ubuntu-latest
 				    steps:
 				      - uses: actions/checkout@v4
-				      - uses: actions/setup-java@v4
+				      - uses: actions/setup-java@v5
 				        with:
 				          distribution: temurin
-				          java-version: '21'
+				          java-version: '25'
 				          cache: maven
 				      - name: Build and Test
 				        run: chmod +x mvnw && ./mvnw -B verify

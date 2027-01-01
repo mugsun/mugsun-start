@@ -3,7 +3,7 @@
 [中文](./README.md) | [Live Site](https://start.mugsun.com) | [Admin Demo](https://demo.mugsun.com) | [Docs](https://mugsun.com/en/start/) | [Gitee Mirror](https://gitee.com/mugsun/mugsun-start) | [API Contract](./docs/api-contract.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
-[![JDK 21](https://img.shields.io/badge/JDK-21%2B-ED8B00.svg)](#run-locally)
+[![JDK 25](https://img.shields.io/badge/JDK-25%2B-ED8B00.svg)](#run-locally)
 [![Spring Boot 4.1.4](https://img.shields.io/badge/Spring%20Boot-4.1.4-6DB33F.svg)](#layout)
 
 The official project scaffold generator for the Mugsun open-source ecosystem ([start.mugsun.com](https://start.mugsun.com)). Choose a project type, optional modules, database dialect, or `mugsun-core` starters, preview the directory tree and key files in real time, and download a deterministic ZIP or scaffold directly via CLI.
@@ -14,14 +14,14 @@ The official project scaffold generator for the Mugsun open-source ecosystem ([s
 | --- | --- | --- |
 | `fullstack` | Full-Stack Platform (default) | Tailored `mugsun-boot 1.1.0` + `mugsun-pc 1.1.0` enterprise workspace with optional `mugsun-app` mobile client and custom business package |
 | `backend` | Backend Platform | Modular `mugsun-boot 1.1.0` backend with optional GIS / Track / AI modules, 7 database dialects, and optional `mugsun-app` |
-| `starter-service` | Standalone Service | Greenfield Spring Boot 4 service on Maven Central `com.mugsun:mugsun-bom:1.1.0` with cherry-picked starters |
+| `starter-service` | Standalone Service | Greenfield Spring Boot 4 service on Maven Central `com.mugsun:mugsun-bom:2.0.0` with cherry-picked starters |
 | `mobile-app` | Cross-Platform Mobile App | Pre-initialized `mugsun-app 1.1.0` (uni-app x Vapor) project aligned with all `init-app.mjs` options |
 
 > `cloud` (`mugsun-cloud` autonomous domain microservices suite: 6 core + 4 optional services, 8 isolated domain databases, Transactional Outbox, Cell-based routing, minimal K8s profile, zero `src/boot/` copy) is reserved in `catalog/catalog.json` as a `planned` extension slot.
 
 ## Key Capabilities
 
-- **Zero Spring Initializr, Boot 4 + Jackson 3 Dogfooding**: Stateless Java 21 + Spring Boot `4.1.4` + Jackson `3.1.9` (`tools.jackson.*`) generator built directly on `com.mugsun:mugsun-bom:1.1.0` with zero database or session state.
+- **Zero Spring Initializr, Boot 4 + Jackson 3 Dogfooding**: Stateless Java 25 + Spring Boot `4.1.4` + Jackson `3.1.9` (`tools.jackson.*`) generator built directly on `com.mugsun:mugsun-bom:2.0.0` with zero database or session state.
 - **Single Source of Truth**: Platform versions, project types, module pruning globs, 7 database dialects, 17 `mugsun-core` starters, and 5 optional local container services live in [`catalog/catalog.json`](./catalog/catalog.json) (`v1.1.0`) and drive `server/`, `web/`, and `cli/`.
 - **7 Database Dialects & Optional Local Containers**: PostgreSQL 16, MySQL 8.4, Dameng DM8, openGauss 6, KingbaseES 9, Oracle 23, and SQL Server 2022, plus optional RustFS (S3/MinIO-compatible), PowerJob 5.1, 5-container Observability stack, Mailpit, and Nacos 3 with `!test & !prod` profile isolation and idempotent `scripts/init-env.sh` secret bootstrapping.
 - **Swiss Editorial Specification Sheet & Full-Canvas Inspector**: Shares [`mugsun.com`](https://mugsun.com/en/)'s official Mugsun sunrise mark and 3-color editorial system (pure white / warm stone / ink black & obsidian / sunrise gold, zero blue-and-slate card walls), paired with a full-canvas Inspector modal (`Source & Tree`, `Run Steps`, `CLI & Share`) backed by `POST /api/v1/preview` and cached `POST /api/v1/preview/file`.
@@ -33,7 +33,7 @@ The official project scaffold generator for the Mugsun open-source ecosystem ([s
 | --- | --- |
 | [`catalog/catalog.json`](./catalog/catalog.json) | Declarative metadata single source of truth (`v1.1.0`) |
 | [`docs/api-contract.md`](./docs/api-contract.md) | Exact HTTP API, validation, error envelope, and CLI mapping contract |
-| `server/` | Java 21 + Spring Boot 4.1.4 stateless generator service (default `:8090`) |
+| `server/` | Java 25 + Spring Boot 4.1.4 stateless generator service (default `:8090`) |
 | `web/` | Vue 3 + TypeScript Swiss Editorial Specification Sheet & Full-Canvas Inspector (default dev `:3093`) |
 | `cli/` | Thin TypeScript CLI `create-mugsun` consuming `/api/v1/metadata` and `/starter.zip` |
 | `deploy/` | Non-root read-only single-container `Dockerfile`, `docker-compose.yml`, and upstream archive packager |
@@ -77,7 +77,7 @@ curl -fsS https://start.mugsun.com/healthz
 
 ## Run Locally
 
-### 1. Start the generator service (JDK 21)
+### 1. Start the generator service (JDK 25)
 
 ```bash
 cd server

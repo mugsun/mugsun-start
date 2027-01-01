@@ -13,10 +13,10 @@ import type {
 } from './types.js';
 
 /**
- * Complete Java 21 keyword & literal set matching javax.lang.model.SourceVersion.isKeyword(s, RELEASE_21)
+ * Complete Java 25 keyword & literal set matching javax.lang.model.SourceVersion.isKeyword(s, RELEASE_25)
  * plus boolean/null literals.
  */
-export const JAVA_21_KEYWORDS = new Set<string>([
+export const JAVA_25_KEYWORDS = new Set<string>([
   'abstract',
   'assert',
   'boolean',
@@ -102,7 +102,7 @@ export function trimInput(value: string): string {
 }
 
 export function isJavaKeyword(segment: string): boolean {
-  return JAVA_21_KEYWORDS.has(segment);
+  return JAVA_25_KEYWORDS.has(segment);
 }
 
 export function findJavaKeywordInPackage(pkg: string): string | undefined {

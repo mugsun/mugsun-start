@@ -6,6 +6,8 @@
 
 ### Changed
 
+- 全仓与生成模板全面升级至 JDK 25 LTS 与 `mugsun-core 2.0.0`：服务端、
+  Dockerfile、GitHub Actions、CLI 与 Web 关键字校验同步切换至 Java 25。
 - 升级上游模板基线 `bootVersion`、`pcVersion` 与 `appVersion` 至 `1.1.0`，
   同步达梦驱动 `DmJdbcDriver18` 至 `8.1.3.140` 与生态版本总表。
 

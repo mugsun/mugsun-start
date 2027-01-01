@@ -15,11 +15,11 @@
 	<artifactId>mugsun-start-server</artifactId>
 	<version>1.0.0</version>
 	<name>mugsun-start-server</name>
-	<description>Mugsun Start 无状态项目脚手架生成服务（JDK 21 + Spring Boot 4.1.4 + Jackson 3）</description>
+	<description>Mugsun Start 无状态项目脚手架生成服务（JDK 25 + Spring Boot 4.1.4 + Jackson 3）</description>
 
 	<properties>
-		<java.version>21</java.version>
-		<mugsun.version>1.1.0</mugsun.version>
+		<java.version>25</java.version>
+		<mugsun.version>2.0.0</mugsun.version>
 		<commons-compress.version>1.28.0</commons-compress.version>
 		<mugsun.start.requireUpstream>false</mugsun.start.requireUpstream>
 		<mugsun.start.checkPnpm>false</mugsun.start.checkPnpm>
@@ -38,7 +38,7 @@
 	</dependencyManagement>
 
 	<dependencies>
-		<!-- 自举 mugsun-core:1.1.0（零 DB / 零 Redis，提供 WebMVC + Jackson 3 单管道校验） -->
+		<!-- 自举 mugsun-core:2.0.0（零 DB / 零 Redis，提供 WebMVC + Jackson 3 单管道校验） -->
 		<dependency>
 			<groupId>com.mugsun</groupId>
 			<artifactId>mugsun-starter-web</artifactId>

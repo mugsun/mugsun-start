@@ -218,8 +218,8 @@ class RequestValidationAndWarningsTests {
 	}
 
 	@Test
-	@DisplayName("Java 21 关键字检查覆盖显式 packageName、自动推导 packageName 与 bizPackage")
-	void java21KeywordCheck() {
+	@DisplayName("Java 25 关键字检查覆盖显式 packageName、自动推导 packageName 与 bizPackage")
+	void java25KeywordCheck() {
 		// 显式关键字
 		GenerateRequest r1 = new GenerateRequest();
 		r1.setProjectType("starter-service");

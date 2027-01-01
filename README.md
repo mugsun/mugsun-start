@@ -3,7 +3,7 @@
 [English](./README_EN.md) | [在线使用](https://start.mugsun.com) | [管理后台演示](https://demo.mugsun.com) | [文档](https://mugsun.com/start/) | [Gitee 镜像](https://gitee.com/mugsun/mugsun-start) | [接口契约](./docs/api-contract.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
-[![JDK 21](https://img.shields.io/badge/JDK-21%2B-ED8B00.svg)](#本地运行)
+[![JDK 25](https://img.shields.io/badge/JDK-25%2B-ED8B00.svg)](#本地运行)
 [![Spring Boot 4.1.4](https://img.shields.io/badge/Spring%20Boot-4.1.4-6DB33F.svg)](#架构与目录)
 
 Mugsun 开源生态的官方项目脚手架生成器（[start.mugsun.com](https://start.mugsun.com)）。选择工程形态、可选模块、数据库方言或 `mugsun-core` Starter，实时预览目录树与关键源码，一键下载确定性 ZIP 或通过 CLI 初始化可编译运行的工程。
@@ -14,14 +14,14 @@ Mugsun 开源生态的官方项目脚手架生成器（[start.mugsun.com](https:
 | --- | --- | --- |
 | `fullstack` | 全栈平台（默认） | 基于 `mugsun-boot 1.1.0` + `mugsun-pc 1.1.0` 裁剪并配置，支持可选附带 `mugsun-app` 移动端与业务扩展包 |
 | `backend` | 单体后端 | 基于 `mugsun-boot 1.1.0` 的模块化企业级后端，按需裁剪 GIS / 埋点 / AI，支持可选附带 `mugsun-app` |
-| `starter-service` | 独立业务服务 | 基于 Maven Central `com.mugsun:mugsun-bom:1.1.0` 从零构建独立 Spring Boot 4 业务服务，按需勾选 17 个 Starter |
+| `starter-service` | 独立业务服务 | 基于 Maven Central `com.mugsun:mugsun-bom:2.0.0` 从零构建独立 Spring Boot 4 业务服务，按需勾选 17 个 Starter |
 | `mobile-app` | 跨端移动应用 | 基于 `mugsun-app 1.1.0`（uni-app x 蒸汽模式）预初始化的五端工程，对齐 `init-app.mjs` 全量参数 |
 
 > `cloud`（`mugsun-cloud` 自治领域微服务套件：6 核心必选 + 4 可选服务、默认 8 物理分库、Transactional Outbox、Cell 单元化与 K8s 极简 Profile，零 `src/boot/` 拷贝）已在 `catalog/catalog.json` 中预留为 `planned` 扩展位。
 
 ## 核心特性
 
-- **零 Spring Initializr，自举 Spring Boot 4 + Jackson 3**：生成服务基于 JDK 21、Spring Boot `4.1.4`、Jackson `3.1.9`（`tools.jackson.*`）与 Maven Central `com.mugsun:mugsun-bom:1.1.0` 构建，无状态、零数据库依赖。
+- **零 Spring Initializr，自举 Spring Boot 4 + Jackson 3**：生成服务基于 JDK 25、Spring Boot `4.1.4`、Jackson `3.1.9`（`tools.jackson.*`）与 Maven Central `com.mugsun:mugsun-bom:2.0.0` 构建，无状态、零数据库依赖。
 - **单一真源（Single Source of Truth）**：所有平台版本、工程形态、可选模块裁剪规则、7 大数据库方言、17 个 Starter 与 5 项可选本地容器服务统一声明在 [`catalog/catalog.json`](./catalog/catalog.json)（v1.1.0），由服务端、Web 规格单与 CLI 共享。
 - **7 大数据库方言与可选本地容器编排**：支持 PostgreSQL 16、MySQL 8.4、达梦 DM8、openGauss 6、人大金仓 KingbaseES 9、Oracle 23 与 SQL Server 2022；按需勾选 RustFS（S3/MinIO 兼容）、PowerJob 5.1、可观测 5 件套、Mailpit 或 Nacos 3，生成 `!test & !prod` 隔离配置与幂等 `scripts/init-env.sh` 零弱口令初始化脚本。
 - **官网同源瑞士规格单与全画幅工程检视器**：与 [`mugsun.com`](https://mugsun.com/) 共用官方朝阳标识与三色体系（纯白/暖石/墨黑与暗黑曜石/琥珀金，无蓝灰卡片墙），一屏双栏细线完成配置；通过全画幅检视器实时查看 `POST /api/v1/preview` 与缓存加速的 `POST /api/v1/preview/file` 语法高亮源码、左栏金线差异、启动步骤、本地服务入口及 CLI/分享链接。
@@ -33,7 +33,7 @@ Mugsun 开源生态的官方项目脚手架生成器（[start.mugsun.com](https:
 | --- | --- |
 | [`catalog/catalog.json`](./catalog/catalog.json) | 声明式元数据单一真源（v1.1.0） |
 | [`docs/api-contract.md`](./docs/api-contract.md) | HTTP API、请求校验、错误规范与 CLI 参数映射契约 |
-| `server/` | Java 21 + Spring Boot 4.1.4 无状态生成服务（默认 `:8090`） |
+| `server/` | Java 25 + Spring Boot 4.1.4 无状态生成服务（默认 `:8090`） |
 | `web/` | Vue 3 + TypeScript 瑞士印刷工程规格单与全画幅检视器（官网同源三色朝阳体系，开发默认 `:3093`） |
 | `cli/` | TypeScript 薄客户端 `create-mugsun`（动态消费 `/api/v1/metadata` 并解压 `/starter.zip`） |
 | `deploy/` | 非 root 只读单容器 `Dockerfile`、`docker-compose.yml` 与上游归档打包脚本 |
@@ -77,7 +77,7 @@ curl -fsS https://start.mugsun.com/healthz
 
 ## 本地运行
 
-### 1. 启动生成服务（JDK 21）
+### 1. 启动生成服务（JDK 25）
 
 ```bash
 cd server

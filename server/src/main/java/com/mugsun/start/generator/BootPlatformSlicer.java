@@ -1305,10 +1305,10 @@ public class BootPlatformSlicer {
 				    runs-on: ubuntu-latest
 				    steps:
 				      - uses: actions/checkout@v4
-				      - uses: actions/setup-java@v4
+				      - uses: actions/setup-java@v5
 				        with:
 				          distribution: temurin
-				          java-version: '21'
+				          java-version: '25'
 				          cache: maven
 				      - name: Compile and Fast Unit Tests
 				        run: chmod +x mvnw && %s

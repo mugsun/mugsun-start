@@ -162,7 +162,7 @@ describe('request building & metadata-driven validation', () => {
     ]);
   });
 
-  it('enforces Java 21 keyword checks on packageName and bizPackage', () => {
+  it('enforces Java 25 keyword checks on packageName and bizPackage', () => {
     expect(derivePackageName('com.acme', 'in-t')).toBe('com.acme.in_t');
 
     const badPkg = buildGenerateRequest(

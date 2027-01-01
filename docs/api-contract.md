@@ -1,6 +1,6 @@
 # mugsun-start API & CLI 契约（v1.1.0）
 
-本文档是 `server/`（Java 21 + Spring Boot 4.1.4 + Jackson 3.1.9）、`web/`（Vue 3 + TS）与 `cli/`（`create-mugsun`）并行开发与联调的唯一接口规范，配合 [`catalog/catalog.json`](../catalog/catalog.json) 单一真源使用。
+本文档是 `server/`（Java 25 + Spring Boot 4.1.4 + Jackson 3.1.9）、`web/`（Vue 3 + TS）与 `cli/`（`create-mugsun`）并行开发与联调的唯一接口规范，配合 [`catalog/catalog.json`](../catalog/catalog.json) 单一真源使用。
 
 ---
 
@@ -48,9 +48,9 @@
     "app": true
   },
   "platform": {
-    "mugsunCoreVersion": "1.1.0",
+    "mugsunCoreVersion": "2.0.0",
     "springBootVersion": "4.1.4",
-    "javaVersion": "21",
+    "javaVersion": "25",
     "bootVersion": "1.1.0",
     "pcVersion": "1.1.0",
     "appVersion": "1.1.0",
@@ -175,9 +175,9 @@
    - `description`：长度 `<= 200`，禁止控制字符。
    - `version`：去除两端空白并补齐默认值后校验正则 `^[A-Za-z0-9][A-Za-z0-9._-]{0,49}$`。
    - `baseDir`：省略、`null` 或 `""` 时取最终 `artifactId`。其余值不裁剪空白，直接匹配正则 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`，**强制拒绝**包含 `..`、`/`、`\`、`\0` 或以 `.` 开头的值（防目录穿越与 Zip-Slip）。
-3. **Java 21 包名检查**（适用于 `packageName` 与非空 `bizPackage`）：
+3. **Java 25 包名检查**（适用于 `packageName` 与非空 `bizPackage`）：
    - 先校验正则 `^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)*$` 与长度 `<= 120`；
-   - 按 `.` 拆段，逐段校验 `SourceVersion.isKeyword(seg, SourceVersion.RELEASE_21)` 及字面量集合 `{"true", "false", "null"}`；命中返回 `400 INVALID_PARAMETER`（`reason: "keyword"`）。
+   - 按 `.` 拆段，逐段校验 `SourceVersion.isKeyword(seg, SourceVersion.RELEASE_25)` 及字面量集合 `{"true", "false", "null"}`；命中返回 `400 INVALID_PARAMETER`（`reason: "keyword"`）。
    - 首段命中目录 `fields.packageName.prohibitedRootPackages` 或 `fields.bizPackage.prohibitedRootPackages` 时返回 `400 INVALID_PARAMETER`，`reason` 为 `prohibitedRootPackage`。当前拒绝 `java` 和 `java.*`，允许 `com.java.billing` 与 `javax.billing`。
    - 三种 Java 工程都校验显式或推导的 `packageName`，传入 `bizPackage` 也须通过此项检查。`in-t` 推导为合法的 `in_t`，`class` 会被拒绝。`mobile-app` 跳过 Java 包名校验。
    - 复现命令保留自定义的 `--package-name` / `packageName` 和非空的 `--biz-package` / `bizPackage`。例如 `shop-api` 指定 `packageName=com.acme.shop` 且业务包留空时，业务包为 `com.acme.shop`。
@@ -539,7 +539,7 @@
 {
   "status": "UP",
   "catalogVersion": "1.1.0",
-  "mugsunCoreVersion": "1.1.0",
+  "mugsunCoreVersion": "2.0.0",
   "sourceMode": "local",
   "sources": {
     "boot": {
@@ -608,7 +608,7 @@
 
 | `code` | HTTP 状态 | 说明 |
 | --- | ---: | --- |
-| `INVALID_PARAMETER` | `400` | 参数格式、长度、Java 21 关键字、禁止前缀、路径非法或别名冲突 |
+| `INVALID_PARAMETER` | `400` | 参数格式、长度、Java 25 关键字、禁止前缀、路径非法或别名冲突 |
 | `UNSUPPORTED_OPTION` | `400` | 不支持的 `projectType`（含 `planned`/`comingSoon`）、`database` 或 `adapter` |
 | `UNKNOWN_MODULE` | `400` | `modules[]` 含未定义模块 ID |
 | `UNKNOWN_STARTER` | `400` | `starters[]` 含未定义 Starter ID |

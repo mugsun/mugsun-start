@@ -20,7 +20,7 @@ describe('mock API & catalog SSOT alignment', () => {
     const meta = buildMockMetadata()
     expect(meta.platform.springBootVersion).toBe('4.1.4')
     expect(meta.platform.jacksonVersion).toBe('3.1.9')
-    expect(meta.platform.mugsunCoreVersion).toBe('1.1.0')
+    expect(meta.platform.mugsunCoreVersion).toBe('2.0.0')
     expect(meta.databases.map((d) => d.id)).toEqual([
       'postgresql',
       'mysql',
