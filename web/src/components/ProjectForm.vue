@@ -21,7 +21,7 @@ import {
   restoreBaseDir
 } from '@/lib/store'
 import { FIELD_ERROR_KEYS, type FormFieldKey } from '@/lib/fieldErrors'
-import { checkField, derivePackage } from '@/lib/validate'
+import { checkField, derivePackage, trimInput } from '@/lib/validate'
 import type { TopFieldName } from '@/api'
 import DeliveryOptions from './DeliveryOptions.vue'
 
@@ -29,7 +29,6 @@ const { t } = useI18n()
 const formRef = ref<FormInstance>()
 const errors = reactive<Record<string, boolean>>({})
 
-const supportsStarters = computed(() => Boolean(currentTypeMeta.value?.supportsStarters))
 const supportsBizPackage = computed(() => Boolean(currentTypeMeta.value?.supportsBizPackage))
 const supportsDelivery = computed(() => Boolean(currentTypeMeta.value?.supportsDeliveryOptions && deliveryOptionsMeta.value.length))
 const descMax = computed(() => fields.value.description?.maxLength ?? 200)
@@ -43,10 +42,7 @@ const ADVANCED_FIELDS: ReadonlySet<string> = new Set([
   'description'
 ])
 
-const coordPreview = computed(() => {
-  if (supportsStarters.value) return form.packageName || derivePackage(form.groupId, form.artifactId)
-  return derivePackage(form.groupId, form.artifactId)
-})
+const coordPreview = computed(() => trimInput(form.packageName) || derivePackage(form.groupId, form.artifactId))
 
 const deliverySummary = computed(() => {
   if (!supportsDelivery.value) {
@@ -67,15 +63,15 @@ const deliverySummary = computed(() => {
 const makeRule = (f: TopFieldName) => ({
   trigger: 'blur',
   validator: (_r: unknown, v: string, cb: (e?: Error) => void) => {
-    const raw = f === 'name' ? (v ?? '').trim() : (v ?? '')
+    const raw = f === 'packageName' ? coordPreview.value : (v ?? '')
     const baseSpec = fields.value[f]
     const spec =
       f === 'packageName'
-        ? { ...baseSpec, required: supportsStarters.value }
+        ? { ...baseSpec, required: true }
         : f === 'name'
           ? { ...baseSpec, required: !isMobileOnly.value }
           : baseSpec
-    const err = checkField(raw, spec, {
+    const err = checkField(f === 'baseDir' ? raw : trimInput(raw), spec, {
       javaPackage: f === 'packageName' || f === 'bizPackage',
       forbidDotDot: f === 'baseDir',
       forbidControlChars: f === 'name' || f === 'description'
@@ -100,7 +96,7 @@ const rules = computed<FormRules>(() => {
     version: [makeRule('version')],
     description: [makeRule('description')]
   }
-  if (supportsStarters.value) r.packageName = [makeRule('packageName')]
+  r.packageName = [makeRule('packageName')]
   if (supportsBizPackage.value) r.bizPackage = [makeRule('bizPackage')]
   return r
 })
@@ -108,7 +104,7 @@ const rules = computed<FormRules>(() => {
 const visibleFields = computed<TopFieldName[]>(() => {
   if (isMobileOnly.value) return ['baseDir', 'description']
   const list: TopFieldName[] = ['name', 'groupId', 'artifactId', 'baseDir']
-  if (supportsStarters.value) list.push('packageName')
+  list.push('packageName')
   if (supportsBizPackage.value) list.push('bizPackage')
   list.push('version', 'description')
   return list
@@ -202,7 +198,7 @@ defineExpose({ validateAll, focusFirstServerError })
         <el-form-item :label="t('form.group')" prop="groupId" :error="serverErrors.groupId" class="coord-item">
           <el-input
             id="f-groupId"
-            v-model.trim="form.groupId"
+            v-model="form.groupId"
             class="mono-input"
             :title="form.groupId"
             data-clarity-mask="true"
@@ -247,7 +243,7 @@ defineExpose({ validateAll, focusFirstServerError })
             </template>
             <el-input
               id="f-artifactId"
-              v-model.trim="form.artifactId"
+              v-model="form.artifactId"
               class="mono-input"
               :title="form.artifactId"
               data-clarity-mask="true"
@@ -269,7 +265,7 @@ defineExpose({ validateAll, focusFirstServerError })
             </template>
             <el-input
               id="f-baseDir"
-              v-model.trim="form.baseDir"
+              v-model="form.baseDir"
               class="mono-input"
               data-clarity-mask="true"
               v-bind="aria('baseDir')"
@@ -281,11 +277,11 @@ defineExpose({ validateAll, focusFirstServerError })
         </div>
 
         <el-form-item :label="t('form.version')" prop="version" :error="serverErrors.version">
-          <el-input id="f-version" v-model.trim="form.version" class="mono-input" v-bind="aria('version')" spellcheck="false" />
+          <el-input id="f-version" v-model="form.version" class="mono-input" v-bind="aria('version')" spellcheck="false" />
           <template #error="{ error }"><div id="err-version" class="field-err">{{ error }}</div></template>
         </el-form-item>
 
-        <el-form-item v-if="supportsStarters" prop="packageName" :error="serverErrors.packageName" class="full-label">
+        <el-form-item prop="packageName" :error="serverErrors.packageName" class="full-label">
           <template #label>
             <span class="label-row">
               <label for="f-packageName">{{ t('form.packageName') }}</label>
@@ -296,7 +292,7 @@ defineExpose({ validateAll, focusFirstServerError })
           </template>
           <el-input
             id="f-packageName"
-            v-model.trim="form.packageName"
+            v-model="form.packageName"
             class="mono-input"
             :title="form.packageName"
             data-clarity-mask="true"
@@ -307,10 +303,10 @@ defineExpose({ validateAll, focusFirstServerError })
           <template #error="{ error }"><div id="err-packageName" class="field-err">{{ error }}</div></template>
         </el-form-item>
 
-        <el-form-item v-else-if="supportsBizPackage" :label="t('form.bizPackage')" prop="bizPackage" :error="serverErrors.bizPackage">
+        <el-form-item v-if="supportsBizPackage" :label="t('form.bizPackage')" prop="bizPackage" :error="serverErrors.bizPackage">
           <el-input
             id="f-bizPackage"
-            v-model.trim="form.bizPackage"
+            v-model="form.bizPackage"
             class="mono-input"
             :placeholder="t('form.bizPackagePlaceholder')"
             data-clarity-mask="true"
@@ -355,7 +351,7 @@ defineExpose({ validateAll, focusFirstServerError })
           </template>
           <el-input
             id="f-baseDir"
-            v-model.trim="form.baseDir"
+            v-model="form.baseDir"
             class="mono-input"
             data-clarity-mask="true"
             v-bind="aria('baseDir')"

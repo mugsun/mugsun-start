@@ -23,9 +23,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 
 import com.mugsun.start.catalog.CatalogRepository;
 import com.mugsun.start.config.MugsunStartProperties;
+import com.mugsun.start.generator.ExportBaseline;
 import com.mugsun.start.web.MugsunRequestException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -44,7 +46,7 @@ public class SourceArchiveProvider {
 	 * 静态基础分片死文件过滤规则版本号：每次调整 {@code isBundleDeadFile} 须递增，
 	 * 确保不可变分片 {@code rev} 自动滚动，杜绝 CDN/浏览器长期缓存命中旧分片。
 	 */
-	static final String BUNDLE_RULES_VERSION = "5";
+	public static final String BUNDLE_RULES_VERSION = ExportBaseline.BUNDLE_RULES_VERSION;
 
 	private static final List<String> REPOS = List.of("boot", "pc", "app");
 
@@ -65,11 +67,15 @@ public class SourceArchiveProvider {
 	}
 
 	public SourceArchive getArchive(String repo) {
+		return getArchive(repo, pinArchiveDirectory());
+	}
+
+	protected SourceArchive getArchive(String repo, Path archiveDirectory) {
 		String version = this.catalogRepository.get().platform().repoVersion(repo);
 		String mode = this.properties.getSources().getMode().toLowerCase(Locale.ROOT);
 		SourceArchive archive = switch (mode) {
 			case "local-dir", "local" -> resolveLocalDir(repo, version);
-			case "archive-dir", "archive" -> resolveArchiveDir(repo, version);
+			case "archive-dir", "archive" -> resolveArchiveDir(repo, version, archiveDirectory);
 			case "remote-url", "remote", "release" -> resolveRemoteUrl(repo, version);
 			default -> {
 				log.warn("未知源码模式 {}，按未就绪处理 repo={}", mode, repo);
@@ -99,8 +105,9 @@ public class SourceArchiveProvider {
 
 	public Map<String, Boolean> sourcesReady() {
 		Map<String, Boolean> ready = new LinkedHashMap<>();
+		Path directory = pinArchiveDirectory();
 		for (String repo : REPOS) {
-			ready.put(repo, getArchive(repo).isReady());
+			ready.put(repo, getArchive(repo, directory).isReady());
 		}
 		return ready;
 	}
@@ -119,37 +126,13 @@ public class SourceArchiveProvider {
 		return "release".equals(sourceMode());
 	}
 
-	/**
-	 * 轻量元数据版本号（供预览缓存键、304 校验与 {@code starter-service} 零上游仓场景使用）。
-	 * <p>在不可变归档模式下零磁盘读取；在 {@code local-dir} 模式下仅基于目录条目元数据（路径、长度、可执行位、纳秒修改时间）计算，
-	 * 绝不在命中缓存前把全仓文件字节读入 JVM 堆。
-	 */
+	/** Local preview cache hits must not copy the entire working tree into memory. */
 	public String lightweightRevision() {
 		return lightweightRevision(REPOS);
 	}
 
 	public String lightweightRevision(List<String> repos) {
-		var catalog = this.catalogRepository.get();
-		var platform = catalog.platform();
-		StringBuilder material = new StringBuilder(160);
-		material.append("catalog=").append(catalog.catalogVersion())
-			.append("|bundleRules=").append(BUNDLE_RULES_VERSION)
-			.append("|core=").append(platform.mugsunCoreVersion())
-			.append("|boot=").append(platform.bootVersion())
-			.append("|pc=").append(platform.pcVersion())
-			.append("|app=").append(platform.appVersion());
-		for (String repo : repos) {
-			SourceArchive archive = getArchive(repo);
-			String digest = archive.isReady() && !archive.immutable()
-					? localMetadataDigest(archive)
-					: archive.contentDigest();
-			material.append('|').append(repo).append('=')
-				.append(archive.isReady() ? '1' : '0').append(':')
-				.append(archive.mode()).append(':')
-				.append(archive.version()).append(':')
-				.append(digest).append(':').append(archive.provenance());
-		}
-		return sha256Hex12(material.toString());
+		return snapshot(repos, false).revision();
 	}
 
 	private static String localMetadataDigest(SourceArchive archive) {
@@ -188,34 +171,65 @@ public class SourceArchiveProvider {
 		return snapshot(REPOS);
 	}
 
-	/** 无需全局 rev 的本地生成和预览只加载实际使用的仓库。 */
+	/** Resolve current once, before loading any archive or its sidecars. Empty sets need no filesystem access. */
 	public SourceSnapshot snapshot(List<String> repos) {
+		return snapshot(repos, true);
+	}
+
+	private SourceSnapshot snapshot(List<String> repos, boolean capture) {
+		Path directory = repos.isEmpty() ? null : pinArchiveDirectory();
+		return snapshot(repos, repo -> {
+			SourceArchive archive = getArchive(repo, directory);
+			return capture ? SourceSnapshot.capture(archive) : archive;
+		}, capture);
+	}
+
+	private SourceSnapshot snapshot(List<String> repos, Function<String, SourceArchive> load, boolean captured) {
 		Map<String, SourceArchive> archives = new LinkedHashMap<>();
 		var catalog = this.catalogRepository.get();
-		var platform = catalog.platform();
 		StringBuilder material = new StringBuilder(160);
 		material.append("catalog=").append(catalog.catalogVersion())
 			.append("|bundleRules=").append(BUNDLE_RULES_VERSION)
-			.append("|core=").append(platform.mugsunCoreVersion())
-			.append("|boot=").append(platform.bootVersion())
-			.append("|pc=").append(platform.pcVersion())
-			.append("|app=").append(platform.appVersion());
+			.append("|core=").append(catalog.platform().mugsunCoreVersion());
 		for (String repo : repos) {
-			SourceArchive archive = SourceSnapshot.capture(getArchive(repo));
+			SourceArchive archive = load.apply(repo);
 			archives.put(repo, archive);
+			String digest = !captured && archive.isReady() && !archive.immutable()
+					? localMetadataDigest(archive) : archive.contentDigest();
 			material.append('|').append(repo).append('=')
 				.append(archive.isReady() ? '1' : '0').append(':')
 				.append(archive.mode()).append(':')
 				.append(archive.version()).append(':')
-				.append(archive.contentDigest()).append(':').append(archive.provenance());
+				.append(digest).append(':').append(archive.provenance());
 		}
 		return new SourceSnapshot(archives, sha256Hex12(material.toString()));
 	}
 
+	/** Bundle URLs carry only repo and revision. Try the supported scopes, sharing one pinned generation. */
+	public SourceArchive requireBundle(String repo, String revision) {
+		Path directory = pinArchiveDirectory();
+		Map<String, SourceArchive> loaded = new LinkedHashMap<>();
+		Function<String, SourceArchive> load = id -> loaded.computeIfAbsent(id,
+				key -> SourceSnapshot.capture(getArchive(key, directory)));
+		if (!load.apply(repo).isReady()) {
+			throw MugsunRequestException.templateUnavailable();
+		}
+		for (var scope : List.of(List.of(repo), List.of("boot", "pc"), List.of("boot", "app"), REPOS)) {
+			if (scope.contains(repo)) {
+				var sources = snapshot(scope, load, true);
+				if (revision.equals(sources.revision())) {
+					return sources.require(repo);
+				}
+			}
+		}
+		throw new MugsunRequestException(com.mugsun.start.web.ErrorCode.FILE_NOT_FOUND);
+	}
+
 	public Map<String, Map<String, Object>> healthSources() {
 		Map<String, Map<String, Object>> out = new LinkedHashMap<>();
+		Path directory = pinArchiveDirectory();
 		for (String repo : REPOS) {
-			SourceArchive archive = getArchive(repo);
+			SourceArchive archive = getArchive(repo, directory);
 			Map<String, Object> item = new LinkedHashMap<>();
 			item.put("ready", archive.isReady());
 			item.put("version", archive.version());
@@ -229,7 +243,8 @@ public class SourceArchiveProvider {
 	}
 
 	public boolean allSourcesReady() {
-		return REPOS.stream().allMatch((r) -> getArchive(r).isReady());
+		Path directory = pinArchiveDirectory();
+		return REPOS.stream().allMatch(repo -> getArchive(repo, directory).isReady());
 	}
 
 	private SourceArchive resolveLocalDir(String repo, String version) {
@@ -245,12 +260,32 @@ public class SourceArchiveProvider {
 		return new DirectorySourceArchive(repo, version, "local", root, false, digest, SourceProvenance.local(digest));
 	}
 
-	private SourceArchive resolveArchiveDir(String repo, String version) {
-		String archiveDir = this.properties.getSources().getArchiveDir();
-		if (archiveDir == null || archiveDir.isBlank()) {
+	private Path pinArchiveDirectory() {
+		var sources = this.properties.getSources();
+		String mode = sources.getMode();
+		String configured = sources.getArchiveDir();
+		if (!("archive-dir".equalsIgnoreCase(mode) || "archive".equalsIgnoreCase(mode))
+				|| configured == null || configured.isBlank()) {
+			return null;
+		}
+		Path root = Path.of(configured).toAbsolutePath().normalize();
+		Path current = root.resolve("current");
+		try {
+			// A broken or unreadable link must never silently select stale flat archives.
+			if (Files.notExists(current, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+				return root;
+			}
+			return Files.isSymbolicLink(current) ? current.toRealPath() : null;
+		}
+		catch (IOException ex) {
+			return null;
+		}
+	}
+
+	private SourceArchive resolveArchiveDir(String repo, String version, Path dir) {
+		if (dir == null) {
 			return unavailable(repo, version, "release");
 		}
-		Path dir = Path.of(archiveDir).toAbsolutePath().normalize();
 		Path tarGz = findArchiveFile(dir, repo, version);
 		if (tarGz == null) {
 			return unavailable(repo, version, "release");

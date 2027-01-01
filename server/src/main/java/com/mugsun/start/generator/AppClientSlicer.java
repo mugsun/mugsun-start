@@ -24,6 +24,7 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.mugsun.start.model.VirtualFile;
 import com.mugsun.start.model.VirtualProject;
+import com.mugsun.start.request.AppApiUrl;
 import com.mugsun.start.request.ResolvedGenerateRequest;
 import com.mugsun.start.request.ResolvedGenerateRequest.ResolvedAppOptions;
 import com.mugsun.start.source.SourceArchive;
@@ -80,11 +81,11 @@ public class AppClientSlicer {
 
 		ResolvedAppOptions opts = req.appOptions();
 		String appName = opts.appName();
-		String slug = normalizeSlug(opts.appSlug(), appName);
+		String slug = opts.appSlug();
 		String storagePrefix = slug.isEmpty() ? "" : slug.replace('-', '_') + "_";
 		String scheme = slug.isEmpty() ? "" : slug.replace("-", "");
 		String adapter = opts.adapter();
-		String prodUrl = opts.apiBaseUrl() == null ? "" : opts.apiBaseUrl().trim();
+		URI prodUrl = opts.apiBaseUrl().isEmpty() ? null : AppApiUrl.parse(opts.apiBaseUrl());
 
 		// 1. manifest.json (JSONC safe)
 		String manifestPath = prefix + "manifest.json";
@@ -150,15 +151,13 @@ public class AppClientSlicer {
 					}
 					if (pairedWithBackend && obj.get("scripts") instanceof ObjectNode scripts) {
 						String check = "node scripts/check-boot-contract.mjs";
-						scripts.put("check:boot", check + " --strict");
+						String pairedCheck = check + " --strict --paired-boot";
+						scripts.put("check:boot", pairedCheck);
 						String all = scripts.path("check:all").asString("");
-						String contract = project.readText(prefix + "scripts/check-boot-contract.mjs");
-						if (!all.contains(check) || contract == null || !contract.contains("../mugsun-boot")
-								|| !contract.contains("const adapterCalls = extractCoreBootEndpoints(rootDir)")
-								|| !contract.contains("if (!res.ok)")) {
+						if (!all.contains(check)) {
 							throw MugsunRequestException.templateUnavailable();
 						}
-						scripts.put("check:all", all.replace(check, check + " --strict"));
+						scripts.put("check:all", all.replace(check + " --strict", check).replace(check, pairedCheck));
 					}
 					project.putText(pkgPath, prettyJson(obj));
 				}
@@ -234,7 +233,7 @@ public class AppClientSlicer {
 					.replaceAll("bootBaseUrl:\\s*'[^']*'", "bootBaseUrl: 'http://127.0.0.1:8080'")
 					.replaceAll("restBaseUrl:\\s*'[^']*'", "restBaseUrl: 'http://127.0.0.1:8080/api'"));
 			}
-			if (!prodUrl.isEmpty()) {
+			if (prodUrl != null) {
 				envText = replaceConstObjectBlock(envText, "PROD_CONFIG", (block) -> applyUrlToConfigBlock(block, prodUrl));
 			}
 			if (opts.cleanDemo()) {
@@ -270,8 +269,8 @@ public class AppClientSlicer {
 				compText = compText.replaceAll("contactEmail:\\s*'[^']*'",
 						Matcher.quoteReplacement("contactEmail: '" + escapeSingleQuote(opts.contactEmail()) + "'"));
 			}
-			if (!prodUrl.isEmpty()) {
-				String shareBase = prodUrl.replaceAll("/+$", "") + "/share";
+			if (prodUrl != null) {
+				String shareBase = appendPath(prodUrl, "share");
 				compText = compText.replaceAll("shareBaseUrl:\\s*'[^']*'",
 						Matcher.quoteReplacement("shareBaseUrl: '" + escapeSingleQuote(shareBase) + "'"));
 			}
@@ -311,9 +310,10 @@ public class AppClientSlicer {
 		if (pairedWithBackend) {
 			String contractPath = prefix + "scripts/check-boot-contract.mjs";
 			String contractRaw = project.readText(contractPath);
-			if (contractRaw != null) {
-				project.putText(contractPath, pairedContract(contractRaw, req), project.get(contractPath).executable());
+			if (contractRaw == null) {
+				throw MugsunRequestException.templateUnavailable();
 			}
+			project.putText(contractPath, pairedContract(contractRaw, req), project.get(contractPath).executable());
 		}
 	}
 
@@ -379,6 +379,14 @@ public class AppClientSlicer {
 	}
 
 	static String pairedContract(String source, ResolvedGenerateRequest req) {
+		// 同时支持旧版单仓校验器和新版 Boot / Cloud 双清单。保留后者的语义检查和缺失接口诊断。
+		String calls = "const adapterCalls = extractCoreBootEndpoints(rootDir)";
+		String inventoryCalls = "const adapterCalls = noInventory ? [] : extractCoreBootEndpoints(rootDir)";
+		boolean dualInventory = source.contains(inventoryCalls);
+		if (!source.contains("../mugsun-boot") || !source.contains("if (!res.ok)")
+				|| (!dualInventory && !source.contains(calls))) {
+			throw MugsunRequestException.templateUnavailable();
+		}
 		// 只排除本次未交付模块的三个默认 POST 调用，新增或漂移接口仍须逐一匹配。
 		List<String> excluded = new ArrayList<>();
 		if (!req.hasModule("track")) {
@@ -388,17 +396,37 @@ public class AppClientSlicer {
 			excluded.add("'POST /system/ai/chat/stream'");
 			excluded.add("'POST /system/ai/chat/stop'");
 		}
-		String calls = "const adapterCalls = extractCoreBootEndpoints(rootDir)";
+		if (dualInventory) {
+			// 新版 extractCoreBootEndpoints 还会补两条固定鉴权路径，不能让它们替代适配器中的真实请求。
+			if (!source.contains("function extractAdapterEndpoints(")) {
+				throw MugsunRequestException.templateUnavailable();
+			}
+			// 仅在组合包的 npm 命令中限定随包后端。原生 --strict 和导入 API 仍检查 Boot / Cloud 两仓。
+			String direct = "const res = checkBootContract(ROOT, DEFAULT_BOOT_ROOT, DEFAULT_CLOUD_ROOT, { strict })";
+			String targets = "const targets = [{ name: 'Boot', dir: bootDir }, { name: 'Cloud', dir: cloudDir }]";
+			String cloud = "const cloudMissing = parity[1].missingSibling";
+			if (!source.contains(direct) || !source.contains(targets) || !source.contains(cloud)) {
+				throw MugsunRequestException.templateUnavailable();
+			}
+			String script = source.replace(direct, """
+					const pairedBoot = process.argv.includes('--paired-boot')
+						const bootRoot = pairedBoot ? path.resolve(ROOT, '../backend') : DEFAULT_BOOT_ROOT
+						const res = checkBootContract(ROOT, bootRoot, DEFAULT_CLOUD_ROOT, { strict: strict || pairedBoot, pairedBoot })""")
+					.replace("if (!res.ok)", "if (!res.ok || (pairedBoot && (res.skipped || !(res.matched > 0))))")
+					.replace(targets, targets + "\n\tif (options.pairedBoot === true) targets.pop()")
+					.replace(cloud, "const cloudMissing = !parity[1] || parity[1].missingSibling");
+			String selection = excluded.isEmpty() ? "" : ".filter(included)";
+			String predicate = excluded.isEmpty() ? "" : "const excluded = new Set([" + String.join(", ", excluded)
+					+ "])\n\tconst included = call => !options.pairedBoot || !excluded.has(call.method + ' ' + call.path)\n\t";
+			return script.replace(inventoryCalls, predicate + inventoryCalls + selection
+					+ "\n\tif (options.pairedBoot && extractAdapterEndpoints(path.join(rootDir, 'core/adapter/mugsun-boot.ts'))"
+					+ selection + ".length === 0) semantic.push('主适配器没有有效调用')");
+		}
+		// 主适配器必须贡献至少一个本次交付的调用，不能由字典与上传接口代替。
 		String script = source.replace("../mugsun-boot", "../backend")
 				.replace("const strict = process.argv.includes('--strict')", "const strict = true")
 				.replace("ok: true, skipped: true", "ok: false, skipped: true")
-				.replaceFirst("(?s)if \\(res\\.skipped\\) \\{.*?\\n\\s*}", """
-						if (res.skipped) {
-								console.error('check-boot-contract FAILED: ../backend')
-								process.exit(1)
-							}""")
-				.replace("if (!res.ok)", "if (!res.ok || !(res.matched > 0))");
-		// 主适配器必须贡献至少一个本次交付的调用，不能由字典与上传接口代替。
+				.replace("if (!res.ok)", "if (!res.ok || res.skipped || !(res.matched > 0))");
 		String filter = excluded.isEmpty() ? "" : ".filter(call => !excluded.has(call.method + ' ' + call.path))";
 		String exclusions = excluded.isEmpty() ? "" : "const excluded = new Set([" + String.join(", ", excluded) + "])\n\t";
 		return script.replace(calls, exclusions + calls + filter + """
@@ -407,8 +435,8 @@ public class AppClientSlicer {
 					if (!fs.existsSync(path.join(rootDir, mainAdapter)) || !adapterCalls.some(call => call.file === mainAdapter)) {
 						return { ok: false, skipped: false, matched: 0, missing: [], reason: '主适配器缺失或没有有效调用' }
 					}""")
-				.replace("if (!res.ok || !(res.matched > 0)) {",
-						"if (!res.ok || !(res.matched > 0)) {\n\t\tif (res.reason) {"
+				.replace("if (!res.ok || res.skipped || !(res.matched > 0)) {",
+						"if (!res.ok || res.skipped || !(res.matched > 0)) {\n\t\tif (res.reason) {"
 								+ " console.error('check-boot-contract FAILED: ' + res.reason); process.exit(1) }");
 	}
 
@@ -523,12 +551,19 @@ public class AppClientSlicer {
 		return before + transform.apply(block) + after;
 	}
 
-	private static String applyUrlToConfigBlock(String block, String rawUrl) {
-		String cleanUrl = rawUrl.replaceAll("/+$", "");
+	private static String appendPath(URI base, String segment) {
+		// Resolve relative to a directory URI, preserving encoded path separators such as %2F.
+		URI directory = URI.create(base.toString().replaceAll("/+$", "") + "/");
+		return directory.resolve(segment).toString();
+	}
+
+	private static String applyUrlToConfigBlock(String block, URI base) {
+		String cleanUrl = base.toString().replaceAll("/+$", "");
 		String safeUrl = escapeSingleQuote(cleanUrl);
-		String restUrl = cleanUrl.endsWith("/api") ? cleanUrl : cleanUrl + "/api";
+		String restUrl = base.getRawPath().replaceAll("/+$", "").endsWith("/api")
+				? cleanUrl : appendPath(base, "api");
 		String safeRestUrl = escapeSingleQuote(restUrl);
-		String host = extractHost(cleanUrl);
+		String host = base.getHost();
 
 		String next = block
 			.replaceAll("apiBaseUrl:\\s*'[^']*'", Matcher.quoteReplacement("apiBaseUrl: '" + safeUrl + "'"))
@@ -589,26 +624,6 @@ public class AppClientSlicer {
 			sb.append('\'').append(escapeSingleQuote(items.get(i))).append('\'');
 		}
 		return sb.toString();
-	}
-
-	private static String extractHost(String rawUrl) {
-		try {
-			String host = URI.create(rawUrl).getHost();
-			return host == null ? "" : host;
-		}
-		catch (IllegalArgumentException ex) {
-			return "";
-		}
-	}
-
-	private static String normalizeSlug(String slugRaw, String fallback) {
-		String source = (slugRaw != null && !slugRaw.isBlank()) ? slugRaw : fallback;
-		if (source == null) {
-			return "";
-		}
-		return source.toLowerCase(Locale.ROOT)
-			.replaceAll("[^a-z0-9]+", "-")
-			.replaceAll("^-+|-+$", "");
 	}
 
 	private static String escapeSingleQuote(String s) {

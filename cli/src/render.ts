@@ -17,6 +17,20 @@ export function formatBytes(bytes: number): string {
   const mb = kb / 1024;
   return `${mb.toFixed(2)} MiB`;
 }
+// StarterAppGenerator.hasLocalInfraContainers and its separate app-only Compose target.
+export function starterCapabilities(req: GenerateRequest, meta?: MetadataResponse | null) {
+  const starters = new Set(req.starters ?? meta?.defaults.starters);
+  const db = req.database ?? meta?.defaults.database;
+  const compose = req.deliveryOptions?.dockerCompose ?? meta?.defaults.deliveryOptions.dockerCompose ?? true;
+  const dockerfile = req.deliveryOptions?.dockerfile ?? meta?.defaults.deliveryOptions.dockerfile ?? true;
+  const mybatis = starters.has('mybatis');
+  const dbContainer = mybatis && (db === 'postgresql' || db === 'mysql');
+  const redis = starters.has('cache') || starters.has('lock') || starters.has('mq');
+  const nacos = (req.infraServices ?? meta?.defaults.infraServices ?? []).includes('nacos');
+  const startInfra = compose && (dbContainer || redis || nacos);
+  return { mybatis, dbContainer, redis, nacos, startInfra, hasCompose: startInfra || (compose && dockerfile) };
+}
+
 
 export function renderTreeLines(
   rootName: string,
@@ -261,7 +275,7 @@ export function buildNextSteps(params: {
     steps.push(displayCd);
   }
 
-  const db = metadata.databases.find((d) => d.id === request.database);
+  const db = metadata.databases.find((d) => d.id === (request.database ?? metadata.defaults.database));
 
   if (request.projectType === 'mobile-app') {
     steps.push('node scripts/doctor.mjs && npm run check:release');
@@ -274,35 +288,23 @@ export function buildNextSteps(params: {
       ),
     );
   } else if (request.projectType === 'starter-service') {
-    if (
-      request.deliveryOptions?.dockerCompose !== false &&
-      request.infraServices &&
-      request.infraServices.length > 0
-    ) {
-      steps.push('./scripts/init-env.sh && docker compose up -d');
-    }
-    steps.push('./mvnw test');
-    steps.push('./mvnw spring-boot:run');
-  } else if (request.projectType === 'backend') {
-    if (db?.initScriptRequired && db.initCommandHint) {
-      steps.push(pickText(db.initCommandHint, locale));
-    } else if (request.deliveryOptions?.dockerCompose !== false) {
-      steps.push('./scripts/init-env.sh && docker compose up -d');
-    }
-    const envPrefix =
-      request.deliveryOptions?.dockerCompose !== false ? 'set -a && source .env && set +a && ' : '';
-    steps.push(`${envPrefix}./mvnw -pl mugsun-boot-server -am spring-boot:run`);
+    const { startInfra } = starterCapabilities(request, metadata);
+    if (startInfra) steps.push('./scripts/init-env.sh && docker compose up -d');
+    steps.push('./mvnw -B test');
+    steps.push((startInfra ? 'set -a && source .env && set +a && ' : '') + './mvnw spring-boot:run');
   } else {
-    // fullstack or future extension
-    if (db?.initScriptRequired && db.initCommandHint) {
-      steps.push(pickText(db.initCommandHint, locale));
-    } else if (request.deliveryOptions?.dockerCompose !== false) {
-      steps.push('./scripts/init-env.sh && docker compose up -d');
+    const fullstack = request.projectType === 'fullstack';
+    const composite = fullstack || Boolean(request.includeApp);
+    const compose = request.deliveryOptions?.dockerCompose ?? metadata.defaults.deliveryOptions.dockerCompose;
+    const envPrefix = compose ? 'set -a && source .env && set +a && ' : '';
+    if (compose) steps.push('./scripts/init-env.sh && docker compose up -d');
+    if (db?.initScriptRequired) {
+      const init = composite ? '(cd backend && ./scripts/init-db.sh)' : './scripts/init-db.sh';
+      steps.push(`${envPrefix}${init}`);
     }
-    const envPrefix =
-      request.deliveryOptions?.dockerCompose !== false ? 'set -a && source .env && set +a && ' : '';
-    steps.push(`${envPrefix}cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run`);
-    steps.push('cd frontend && pnpm install && pnpm dev');
+    const cdBackend = composite ? 'cd backend && ' : '';
+    steps.push(`${envPrefix}${cdBackend}./mvnw -pl mugsun-boot-server -am spring-boot:run`);
+    if (fullstack) steps.push('cd frontend && pnpm install && pnpm dev');
   }
 
   return steps.slice(0, 5);

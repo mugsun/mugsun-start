@@ -1,4 +1,19 @@
 import type { GenerateRequest, Metadata, PreviewNextSteps } from '@/api'
+import { derivePackage, normalizeAppSlug } from './validate'
+
+function requestRoot(req: GenerateRequest, meta?: Metadata | null) {
+  const slug = req.appOptions?.appSlug ?? meta?.defaults.appOptions.appSlug ?? ''
+  return req.baseDir || req.artifactId?.trim() ||
+    (req.projectType === 'mobile-app' ? normalizeAppSlug(slug) : meta?.defaults.artifactId) || 'mugsun-demo'
+}
+
+function reproductionPackage(req: GenerateRequest, meta?: Metadata | null): string | undefined {
+  const pkg = req.packageName?.trim()
+  if (!pkg || req.projectType === 'mobile-app') return
+  const group = req.groupId ?? meta?.defaults.groupId ?? ''
+  const artifact = req.artifactId ?? meta?.defaults.artifactId ?? ''
+  if (req.projectType === 'starter-service' || pkg !== derivePackage(group, artifact)) return pkg
+}
 
 /** 轻量 POSIX shell 参数转义 */
 function shQuote(v: string): string {
@@ -12,8 +27,8 @@ function shQuote(v: string): string {
 export function buildCliCommand(req: GenerateRequest, meta?: Metadata | null): string {
   const typeMeta = meta?.projectTypes.find((t) => t.id === req.projectType)
   const isMobileOnly = req.projectType === 'mobile-app'
-  const inferredDir = isMobileOnly ? req.appOptions?.appSlug?.trim() : req.artifactId?.trim()
-  const targetDir = req.baseDir?.trim() || inferredDir || 'mugsun-demo'
+  const inferredDir = isMobileOnly ? normalizeAppSlug(req.appOptions?.appSlug ?? '') : req.artifactId?.trim()
+  const targetDir = requestRoot(req, meta)
 
   const args: string[] = ['npx', 'create-mugsun', shQuote(targetDir), '--type', shQuote(req.projectType)]
 
@@ -23,21 +38,23 @@ export function buildCliCommand(req: GenerateRequest, meta?: Metadata | null): s
     if (req.groupId) args.push('--group-id', shQuote(req.groupId))
     if (req.artifactId) args.push('--artifact-id', shQuote(req.artifactId))
     if (req.name && req.name !== req.artifactId) args.push('--name', shQuote(req.name))
-    if (req.version && req.version !== (meta?.defaults.version ?? '1.0.0-SNAPSHOT')) {
-      args.push('--version-str', shQuote(req.version))
+    const version = req.version?.trim()
+    if (version && version !== meta?.defaults.version) {
+      args.push('--version-str', shQuote(version))
     }
   }
   if (req.description && req.description !== meta?.defaults.description.zh && req.description !== meta?.defaults.description.en) {
     args.push('--description', shQuote(req.description))
   }
 
+  const pkg = reproductionPackage(req, meta)
+  if (pkg) args.push('--package-name', shQuote(pkg))
   if (typeMeta ? typeMeta.supportsStarters : req.projectType === 'starter-service') {
-    if (req.packageName) args.push('--package-name', shQuote(req.packageName))
     if (req.starters !== undefined) args.push('--starters', shQuote(req.starters.join(',')))
   }
 
   if (typeMeta ? typeMeta.supportsBizPackage : req.projectType === 'fullstack' || req.projectType === 'backend') {
-    if (req.bizPackage) args.push('--biz-package', shQuote(req.bizPackage))
+    if (req.bizPackage?.trim()) args.push('--biz-package', shQuote(req.bizPackage.trim()))
   }
 
   if (typeMeta ? typeMeta.supportsDatabase : !isMobileOnly) {
@@ -60,7 +77,7 @@ export function buildCliCommand(req: GenerateRequest, meta?: Metadata | null): s
     if (a.appName) args.push('--app-name', shQuote(a.appName))
     if (a.appSlug) args.push('--app-slug', shQuote(a.appSlug))
     if (a.adapter) args.push('--app-adapter', shQuote(a.adapter))
-    if (a.apiBaseUrl) args.push('--app-api-url', shQuote(a.apiBaseUrl))
+    if (a.apiBaseUrl != null) args.push('--app-api-url', shQuote(a.apiBaseUrl))
     if (a.wxAppId) args.push('--wx-appid', shQuote(a.wxAppId))
     if (a.harmonyBundleName) args.push('--harmony-bundle', shQuote(a.harmonyBundleName))
     if (a.dcloudAppId) args.push('--dcloud-appid', shQuote(a.dcloudAppId))
@@ -91,17 +108,19 @@ export function requestToQueryParams(req: GenerateRequest, meta?: Metadata | nul
     if (req.groupId) q.set('groupId', req.groupId)
     if (req.artifactId) q.set('artifactId', req.artifactId)
     if (req.name) q.set('name', req.name)
-    if (req.version) q.set('version', req.version)
+    const version = req.version?.trim()
+    if (version && version !== meta?.defaults.version) q.set('version', version)
   }
   if (req.baseDir) q.set('baseDir', req.baseDir)
   if (req.description) q.set('description', req.description)
 
+  const pkg = reproductionPackage(req, meta)
+  if (pkg) q.set('packageName', pkg)
   if (typeMeta ? typeMeta.supportsStarters : req.projectType === 'starter-service') {
-    if (req.packageName) q.set('packageName', req.packageName)
     if (req.starters !== undefined) q.set('starters', req.starters.join(','))
   }
   if (typeMeta ? typeMeta.supportsBizPackage : req.projectType === 'fullstack' || req.projectType === 'backend') {
-    if (req.bizPackage) q.set('bizPackage', req.bizPackage)
+    if (req.bizPackage?.trim()) q.set('bizPackage', req.bizPackage.trim())
   }
   if (typeMeta ? typeMeta.supportsDatabase : !isMobileOnly) {
     if (req.database) q.set('database', req.database)
@@ -122,7 +141,7 @@ export function requestToQueryParams(req: GenerateRequest, meta?: Metadata | nul
     if (a.appName) q.set('appName', a.appName)
     if (a.appSlug) q.set('appSlug', a.appSlug)
     if (a.adapter) q.set('adapter', a.adapter)
-    if (a.apiBaseUrl) q.set('apiBaseUrl', a.apiBaseUrl)
+    if (a.apiBaseUrl != null) q.set('apiBaseUrl', a.apiBaseUrl)
     if (a.wxAppId) q.set('wxAppId', a.wxAppId)
     if (a.harmonyBundleName) q.set('harmonyBundleName', a.harmonyBundleName)
     if (a.dcloudAppId) q.set('dcloudAppId', a.dcloudAppId)
@@ -143,22 +162,34 @@ export function requestToQueryParams(req: GenerateRequest, meta?: Metadata | nul
 
 /** 依据 docs/api-contract.md §6 生成一键 curl 下载命令 */
 export function buildCurlCommand(req: GenerateRequest, origin = 'https://start.mugsun.com', meta?: Metadata | null): string {
-  const root =
-    req.baseDir?.trim() ||
-    (req.projectType === 'mobile-app' ? req.appOptions?.appSlug?.trim() : req.artifactId?.trim()) ||
-    'mugsun-demo'
+  const root = requestRoot(req, meta)
   const base = origin.replace(/\/$/, '')
+  // Keep the empty override visible even in clients that discard blank query values.
+  if ((req.projectType === 'mobile-app' || req.includeApp) && req.appOptions?.apiBaseUrl === '') {
+    return `curl -fSL -o ${shQuote(`${root}.zip`)} -H 'Content-Type: application/json' --data-raw ${shQuote(JSON.stringify(req, null, 2))} '${base}/starter.zip'`
+  }
   const qs = requestToQueryParams(req, meta).toString()
   return `curl -fSL -o ${shQuote(`${root}.zip`)} '${base}/starter.zip?${qs}'`
 }
 
+// StarterAppGenerator.hasLocalInfraContainers and its separate app-only Compose target.
+export function starterCapabilities(req: GenerateRequest, meta?: Metadata | null) {
+  const starters = new Set(req.starters ?? meta?.defaults.starters)
+  const db = req.database ?? meta?.defaults.database
+  const compose = req.deliveryOptions?.dockerCompose ?? meta?.defaults.deliveryOptions.dockerCompose ?? true
+  const dockerfile = req.deliveryOptions?.dockerfile ?? meta?.defaults.deliveryOptions.dockerfile ?? true
+  const mybatis = starters.has('mybatis')
+  const dbContainer = mybatis && (db === 'postgresql' || db === 'mysql')
+  const redis = starters.has('cache') || starters.has('lock') || starters.has('mq')
+  const nacos = (req.infraServices ?? meta?.defaults.infraServices ?? []).includes('nacos')
+  const startInfra = compose && (dbContainer || redis || nacos)
+  return { mybatis, dbContainer, redis, nacos, startInfra, hasCompose: startInfra || (compose && dockerfile) }
+}
+
 /** 生成本地兜底的启动指引（服务端 preview.nextSteps 优先） */
 export function buildNextSteps(req: GenerateRequest, meta?: Metadata | null): PreviewNextSteps {
-  const root =
-    req.baseDir?.trim() ||
-    (req.projectType === 'mobile-app' ? req.appOptions?.appSlug?.trim() : req.artifactId?.trim()) ||
-    'mugsun-demo'
-  const db = meta?.databases.find((d) => d.id === req.database)
+  const root = requestRoot(req, meta)
+  const db = meta?.databases.find((d) => d.id === (req.database ?? meta.defaults.database))
 
   if (req.projectType === 'mobile-app') {
     return {
@@ -175,74 +206,26 @@ export function buildNextSteps(req: GenerateRequest, meta?: Metadata | null): Pr
     }
   }
 
+  const steps = [`unzip ${root}.zip && cd ${root}`]
   if (req.projectType === 'starter-service') {
-    const compose = req.deliveryOptions?.dockerCompose !== false
-    const st = new Set(req.starters ?? [])
-    const needsComposeStack =
-      compose &&
-      (st.has('mybatis') || st.has('test') || st.has('cache') || st.has('lock') || st.has('mq') || Boolean(req.infraServices?.length))
-    return {
-      zh: [
-        `unzip ${root}.zip && cd ${root}`,
-        needsComposeStack ? './scripts/init-env.sh && docker compose up -d && ./mvnw test' : './mvnw test',
-        needsComposeStack ? 'set -a && source .env && set +a && ./mvnw spring-boot:run' : './mvnw spring-boot:run'
-      ],
-      en: [
-        `unzip ${root}.zip && cd ${root}`,
-        needsComposeStack ? './scripts/init-env.sh && docker compose up -d && ./mvnw test' : './mvnw test',
-        needsComposeStack ? 'set -a && source .env && set +a && ./mvnw spring-boot:run' : './mvnw spring-boot:run'
-      ]
-    }
+    const { startInfra } = starterCapabilities(req, meta)
+    if (startInfra) steps.push('./scripts/init-env.sh && docker compose up -d')
+    steps.push('./mvnw -B test')
+    steps.push((startInfra ? 'set -a && source .env && set +a && ' : '') + './mvnw spring-boot:run')
+    return { zh: steps, en: [...steps] }
   }
 
-  const useCompose = req.deliveryOptions?.dockerCompose !== false
-  if (req.projectType === 'backend') {
-    const step2Zh = db?.initScriptRequired
-      ? `按 README 使用 ${db.id === 'opengauss' ? 'gsql' : 'ksql'} 手工导入基线 SQL，并配置数据库连接`
-      : useCompose
-        ? './scripts/init-env.sh && docker compose up -d'
-        : '配置 config/application-local.yml 数据库与 Redis 连接'
-    const step2En = db?.initScriptRequired
-      ? `Import the baseline SQL via ${db.id === 'opengauss' ? 'gsql' : 'ksql'} as documented in README and configure JDBC`
-      : useCompose
-        ? './scripts/init-env.sh && docker compose up -d'
-        : 'Configure database and Redis connection in config/application-local.yml'
-    const runCmd = useCompose
-      ? 'set -a && source .env && set +a && ./mvnw -pl mugsun-boot-server -am spring-boot:run'
-      : './mvnw -pl mugsun-boot-server -am spring-boot:run'
-    return {
-      zh: [`unzip ${root}.zip && cd ${root}`, step2Zh, runCmd],
-      en: [`unzip ${root}.zip && cd ${root}`, step2En, runCmd]
-    }
+  const useCompose = req.deliveryOptions?.dockerCompose ?? meta?.defaults.deliveryOptions.dockerCompose ?? true
+  const fullstack = req.projectType === 'fullstack'
+  const composite = fullstack || Boolean(req.includeApp)
+  const backend = composite ? 'cd backend && ' : ''
+  const env = useCompose ? 'set -a && source .env && set +a && ' : ''
+  if (useCompose) steps.push('./scripts/init-env.sh && docker compose up -d')
+  if (db?.initScriptRequired) {
+    const init = composite ? '(cd backend && ./scripts/init-db.sh)' : './scripts/init-db.sh'
+    steps.push(env + init)
   }
-
-  // fullstack
-  const step2Zh = db?.initScriptRequired
-    ? `按 README 使用 ${db.id === 'opengauss' ? 'gsql' : 'ksql'} 导入基线 SQL 后启动后端`
-    : useCompose
-      ? './scripts/init-env.sh && docker compose up -d'
-      : '配置 backend/config/application-local.yml 数据库与 Redis 连接'
-  const step2En = db?.initScriptRequired
-    ? `Import baseline SQL via ${db.id === 'opengauss' ? 'gsql' : 'ksql'} per README, then launch backend`
-    : useCompose
-      ? './scripts/init-env.sh && docker compose up -d'
-      : 'Configure backend/config/application-local.yml for database and Redis'
-  const runPrefix = useCompose ? 'set -a && source .env && set +a && ' : ''
-
-  return {
-    zh: [
-      `unzip ${root}.zip && cd ${root}`,
-      step2Zh,
-      req.includeApp
-        ? `${runPrefix}cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run（另开终端 cd frontend && pnpm install && pnpm dev，移动端在 mobile/）`
-        : `${runPrefix}cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run（另开终端 cd frontend && pnpm install && pnpm dev）`
-    ],
-    en: [
-      `unzip ${root}.zip && cd ${root}`,
-      step2En,
-      req.includeApp
-        ? `${runPrefix}cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run (and in frontend/: pnpm install && pnpm dev; mobile client in mobile/)`
-        : `${runPrefix}cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run (and in frontend/: pnpm install && pnpm dev)`
-    ]
-  }
+  steps.push(`${env}${backend}./mvnw -pl mugsun-boot-server -am spring-boot:run`)
+  if (fullstack) steps.push('cd frontend && pnpm install && pnpm dev')
+  return { zh: steps, en: [...steps] }
 }

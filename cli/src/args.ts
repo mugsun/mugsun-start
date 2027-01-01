@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { detectLocale, t } from './i18n.js';
 import type { Locale, ParsedCliArgs } from './types.js';
+import { trimInput } from './validation.js';
 
 export const DEFAULT_ENDPOINT = 'https://start.mugsun.com';
 
@@ -210,7 +211,7 @@ export function parseCliArgs(
       case '--type':
         result.projectType = assignWithConflictCheck(
           result.projectType,
-          takeValue(flag, inlineVal, idx).trim(),
+          trimInput(takeValue(flag, inlineVal, idx)),
           '--type',
           locale,
         );
@@ -220,7 +221,7 @@ export function parseCliArgs(
       case '--group':
         result.groupId = assignWithConflictCheck(
           result.groupId,
-          takeValue(flag, inlineVal, idx).trim(),
+          trimInput(takeValue(flag, inlineVal, idx)),
           '--group-id',
           locale,
         );
@@ -230,14 +231,14 @@ export function parseCliArgs(
       case '--artifact':
         result.artifactId = assignWithConflictCheck(
           result.artifactId,
-          takeValue(flag, inlineVal, idx).trim(),
+          trimInput(takeValue(flag, inlineVal, idx)),
           '--artifact-id',
           locale,
         );
         break;
       case '-n':
       case '--name':
-        result.name = takeValue(flag, inlineVal, idx).trim();
+        result.name = trimInput(takeValue(flag, inlineVal, idx));
         break;
       case '--description':
         result.description = takeValue(flag, inlineVal, idx);
@@ -247,26 +248,26 @@ export function parseCliArgs(
       case '--package':
         result.packageName = assignWithConflictCheck(
           result.packageName,
-          takeValue(flag, inlineVal, idx).trim(),
+          trimInput(takeValue(flag, inlineVal, idx)),
           '--package-name',
           locale,
         );
         break;
       case '--biz-package':
-        result.bizPackage = takeValue(flag, inlineVal, idx).trim();
+        result.bizPackage = trimInput(takeValue(flag, inlineVal, idx));
         break;
       case '--version-str':
-        result.versionStr = takeValue(flag, inlineVal, idx).trim();
+        result.versionStr = trimInput(takeValue(flag, inlineVal, idx));
         break;
       case '--base-dir':
-        result.baseDir = takeValue(flag, inlineVal, idx).trim();
+        result.baseDir = takeValue(flag, inlineVal, idx);
         break;
       case '-d':
       case '--database':
       case '--db':
         result.database = assignWithConflictCheck(
           result.database,
-          takeValue(flag, inlineVal, idx).trim(),
+          trimInput(takeValue(flag, inlineVal, idx)),
           '--database',
           locale,
         );
@@ -302,34 +303,34 @@ export function parseCliArgs(
         result.includeApp = false;
         break;
       case '--app-name':
-        result.appName = takeValue(flag, inlineVal, idx).trim();
+        result.appName = trimInput(takeValue(flag, inlineVal, idx));
         break;
       case '--app-slug':
-        result.appSlug = takeValue(flag, inlineVal, idx).trim();
+        result.appSlug = trimInput(takeValue(flag, inlineVal, idx));
         break;
       case '--app-adapter':
-        result.appAdapter = takeValue(flag, inlineVal, idx).trim();
+        result.appAdapter = trimInput(takeValue(flag, inlineVal, idx));
         break;
       case '--app-api-url':
-        result.appApiUrl = takeValue(flag, inlineVal, idx).trim();
+        result.appApiUrl = takeValue(flag, inlineVal, idx);
         break;
       case '--wx-appid':
-        result.wxAppId = takeValue(flag, inlineVal, idx).trim();
+        result.wxAppId = trimInput(takeValue(flag, inlineVal, idx));
         break;
       case '--harmony-bundle':
-        result.harmonyBundleName = takeValue(flag, inlineVal, idx).trim();
+        result.harmonyBundleName = trimInput(takeValue(flag, inlineVal, idx));
         break;
       case '--dcloud-appid':
-        result.dcloudAppId = takeValue(flag, inlineVal, idx).trim();
+        result.dcloudAppId = trimInput(takeValue(flag, inlineVal, idx));
         break;
       case '--company':
-        result.companyName = takeValue(flag, inlineVal, idx).trim();
+        result.companyName = trimInput(takeValue(flag, inlineVal, idx));
         break;
       case '--icp':
-        result.icpNumber = takeValue(flag, inlineVal, idx).trim();
+        result.icpNumber = trimInput(takeValue(flag, inlineVal, idx));
         break;
       case '--email':
-        result.contactEmail = takeValue(flag, inlineVal, idx).trim();
+        result.contactEmail = trimInput(takeValue(flag, inlineVal, idx));
         break;
       case '--clean-demo':
         rejectInlineForBoolean();
@@ -424,7 +425,7 @@ Project Options:
   -a, --artifact-id, --artifact  Maven artifactId
   -n, --name <name>          Project display name
       --description <text>   Project description
-  -p, --package-name, --package  Java base package (starter-service)
+  -p, --package-name, --package  Java base package (also the default business package)
       --biz-package <pkg>    Custom business extension package (fullstack/backend)
       --version-str <ver>    Initial project version (default: 1.0.0-SNAPSHOT)
       --base-dir <dir>       Top-level ZIP directory name
@@ -440,7 +441,7 @@ Mobile App (mugsun-app) Options:
       --app-name <name>      App display name
       --app-slug <slug>      App package slug
       --app-adapter <name>   Backend adapter (mugsun-boot | rest | mock)
-      --app-api-url <url>    Production API base URL
+      --app-api-url <url>    Production API base URL ('' keeps upstream config)
       --wx-appid <id>        WeChat Mini Program AppID
       --harmony-bundle <id>  HarmonyOS bundleName (com.example.* forbidden)
       --dcloud-appid <id>    DCloud AppID
@@ -497,7 +498,7 @@ CLI Options:
       --app-name <name>      应用展示名
       --app-slug <slug>      移动端工程 slug
       --app-adapter <name>   后端适配器（mugsun-boot | rest | mock）
-      --app-api-url <url>    生产接口地址
+      --app-api-url <url>    生产接口地址（传 '' 保留上游配置）
       --wx-appid <id>        微信小程序 AppID
       --harmony-bundle <id>  鸿蒙 bundleName（禁止 com.example.*）
       --dcloud-appid <id>    DCloud AppID

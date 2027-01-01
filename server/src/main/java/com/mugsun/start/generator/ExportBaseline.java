@@ -17,6 +17,9 @@ import com.mugsun.start.web.MugsunRequestException;
 /** 将默认裁剪的大文件放入不可变分片。非默认组合仅在内容、权限均相同时复用。 */
 public final class ExportBaseline {
 
+	/** 调整导出规则时同时失效静态分片、请求缓存和解包目录。 */
+	public static final String BUNDLE_RULES_VERSION = "9";
+
 	private ExportBaseline() {
 	}
 
@@ -24,9 +27,16 @@ public final class ExportBaseline {
 		var base = new VirtualProject("", archive.repo());
 		entries.forEach(entry -> base.putSourceRef(entry.path(), entry));
 		switch (archive.repo()) {
-			case "boot" -> BootExportGuards.adaptPlatform(base, "mugsun-boot-core/src/test/java/com/mugsun/boot/",
-					List.of("mugsun-boot-core"), false, false, false, true);
+			case "boot" -> {
+				BootExportGuards.adaptPlatform(base, "mugsun-boot-core/src/test/java/com/mugsun/boot/",
+						List.of("mugsun-boot-core"), false, false, false, true, "");
+				String application = base.readText(DialectImports.APPLICATION);
+				if (application != null) {
+					base.putText(DialectImports.APPLICATION, DialectImports.inject(application));
+				}
+			}
 			case "pc" -> {
+				PcFrontendSlicer.disablePlannedModules(base, "", catalog);
 				String lock = base.readText("pnpm-lock.yaml");
 				if (lock != null) {
 					var remove = new HashSet<String>();
@@ -43,7 +53,7 @@ public final class ExportBaseline {
 				}
 			}
 		}
-		String id = archive.repo() + ":export:" + archive.contentDigest();
+		String id = archive.repo() + ":export:" + BUNDLE_RULES_VERSION + ":" + archive.contentDigest();
 		return base.files().stream().<SourceEntry>map(file -> file instanceof VirtualFile.SourceRefFile ref
 				? ref.entry() : new Rendered(file.path(), ((VirtualFile.MemoryFile) file).content(),
 						file.executable(), archive.repo(), id)).toList();

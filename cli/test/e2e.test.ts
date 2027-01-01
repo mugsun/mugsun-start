@@ -213,6 +213,18 @@ afterEach(async () => {
 });
 
 describe('CLI end-to-end with local stub HTTP server', () => {
+  it.each([['--app-api-url', ''], ['--app-api-url=']])('posts an explicit empty URL for %s', async (...flags) => {
+    const cwd = await mkdtemp(join(tmpdir(), 'create-mugsun-empty-'));
+    cleanups.push(() => rm(cwd, { recursive: true, force: true }));
+    let sent: GenerateRequest | undefined;
+    const stub = await startStubServer({ onZipRequest: (body) => { sent = body; } });
+    cleanups.push(() => stub.close());
+    const code = await runCli(['demo-app', '--endpoint', stub.endpoint, '--type', 'mobile-app', ...flags, '--yes'],
+      { cwd, isTTY: false, stdout: () => {}, stderr: () => {} });
+    expect(code).toBe(0);
+    expect(sent?.appOptions?.apiBaseUrl).toBe('');
+  });
+
   it('downloads, extracts safely, restores executable bits, and prints adapted nextSteps', async () => {
     const workDir = await mkdtemp(join(tmpdir(), 'create-mugsun-e2e-'));
     cleanups.push(() => rm(workDir, { recursive: true, force: true }));

@@ -204,7 +204,7 @@ defineExpose({ validateAll, focusFirstServerError })
         >
           <el-input
             id="f-app-apiBaseUrl"
-            v-model.trim="form.appOptions.apiBaseUrl"
+            v-model="form.appOptions.apiBaseUrl"
             class="mono-input"
             :placeholder="placeholderFor('apiBaseUrl')"
             data-clarity-mask="true"
@@ -239,7 +239,7 @@ defineExpose({ validateAll, focusFirstServerError })
               </template>
               <el-input
                 id="f-app-appSlug"
-                v-model.trim="form.appOptions.appSlug"
+                v-model="form.appOptions.appSlug"
                 class="mono-input"
                 data-clarity-mask="true"
                 v-bind="aria('appSlug')"
@@ -269,7 +269,7 @@ defineExpose({ validateAll, focusFirstServerError })
               >
                 <el-input
                   :id="`f-app-${f.id}`"
-                  v-model.trim="(form.appOptions[f.id] as string)"
+                  v-model="(form.appOptions[f.id] as string)"
                   class="mono-input"
                   :placeholder="placeholderFor(f.id)"
                   data-clarity-mask="true"
@@ -306,7 +306,7 @@ defineExpose({ validateAll, focusFirstServerError })
               <el-input
                 v-else-if="f.id === 'appSlug'"
                 id="f-app-appSlug"
-                v-model.trim="form.appOptions.appSlug"
+                v-model="form.appOptions.appSlug"
                 class="mono-input"
                 :placeholder="placeholderFor(f.id)"
                 data-clarity-mask="true"
@@ -317,7 +317,7 @@ defineExpose({ validateAll, focusFirstServerError })
               <el-input
                 v-else
                 :id="`f-app-${f.id}`"
-                v-model.trim="(form.appOptions[f.id] as string)"
+                v-model="(form.appOptions[f.id] as string)"
                 class="mono-input"
                 :placeholder="placeholderFor(f.id)"
                 data-clarity-mask="true"
@@ -364,7 +364,7 @@ defineExpose({ validateAll, focusFirstServerError })
               >
                 <el-input
                   :id="`f-app-${f.id}`"
-                  v-model.trim="(form.appOptions[f.id] as string)"
+                  v-model="(form.appOptions[f.id] as string)"
                   class="mono-input"
                   :placeholder="placeholderFor(f.id)"
                   data-clarity-mask="true"

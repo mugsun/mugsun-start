@@ -133,6 +133,7 @@ class StaticBundleAndOverlayTests {
 		bootFiles.put("mugsun-boot-server/src/test/java/com/mugsun/boot/ai/AiDisabledApiTest.java", TarFile.text("class AiDisabledApiTest {}"));
 		bootFiles.put("mugsun-boot-server/src/test/java/com/mugsun/boot/DemoAccountsApiTest.java", TarFile.text("class DemoAccountsApiTest {}"));
 		bootFiles.put("scripts/check-banned-dependencies.sh", TarFile.exec("#!/usr/bin/env bash\nexit 0\n"));
+		bootFiles.put("scripts/pg-enable-log-partitions.sql", TarFile.text("-- partitions\n"));
 		bootFiles.put("docs/demo/sql/demo-accounts.sql", TarFile.text("-- demo sql\n"));
 		bootFiles.put("docs/demo/readonly-endpoints.md", TarFile.text("# readonly\n"));
 		bootFiles.put("deploy/k8s/deployment.yaml", TarFile.text("kind: Deployment\n"));
@@ -174,11 +175,13 @@ class StaticBundleAndOverlayTests {
 		pcFiles.put("index.html", TarFile.text("<html><head><title>Mugsun</title></head></html>"));
 		pcFiles.put("src/main.ts", TarFile.text("console.log('boot')\n"));
 		pcFiles.put("src/config/index.ts", TarFile.text("export default { systemInfo: { name: 'Mugsun' } }\n"));
-		pcFiles.put(".env", TarFile.text("VITE_PORT = 3006\nVITE_ENABLE_GIS = true\nVITE_ENABLE_TRACK = true\nVITE_ENABLE_AI = true\n"));
+		pcFiles.put(".env", TarFile.text("VITE_PORT = 3006\nVITE_ENABLE_CLOUD = true\nVITE_ENABLE_GIS = true\nVITE_ENABLE_TRACK = true\nVITE_ENABLE_AI = true\n"));
 		pcFiles.put(".env.development", TarFile.text("VITE_API_PROXY_URL = http://localhost:8080\n"));
 		pcFiles.put("modules/gis/index.ts", TarFile.text("export const gis = true\n"));
 		pcFiles.put("modules/track/index.ts", TarFile.text("export const track = true\n"));
 		pcFiles.put("modules/ai/index.ts", TarFile.text("export const ai = true\n"));
+		pcFiles.put("modules/cloud/index.ts", TarFile.text("export {}\n"));
+		pcFiles.put("tests/unit/cloud/api.test.ts", TarFile.text("export {}\n"));
 		pcFiles.put("tests/unit/gis/map.test.ts", TarFile.text("test('gis', () => {})\n"));
 		pcFiles.put("tests/unit/track/replay.test.ts", TarFile.text("test('track', () => {})\n"));
 		pcFiles.put("tests/unit/ai/chat.test.ts", TarFile.text("test('ai', () => {})\n"));
@@ -396,6 +399,7 @@ class StaticBundleAndOverlayTests {
 				"mugsun-boot-ai/pom.xml",
 				"mugsun-boot-server/src/test/java/com/mugsun/boot/track/TrackJobTest.java",
 				"scripts/check-banned-dependencies.sh",
+				"scripts/pg-enable-log-partitions.sql",
 				"docs/demo/sql/demo-accounts.sql",
 				"docs/demo/readonly-endpoints.md",
 				"deploy/k8s/deployment.yaml",
@@ -436,7 +440,10 @@ class StaticBundleAndOverlayTests {
 				"src/assets/images/avatar/avatar5.webp",
 				"src/assets/images/avatar/avatar10.webp",
 				"docs/前端说明-中文.md");
+		assertThat(new String(pcEntries.get(".env").bytes(), StandardCharsets.UTF_8)).contains("VITE_ENABLE_CLOUD = false");
 		assertThat(pcEntries).doesNotContainKeys(
+				"modules/cloud/index.ts",
+				"tests/unit/cloud/api.test.ts",
 				"src/mock/json/chinaMap.json",
 				"e2e/crawl.spec.ts",
 				"e2e-smoke/smoke.spec.ts",
@@ -456,9 +463,65 @@ class StaticBundleAndOverlayTests {
 		Map<String, EntryInfo> appEntries = inspectZip(appZip);
 		assertThat(new ArrayList<>(appEntries.keySet())).isSorted();
 		assertThat(appEntries).containsKeys("App.uvue", "scripts/doctor.mjs", ".github/workflows/app-ci.yml");
+		assertThat(appEntries.keySet()).containsAll(TemplateFixtures.skills().keySet());
 		assertThat(appEntries).doesNotContainKeys("harmony-configs/build-profile.json5", "harmony-configs/AppScope/app.json5");
 		assertThat(appEntries.get("scripts/doctor.mjs").executable()).isTrue();
 		assertRawZip32BrowserSpliceCompatible(appZip, appEntries.size());
+	}
+
+	@Test
+	void backendReproductionAndBlankVersionsMatchPostedZip() throws Exception {
+		for (String type : List.of("backend", "fullstack")) {
+			for (var packages : List.of(List.of("", ""), List.of("com.acme.base", ""),
+					List.of("", "com.acme.orders"), List.of("com.acme.base", "com.acme.orders"))) {
+				String pkg = packages.get(0);
+				String biz = packages.get(1);
+				String json = """
+						{"projectType":"%s","artifactId":"shop-api","version":"   ",
+						 "packageName":"%s","bizPackage":"%s"}
+						""".formatted(type, pkg, biz);
+				var overlay = this.mvc.perform(post("/api/v1/generate/overlay")
+						.contentType(MediaType.APPLICATION_JSON).content(json))
+					.andExpect(status().isOk()).andReturn().getResponse();
+				String curl = this.jsonMapper.readTree(overlay.getContentAsString()).path("curlCommand").asString();
+				String url = curl.substring(curl.indexOf("/starter.zip?"), curl.lastIndexOf("'"));
+				var posted = this.mvc.perform(post("/starter.zip").contentType(MediaType.APPLICATION_JSON).content(json))
+					.andExpect(status().isOk()).andReturn().getResponse();
+				for (String suffix : List.of("", "&version=", "&version=%20", "&version=%20%20%20")) {
+					var replay = this.mvc.perform(get(URI.create(url + suffix)))
+						.andExpect(status().isOk()).andReturn().getResponse();
+					assertThat(replay.getContentLengthLong()).isEqualTo(posted.getContentAsByteArray().length);
+					assertThat(replay.getContentAsByteArray()).as(type + suffix).isEqualTo(posted.getContentAsByteArray());
+				}
+				this.mvc.perform(get(URI.create(url + "&version=%20%09%20")))
+						.andExpect(status().isBadRequest());
+			}
+		}
+	}
+
+	@Test
+	void commandsPreserveBackendPackageAndBusinessOverride() throws Exception {
+		for (String type : List.of("backend", "fullstack")) {
+			for (String biz : List.of("", "com.acme.orders")) {
+				var response = this.mvc.perform(post("/api/v1/generate/overlay")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"projectType":"%s","artifactId":"shop-api","version":"  ",
+								 "packageName":"com.acme.shop","bizPackage":"%s"}
+								""".formatted(type, biz)))
+					.andExpect(status().isOk()).andReturn().getResponse();
+				var overlay = this.jsonMapper.readTree(response.getContentAsString());
+				String cli = overlay.path("cliCommand").asString();
+				String curl = overlay.path("curlCommand").asString();
+				assertThat(cli).contains("--package-name com.acme.shop").doesNotContain("--version-str");
+				assertThat(curl).contains("packageName=com.acme.shop").doesNotContain("version=");
+				assertThat(overlay.path("fallbackDownloadUrl").asString()).contains("packageName=com.acme.shop");
+				if (!biz.isEmpty()) {
+					assertThat(cli).contains("--biz-package " + biz);
+					assertThat(curl).contains("bizPackage=" + biz);
+				}
+			}
+		}
 	}
 
 	@Test

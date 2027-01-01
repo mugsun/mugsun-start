@@ -51,11 +51,10 @@ public class StarterAppGenerator {
 		boolean hasNacos = req.hasInfraService("nacos");
 
 		String pkgPath = req.packageName().replace('.', '/');
-		String appPrefix = toPascalCase(req.artifactId());
-		String appClass = appPrefix + "Application";
+		String appClass = toPascalCase(req.artifactId()) + "Application";
 
 		// 1. pom.xml
-		project.putText("pom.xml", buildPomXml(req, catalog, platform, db, hasWebStarter, needsWebMvc, hasMybatis,
+		project.putText("pom.xml", buildPomXml(req, catalog, platform, db, needsWebMvc, hasMybatis,
 				needsTestH2));
 		project.addKeyFile("pom.xml");
 
@@ -134,26 +133,21 @@ public class StarterAppGenerator {
 	}
 
 	private String buildPomXml(ResolvedGenerateRequest req, Catalog catalog, PlatformInfo platform, DatabaseSpec db,
-			boolean hasWebStarter, boolean needsWebMvc, boolean hasMybatis, boolean needsTestH2) {
+			boolean needsWebMvc, boolean hasMybatis, boolean needsTestH2) {
 		StringBuilder deps = new StringBuilder();
 
+		// 主类和可选 Controller 直接使用 Boot / MVC，不能依赖业务 Starter 的传递依赖或测试类路径。
+		appendDep(deps, "org.springframework.boot",
+				needsWebMvc ? "spring-boot-starter-webmvc" : "spring-boot-starter", null, null);
 		if (req.starters().isEmpty()) {
 			appendDep(deps, "com.mugsun", "mugsun-core-tool", null, null);
 		}
-		boolean hasCompileStarter = false;
 		for (String starterId : req.starters()) {
 			StarterSpec spec = catalog.starter(starterId);
 			if (spec != null) {
-				boolean compile = spec.scope() == null || "compile".equals(spec.scope());
-				hasCompileStarter |= compile;
-				appendDep(deps, spec.groupId(), spec.artifactId(), null, compile ? null : spec.scope());
+				appendDep(deps, spec.groupId(), spec.artifactId(), null,
+						"compile".equals(spec.scope()) ? null : spec.scope());
 			}
-		}
-		if (needsWebMvc && !hasWebStarter) {
-			appendDep(deps, "org.springframework.boot", "spring-boot-starter-webmvc", null, null);
-		}
-		else if (!hasCompileStarter) {
-			appendDep(deps, "org.springframework.boot", "spring-boot-starter", null, null);
 		}
 
 		if (hasMybatis && db != null) {
@@ -278,14 +272,11 @@ public class StarterAppGenerator {
 		return """
 				package %s;
 
-				import org.springframework.boot.SpringApplication;
-				import org.springframework.boot.autoconfigure.SpringBootApplication;
-
-				@SpringBootApplication
+				@org.springframework.boot.autoconfigure.SpringBootApplication
 				public class %s {
 
 					public static void main(String[] args) {
-						SpringApplication.run(%s.class, args);
+						org.springframework.boot.SpringApplication.run(%s.class, args);
 					}
 
 				}

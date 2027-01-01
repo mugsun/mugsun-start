@@ -137,6 +137,11 @@ node dist/cli.js my-app --type starter-service --starters web,i18n,trace,doc --e
   仅排除未选 Track 和 AI 的默认调用。主适配器必须存在且提供有效调用，
   其余字典、上传调用和主适配器调用都须匹配。所有模式缺失技能或镜像不一致时均未就绪。
 - `deploy/prepare-archives.sh` 为每个归档写入同名 `.manifest` 和 `.sha256`。
+  整批校验完成后原子切换 `current` 到 `.releases/<批次>/`，旧批次保留给在途请求。
+  将输出根目录整体只读挂载，勿只挂载解析后的链接目标。没有 `current` 时兼容旧平铺目录。
+  `--only` 定义整批内容，未选仓库不会从上一批补齐。并发发布会立即失败。
+  如遇断电残留 `.prepare.lock`，核对其中的 PID 并确认无发布进程后再清理。
+  旧批次请在所有读者完成后离线回收。
   发布模式用 Git 解析标签并按提交下载。工作树归档不声明发布标签，
   其中 HEAD 仅用于定位基线，非 Git 目录标为 `unknown`。将三份文件一起部署，
   服务端按仓名、目录版本、模板版本、来源和归档摘要校验。无来源清单且未配置
@@ -157,6 +162,23 @@ node dist/cli.js my-app --type starter-service --starters web,i18n,trace,doc --e
   生成、分片和下载缓存共用按请求固定的快照。直接读取本地目录时，
   `treeSha256` 按过滤后相对路径升序计算，对每项依次输入 UTF-8 路径、NUL、
   可执行标记（1 或 0）、NUL、十进制字节数、NUL 和原始文件字节。
+
+### 生成工程验证
+
+在 `server/` 运行 `./mvnw -B -ntp verify`，Failsafe 会用生成的 Maven Wrapper
+实际构建九组独立服务。仅验证此矩阵可加 `-Dit.test=GeneratedProjectBuildIT#starter`。
+同级上游仓库存在时会自动执行对应的后端、PC 和移动端检查，产物只写到临时目录。
+可用 `-Dmugsun.start.upstreamRoot=<目录>` 指定三个上游仓库的共同父目录。
+
+`-Prelease-gate` 默认同时启用 `mugsun.start.requireUpstream=true` 和
+`mugsun.start.checkPnpm=true`。缺少所需上游仓库时验证会失败。PC 的 8 种裁剪组合
+都会实际运行 `pnpm install --frozen-lockfile --ignore-scripts --prefer-offline`，
+检查依赖已安装且锁文件未变，并在空模块组合中验证修改依赖清单后冻结安装会失败。
+离线时可加 `-Dmugsun.start.checkPnpm=false` 跳过安装，仍会检查上游仓库。
+
+每周和手动触发的 server-ci 按目录版本检出上游标签，默认使用当前 GitHub 仓库所有者，
+可通过仓库变量 `MUGSUN_UPSTREAM_OWNER` 指定上游组织。`release-gate` 的 `pc` 任务
+按 `catalog/catalog.json` 中的 `platform.pnpmVersion` 安装精确版本的 pnpm。
 
 ## 相关仓库
 

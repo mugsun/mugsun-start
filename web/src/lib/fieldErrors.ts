@@ -31,13 +31,13 @@ export const FORM_FIELDS: ReadonlySet<string> = new Set<string>([...TOP_FORM_FIE
 export const FIELD_ERROR_KEYS: Record<FormFieldKey, Record<string, string>> = {
   groupId: { required: 'form.err.groupRequired', pattern: 'form.err.group', maxLength: 'form.err.group' },
   artifactId: { required: 'form.err.artifactRequired', pattern: 'form.err.artifact', maxLength: 'form.err.artifact' },
-  name: { required: 'form.err.nameRequired', maxLength: 'form.err.name', invalid: 'form.err.controlChars' },
-  baseDir: { pattern: 'form.err.baseDir', maxLength: 'form.err.baseDir', invalid: 'form.err.baseDir' },
-  packageName: { required: 'form.err.packageRequired', pattern: 'form.err.packageName', maxLength: 'form.err.packageName', keyword: 'form.err.packageName' },
-  bizPackage: { pattern: 'form.err.bizPackage', maxLength: 'form.err.bizPackage', keyword: 'form.err.bizPackage' },
+  name: { required: 'form.err.nameRequired', maxLength: 'form.err.name', pattern: 'form.err.controlChars', invalid: 'form.err.controlChars' },
+  baseDir: { invalidPath: 'form.err.baseDir', pattern: 'form.err.baseDir', maxLength: 'form.err.baseDir', invalid: 'form.err.baseDir' },
+  packageName: { required: 'form.err.packageRequired', pattern: 'form.err.packageName', maxLength: 'form.err.packageName', prohibitedRootPackage: 'form.err.prohibitedRootPackage', keyword: 'form.err.packageName' },
+  bizPackage: { pattern: 'form.err.bizPackage', maxLength: 'form.err.bizPackage', prohibitedRootPackage: 'form.err.prohibitedRootPackage', keyword: 'form.err.bizPackage' },
   version: { pattern: 'form.err.version', maxLength: 'form.err.version' },
-  description: { maxLength: 'form.err.description', invalid: 'form.err.controlChars' },
-  'appOptions.appName': { required: 'app.err.appNameRequired', maxLength: 'app.err.appName', invalid: 'form.err.controlChars' },
+  description: { maxLength: 'form.err.description', pattern: 'form.err.controlChars', invalid: 'form.err.controlChars' },
+  'appOptions.appName': { required: 'app.err.appNameRequired', maxLength: 'app.err.appName', pattern: 'form.err.controlChars', invalid: 'form.err.controlChars' },
   'appOptions.appSlug': { required: 'app.err.appSlugRequired', pattern: 'app.err.appSlug', maxLength: 'app.err.appSlug' },
   'appOptions.adapter': { required: 'app.err.adapter', invalid: 'app.err.adapter', unsupported: 'app.err.adapter' },
   'appOptions.apiBaseUrl': { pattern: 'app.err.apiBaseUrl', maxLength: 'app.err.apiBaseUrl', invalid: 'app.err.apiBaseUrl' },
@@ -48,8 +48,8 @@ export const FIELD_ERROR_KEYS: Record<FormFieldKey, Record<string, string>> = {
     forbiddenPrefix: 'app.err.harmonyForbiddenPrefix'
   },
   'appOptions.dcloudAppId': { pattern: 'app.err.dcloudAppId', maxLength: 'app.err.dcloudAppId' },
-  'appOptions.companyName': { maxLength: 'app.err.companyName', invalid: 'form.err.controlChars' },
-  'appOptions.icpNumber': { maxLength: 'app.err.icpNumber', invalid: 'form.err.controlChars' },
+  'appOptions.companyName': { maxLength: 'app.err.companyName', pattern: 'form.err.controlChars', invalid: 'form.err.controlChars' },
+  'appOptions.icpNumber': { maxLength: 'app.err.icpNumber', pattern: 'form.err.controlChars', invalid: 'form.err.controlChars' },
   'appOptions.contactEmail': { pattern: 'app.err.contactEmail', maxLength: 'app.err.contactEmail' }
 }
 

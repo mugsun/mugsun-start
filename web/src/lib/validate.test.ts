@@ -61,6 +61,18 @@ describe('validate', () => {
     expect(checkAppOptionField('not-an-email', field('contactEmail'))).toBe('pattern')
   })
 
+  it.each(['backend', 'fullstack', 'starter-service'])('checks derived Java packages and blank versions for %s', (projectType) => {
+    const req = { projectType, groupId: 'com.acme', artifactId: 'class', name: 'shop', baseDir: 'shop', version: '   ' }
+    expect(hasClientValidationErrors({ ...req, artifactId: 'int' }, meta)).toBe(true)
+    expect(hasClientValidationErrors({ ...req, artifactId: 'in-t' }, meta)).toBe(false)
+    expect(hasClientValidationErrors({ ...req, groupId: 'com.class', artifactId: 'shop-api' }, meta)).toBe(true)
+    expect(hasClientValidationErrors(req, meta)).toBe(true)
+    expect(hasClientValidationErrors({ ...req, packageName: '  ', bizPackage: 'com.acme.biz' }, meta)).toBe(true)
+    expect(hasClientValidationErrors({ ...req, packageName: 'com.acme.shop' }, meta)).toBe(false)
+    expect(hasClientValidationErrors({ ...req, artifactId: 'shop-api', packageName: 'com.class' }, meta)).toBe(true)
+    expect(hasClientValidationErrors({ ...req, artifactId: 'shop-api' }, meta)).toBe(false)
+  })
+
   it('detects client-side validation errors before firing debounced auto-preview requests', () => {
     const baseReq = {
       projectType: 'fullstack',

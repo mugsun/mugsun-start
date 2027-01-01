@@ -92,7 +92,8 @@ export function fromQuery(search: string, meta: Metadata): ParsedShareQuery {
   const appPartial: Partial<AppOptionsRequest> = {}
   const appMap = new Map(meta.appOptions.fields.map((f) => [f.id, f]))
   for (const fieldMeta of meta.appOptions.fields) {
-    const raw = q.get(fieldMeta.id)
+    const raw = q.get(fieldMeta.id) ?? q.get('appOptions.' + fieldMeta.id) ??
+      (fieldMeta.id === 'apiBaseUrl' ? q.get('appApiBaseUrl') : null)
     if (raw === null) continue
     if (fieldMeta.type === 'boolean') {
       const b = parseBool(raw)

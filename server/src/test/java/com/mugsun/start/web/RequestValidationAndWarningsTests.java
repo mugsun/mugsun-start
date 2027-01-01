@@ -1,13 +1,18 @@
 package com.mugsun.start.web;
 
 import java.util.List;
+import java.util.regex.Pattern;
 
+import com.mugsun.start.catalog.CatalogRepository;
+import com.mugsun.start.generator.ProjectGeneratorService;
 import com.mugsun.start.request.GenerateRequest;
 import com.mugsun.start.request.GenerateRequestValidator;
 import com.mugsun.start.request.ResolvedGenerateRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -38,6 +43,12 @@ class RequestValidationAndWarningsTests {
 
 	@Autowired
 	private JsonMapper jsonMapper;
+
+	@Autowired
+	private CatalogRepository catalogRepository;
+
+	@Autowired
+	private ProjectGeneratorService generator;
 
 	private MockMvc mvc;
 
@@ -83,6 +94,127 @@ class RequestValidationAndWarningsTests {
 		JsonNode b2 = this.jsonMapper.readTree(r2.getResponse().getContentAsString());
 		assertThat(b2.path("details").get(0).path("field").asString()).isEqualTo("database");
 		assertThat(b2.path("details").get(0).path("reason").asString()).isEqualTo("ambiguous");
+	}
+
+	@Test
+	void rejectsProhibitedPackageRootsWithoutChangingLegalSegments() throws Exception {
+		for (String type : List.of("starter-service", "backend", "fullstack")) {
+			for (String field : List.of("packageName", "bizPackage", "groupId")) {
+				for (String root : List.of("java", "java.lang", "java.billing")) {
+					boolean english = root.equals("java");
+					var response = this.mvc.perform(post("/starter.zip").contentType(MediaType.APPLICATION_JSON)
+							.header("Accept-Language", english ? "en" : "zh")
+							.content("""
+									{"projectType":"%s","artifactId":"billing","%s":"%s"}
+									""".formatted(type, field, root)))
+						.andExpect(status().isBadRequest()).andReturn().getResponse();
+					var error = this.jsonMapper.readTree(response.getContentAsString());
+					assertThat(error.path("code").asString()).isEqualTo("INVALID_PARAMETER");
+					var detail = error.path("details").get(0);
+					assertThat(detail.path("field").asString()).isEqualTo(field.equals("bizPackage") ? field : "packageName");
+					assertThat(detail.path("reason").asString()).isEqualTo("prohibitedRootPackage");
+					assertThat(detail.path("message").asString()).contains("java", english ? "root package" : "根包名");
+				}
+			}
+			for (String pkg : List.of("com.java.billing", "com.example.billing", "javax.billing")) {
+				var raw = new GenerateRequest();
+				raw.setProjectType(type);
+				raw.setPackageName(pkg);
+				assertThat(this.validator.validateAndResolve(raw).effectiveBizPackage()).isEqualTo(pkg);
+				raw.setBizPackage(pkg);
+				assertThat(this.validator.validateAndResolve(raw).bizPackage()).isEqualTo(pkg);
+			}
+		}
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "spring,SpringApplication", "spring-boot,SpringBootApplication", "spring--boot,SpringBootApplication",
+			"billing,BillingApplication", "in-t,InTApplication" })
+	void generatedEntryPointAndTestNamesMatchEvenWhenSpringTypesShareTheName(String artifact, String name) {
+		for (var starters : List.of(List.<String>of(), List.of("web", "test"))) {
+			var raw = new GenerateRequest();
+			raw.setProjectType("starter-service");
+			raw.setArtifactId(artifact);
+			raw.setStarters(starters);
+			raw.setGroupId("com.acme");
+			var resolved = this.validator.validateAndResolve(raw);
+			var project = this.generator.generate(resolved);
+			String path = resolved.packageName().replace('.', '/') + "/" + name;
+			assertThat(project.readText("src/main/java/" + path + ".java"))
+					.contains("public class " + name, "@org.springframework.boot.autoconfigure.SpringBootApplication",
+							"org.springframework.boot.SpringApplication.run(" + name + ".class, args)")
+					.doesNotContain("import ");
+			String test = project.readText("src/test/java/" + path + "Tests.java");
+			assertThat(test).contains("@SpringBootTest", "class " + name + "Tests");
+			var imports = Pattern.compile("(?m)^import (?:static )?[\\w.]+\\.(\\w+);$").matcher(test)
+					.results().map(match -> match.group(1)).toList();
+			assertThat(imports).hasSize(starters.isEmpty() ? 7 : 9).doesNotHaveDuplicates()
+					.doesNotContain(name, name + "Tests", "SpringApplication", "SpringBootApplication");
+			String body = test.substring(test.indexOf("@SpringBootTest"));
+			for (String symbol : imports) {
+				assertThat(body).as("unused import %s", symbol).containsPattern("\\b" + symbol + "\\b");
+			}
+		}
+	}
+
+	@Test
+	void rejectsDerivedKeywordForEveryJavaProject() throws Exception {
+		for (String type : List.of("starter-service", "backend", "fullstack")) {
+			for (String artifact : List.of("class", "int", "shop-api")) {
+				String group = artifact.equals("shop-api") ? "com.class" : "com.acme";
+				var response = this.mvc.perform(post("/starter.zip").contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"projectType":"%s","groupId":"%s","artifactId":"%s"}
+								""".formatted(type, group, artifact)))
+					.andExpect(status().isBadRequest()).andReturn().getResponse();
+				JsonNode error = this.jsonMapper.readTree(response.getContentAsString());
+				assertThat(error.path("code").asString()).isEqualTo("INVALID_PARAMETER");
+				JsonNode detail = error.path("details").get(0);
+				assertThat(detail.path("field").asString()).isEqualTo("packageName");
+				assertThat(detail.path("reason").asString()).isEqualTo("keyword");
+			}
+			var valid = new GenerateRequest();
+			valid.setProjectType(type);
+			valid.setGroupId("com.acme");
+			valid.setArtifactId("in-t");
+			assertThat(this.validator.validateAndResolve(valid).packageName()).isEqualTo("com.acme.in_t");
+		}
+	}
+
+	@Test
+	void respectsJavaPackageOverridesAndSkipsMobile() {
+		GenerateRequest raw = new GenerateRequest();
+		raw.setProjectType("backend");
+		raw.setGroupId("com.acme");
+		raw.setArtifactId("shop-admin");
+		raw.setPackageName("  ");
+		assertThat(this.validator.validateAndResolve(raw).effectiveBizPackage()).isEqualTo("com.acme.shop_admin");
+		raw.setArtifactId("class");
+		raw.setPackageName("com.acme.shop");
+		assertThat(this.validator.validateAndResolve(raw).effectiveBizPackage()).isEqualTo("com.acme.shop");
+		raw.setBizPackage("com.acme.orders");
+		assertThat(this.validator.validateAndResolve(raw).effectiveBizPackage()).isEqualTo("com.acme.orders");
+		raw.setProjectType("mobile-app");
+		raw.setPackageName("com.acme.class");
+		raw.setBizPackage(null);
+		assertThat(this.validator.validateAndResolve(raw).artifactId()).isEqualTo("class");
+	}
+
+	@Test
+	void blankVersionUsesCatalogDefaultInPomAndCommands() {
+		String version = this.catalogRepository.get().defaults().version();
+		GenerateRequest raw = new GenerateRequest();
+		raw.setProjectType("starter-service");
+		for (String blank : List.of("", "   ", "\u3000")) {
+			raw.setVersion(blank);
+			var resolved = this.validator.validateAndResolve(raw);
+			assertThat(resolved.version()).isEqualTo(version);
+			var project = this.generator.generate(resolved);
+			assertThat(project.readText("pom.xml")).contains("<version>" + version + "</version>")
+				.doesNotContain("<version></version>");
+			assertThat(project.cliCommand()).doesNotContain("--version-str");
+			assertThat(project.curlCommand()).doesNotContain("version=");
+		}
 	}
 
 	@Test

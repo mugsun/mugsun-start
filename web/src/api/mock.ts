@@ -2,7 +2,7 @@
  * 高保真前端 Mock 引擎：100% 对齐 catalog/catalog.json 与 docs/api-contract.md（v1.1.0）。
  * 覆盖：
  *   - GET /api/v1/metadata（含 ETag / sourceMode / sourcesReady）
- *   - POST & GET /api/v1/preview（4 工程形态、7 大方言、16 Starters、移动端联动、警告清单、nextSteps、cli/curl 命令）
+ *   - POST & GET /api/v1/preview（4 工程形态、7 大方言、17 Starters、移动端联动、警告清单、nextSteps、cli/curl 命令）
  *   - POST /api/v1/preview/file（高保真动态源码生成、256 KiB 截断、二进制拒绝、路径穿越防护）
  *   - POST & GET /starter.zip（JSON / form-urlencoded / query、415 校验、Content-Disposition）
  *   - GET /healthz
@@ -29,10 +29,11 @@ import type {
   PreviewNode,
   PreviewResult
 } from './types'
-import { buildCliCommand, buildCurlCommand, buildNextSteps, requestToQueryParams } from '../lib/commands'
-import { checkAppOptionField, checkField, derivePackage, isReservedSegment } from '../lib/validate'
+import { buildCliCommand, buildCurlCommand, buildNextSteps, requestToQueryParams, starterCapabilities } from '../lib/commands'
+import { isReservedSegment, parseAppApiUrl, resolveRequestFields, validateRequestFields } from '../lib/validate'
 import { computeInstantWarnings } from '../lib/warnings'
 import { bytesToBase64, spliceZip } from '../lib/zipSplice'
+import { businessSources, renderCi, serverPom, starterPom, starterSources } from './mockTemplates'
 
 export const MOCK_BASE = 'mock://start.mugsun.com'
 export const MAX_PREVIEW_BYTES = 262_144
@@ -64,13 +65,9 @@ export function buildMockMetadata(degraded = false): Metadata {
 }
 
 function pascal(s: string): string {
-  return (
-    s
-      .split(/[^a-zA-Z0-9]+/)
-      .filter(Boolean)
-      .map((w) => w[0].toUpperCase() + w.slice(1))
-      .join('') || 'Demo'
-  )
+  const name = s.split(/[^a-zA-Z0-9]+/).filter(Boolean)
+    .map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase()).join('')
+  return !name || /^\d/.test(name) ? 'App' + name : name
 }
 
 function detectLanguage(path: string): string | null {
@@ -115,50 +112,24 @@ interface NormalizedReq {
 function normalizeRequest(raw: GenerateRequest, lang: 'zh' | 'en', meta: Metadata): NormalizedReq {
   const d = meta.defaults
   const projectType = raw.projectType || d.projectType
-  const appOptions: AppOptionsRequest = {
-    ...d.appOptions,
-    ...(raw.appOptions ?? {})
-  }
+  const fields = resolveRequestFields(raw, meta)
   const deliveryOptions: DeliveryOptionsRequest = {
     ...d.deliveryOptions,
     ...(raw.deliveryOptions ?? {})
   }
-  const groupId = raw.groupId ?? d.groupId
-  const artifactId = raw.artifactId ?? (projectType === 'mobile-app' ? appOptions.appSlug : d.artifactId)
-  const name = raw.name ?? (projectType === 'mobile-app' ? appOptions.appName : artifactId)
-  const baseDir = raw.baseDir ?? (projectType === 'mobile-app' ? appOptions.appSlug : artifactId)
-  const packageName = raw.packageName || derivePackage(groupId, artifactId)
-  const bizPackage = raw.bizPackage ?? ''
-  const version = raw.version ?? d.version
-  const description = raw.description ?? d.description[lang]
-  const database = raw.database ?? d.database
-  const modules = Array.isArray(raw.modules) ? [...new Set(raw.modules.map((m) => m.trim()).filter(Boolean))] : []
-  const starters =
-    projectType === 'starter-service'
-      ? raw.starters === undefined
-        ? [...d.starters]
-        : [...new Set(raw.starters.map((s) => s.trim()).filter(Boolean))]
-      : []
-  const infraServices = Array.isArray(raw.infraServices)
-    ? [...new Set(raw.infraServices.map((s) => s.trim()).filter(Boolean))]
-    : [...(d.infraServices ?? [])]
-  const includeApp = Boolean(raw.includeApp)
+  const ordered = (specs: { id: string }[], ids: string[] = []) => {
+    const selected = new Set(ids.map((id) => id.trim()))
+    return specs.map((spec) => spec.id).filter((id) => selected.has(id))
+  }
   return {
+    ...fields,
     projectType,
-    groupId,
-    artifactId,
-    name,
-    description,
-    packageName,
-    bizPackage,
-    version,
-    baseDir,
-    database,
-    modules,
-    starters,
-    infraServices,
-    includeApp,
-    appOptions,
+    description: raw.description?.trim() ?? d.description[lang],
+    database: raw.database?.trim() ?? d.database,
+    modules: ordered(meta.modules, raw.modules ?? []),
+    starters: projectType === 'starter-service' ? ordered(meta.starters, raw.starters ?? d.starters) : [],
+    infraServices: ordered(meta.infraServices ?? [], raw.infraServices ?? d.infraServices),
+    includeApp: Boolean(raw.includeApp),
     deliveryOptions
   }
 }
@@ -171,19 +142,24 @@ interface VirtualFile {
   keyFile?: boolean
 }
 
+// Same pre-existing production block as the Server's ValidationVectorTests snapshot.
+const upstreamProduction = {
+  base: 'https://origin.example.test',
+  host: 'origin.example.test',
+  restBaseUrl: 'https://origin.example.test/api',
+  shareBaseUrl: 'https://origin.example.test/share'
+}
+
 function renderMobileFiles(prefix: string, req: NormalizedReq): VirtualFile[] {
   const p = (rel: string) => (prefix ? `${prefix}/${rel}` : rel)
   const a = req.appOptions
   const scheme = a.appSlug.replace(/-/g, '')
   const storagePrefix = `${a.appSlug.replace(/-/g, '_')}_`
   const bundle = a.harmonyBundleName || `com.mugsun.${a.appSlug.replace(/-/g, '_')}`
-  const host = (() => {
-    try {
-      return new URL(a.apiBaseUrl).hostname
-    } catch {
-      return 'api.example.com'
-    }
-  })()
+  const production = a.apiBaseUrl === '' ? upstreamProduction : parseAppApiUrl(a.apiBaseUrl)
+  if (!production) throw new Error('Invalid production URL')
+  const { host, base, restBaseUrl, shareBaseUrl } = production
+  const quote = (value: string) => "'" + value.replaceAll("'", "\\'") + "'"
 
   return [
     {
@@ -238,12 +214,14 @@ function renderMobileFiles(prefix: string, req: NormalizedReq): VirtualFile[] {
         '',
         `export const DEV_CONFIG = {`,
         `  apiBaseUrl: 'http://localhost:8080',`,
+        ...(prefix ? ["  bootBaseUrl: 'http://127.0.0.1:8080',", "  restBaseUrl: 'http://127.0.0.1:8080/api',"] : []),
         `  devTools: true`,
         `}`,
         '',
         `export const PROD_CONFIG = {`,
-        `  apiBaseUrl: ${JSON.stringify(a.apiBaseUrl)},`,
-        `  shareBaseUrl: ${JSON.stringify(a.apiBaseUrl)},`,
+        `  apiBaseUrl: ${quote(base)},`,
+        `  bootBaseUrl: ${quote(base)},`,
+        `  restBaseUrl: ${quote(restBaseUrl)},`,
         `  allowedWebviewHosts: [${a.cleanDemo ? JSON.stringify(host) : `${JSON.stringify(host)}, 'docs.mugsun.com'`}],`,
         `  devTools: false`,
         `}`,
@@ -252,9 +230,11 @@ function renderMobileFiles(prefix: string, req: NormalizedReq): VirtualFile[] {
     },
     {
       path: p('config/compliance.ts'),
+      keyFile: true,
       content: [
         `export const COMPLIANCE_CONFIG = {`,
         `  appName: ${JSON.stringify(a.appName)},`,
+        `  shareBaseUrl: ${quote(shareBaseUrl)},`,
         `  companyName: ${JSON.stringify(a.companyName || 'Your Company')},`,
         `  icpNumber: ${JSON.stringify(a.icpNumber || '')},`,
         `  contactEmail: ${JSON.stringify(a.contactEmail || '')}`,
@@ -302,6 +282,18 @@ function renderMobileFiles(prefix: string, req: NormalizedReq): VirtualFile[] {
   ]
 }
 
+function mavenDependency(group: string, artifact: string, scope = 'compile', version?: string | null, type?: string) {
+  return [
+    '\t\t<dependency>',
+    `\t\t\t<groupId>${group}</groupId>`,
+    `\t\t\t<artifactId>${artifact}</artifactId>`,
+    ...(version ? [`\t\t\t<version>${version}</version>`] : []),
+    ...(type ? [`\t\t\t<type>${type}</type>`] : []),
+    ...(scope !== 'compile' ? [`\t\t\t<scope>${scope}</scope>`] : []),
+    '\t\t</dependency>'
+  ].join('\n')
+}
+
 function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'): VirtualFile[] {
   const files: VirtualFile[] = []
   const db = meta.databases.find((d) => d.id === req.database) ?? meta.databases[0]
@@ -346,121 +338,40 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
     const pkgPath = req.packageName.replace(/\./g, '/')
     const appClass = `${pascal(req.artifactId)}Application`
     const selectedStarters = meta.starters.filter((s) => req.starters.includes(s.id))
-    const needsDb = selectedStarters.some((s) => s.requiresDatabase)
-    const needsRedis = selectedStarters.some((s) => s.requiresRedis || s.id === 'lock' || s.id === 'mq')
-    const needsCloud = selectedStarters.some((s) => s.requiresNacos)
-    const hasNacos = req.infraServices.includes('nacos') && req.deliveryOptions.dockerCompose
-
+    const { mybatis: needsDb, dbContainer, redis: needsRedis, nacos: hasNacos, hasCompose, startInfra } = starterCapabilities(req, meta)
+    const needsCloud = req.starters.includes('cloud')
+    const needsWeb = req.starters.includes('web') || selectedStarters.some((s) => s.requiresWeb)
+    const needsH2 = needsDb || req.starters.includes('test')
+    const boot = 'org.springframework.boot'
     const depsXml = [
-      ...selectedStarters.map(
-        (s) =>
-          `    <dependency>\n      <groupId>${s.groupId}</groupId>\n      <artifactId>${s.artifactId}</artifactId>${s.scope === 'test' ? '\n      <scope>test</scope>' : ''}\n    </dependency>`
-      ),
-      ...(selectedStarters.length === 0
-        ? [
-            `    <dependency>\n      <groupId>com.mugsun</groupId>\n      <artifactId>mugsun-core-tool</artifactId>\n    </dependency>`,
-            `    <dependency>\n      <groupId>org.springframework.boot</groupId>\n      <artifactId>spring-boot-starter</artifactId>\n    </dependency>`
-          ]
-        : []),
-      ...(needsDb
-        ? db.driverDependencies.map(
-            (dep) =>
-              `    <dependency>\n      <groupId>${dep.groupId}</groupId>\n      <artifactId>${dep.artifactId}</artifactId>${dep.version ? `\n      <version>${dep.version}</version>` : ''}\n      <scope>${dep.scope}</scope>\n    </dependency>`
-          )
-        : []),
-      ...(needsDb
-        ? [
-            `    <dependency>\n      <groupId>com.h2database</groupId>\n      <artifactId>h2</artifactId>\n      <scope>test</scope>\n    </dependency>`
-          ]
-        : []),
-      `    <dependency>\n      <groupId>org.springframework.boot</groupId>\n      <artifactId>spring-boot-starter-test</artifactId>\n      <scope>test</scope>\n    </dependency>`
+      mavenDependency(boot, needsWeb ? 'spring-boot-starter-webmvc' : 'spring-boot-starter'),
+      ...(selectedStarters.length === 0 ? [mavenDependency('com.mugsun', 'mugsun-core-tool')] : []),
+      ...selectedStarters.map((s) => mavenDependency(s.groupId, s.artifactId, s.scope)),
+      ...(needsDb && db.flywayEnabled ? [mavenDependency(boot, 'spring-boot-starter-flyway')] : []),
+      ...(needsDb ? db.driverDependencies
+        .filter((dep) => dep.purpose !== 'flyway' || db.flywayEnabled)
+        .map((dep) => mavenDependency(dep.groupId, dep.artifactId, dep.scope, dep.version)) : []),
+      mavenDependency(boot, 'spring-boot-starter-test', 'test'),
+      ...(needsH2 ? [mavenDependency('com.h2database', 'h2', 'test')] : [])
     ].join('\n')
 
-    files.push({
-      path: 'pom.xml',
+    const src = `src/main/java/${pkgPath}`
+    const java = starterSources(req.packageName, appClass, req.artifactId, req.starters.includes('web'))
+    files.push(
+      { path: 'pom.xml', keyFile: true, content: starterPom(req, meta, depsXml) },
+      { path: `${src}/${appClass}.java`, keyFile: true, content: java.app },
+      { path: `${src}/dto/GreetingResponse.java`, content: java.dto },
+      { path: `${src}/service/GreetingService.java`, content: java.service }
+    )
+    if (needsWeb) files.push({
+      path: `${src}/controller/GreetingController.java`,
       keyFile: true,
-      content: [
-        `<?xml version="1.0" encoding="UTF-8"?>`,
-        `<project xmlns="http://maven.apache.org/POM/4.0.0"`,
-        `         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"`,
-        `         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">`,
-        `  <modelVersion>4.0.0</modelVersion>`,
-        `  <parent>`,
-        `    <groupId>org.springframework.boot</groupId>`,
-        `    <artifactId>spring-boot-starter-parent</artifactId>`,
-        `    <version>${meta.platform.springBootVersion}</version>`,
-        `    <relativePath/>`,
-        `  </parent>`,
-        `  <groupId>${req.groupId}</groupId>`,
-        `  <artifactId>${req.artifactId}</artifactId>`,
-        `  <version>${req.version}</version>`,
-        `  <name>${req.name}</name>`,
-        `  <description>${req.description}</description>`,
-        `  <properties>`,
-        `    <java.version>${meta.platform.javaVersion}</java.version>`,
-        `    <mugsun.version>${meta.platform.mugsunCoreVersion}</mugsun.version>`,
-        `  </properties>`,
-        `  <dependencyManagement>`,
-        `    <dependencies>`,
-        `      <dependency>`,
-        `        <groupId>com.mugsun</groupId>`,
-        `        <artifactId>mugsun-bom</artifactId>`,
-        `        <version>\${mugsun.version}</version>`,
-        `        <type>pom</type>`,
-        `        <scope>import</scope>`,
-        `      </dependency>`,
-        `    </dependencies>`,
-        `  </dependencyManagement>`,
-        `  <dependencies>`,
-        depsXml,
-        `  </dependencies>`,
-        `</project>`,
-        ''
-      ].join('\n')
+      content: java.controller
     })
-
-    files.push({
-      path: `src/main/java/${pkgPath}/${appClass}.java`,
-      keyFile: true,
-      content: [
-        `package ${req.packageName};`,
-        '',
-        `import org.springframework.boot.SpringApplication;`,
-        `import org.springframework.boot.autoconfigure.SpringBootApplication;`,
-        '',
-        `@SpringBootApplication`,
-        `public class ${appClass} {`,
-        `    public static void main(String[] args) {`,
-        `        SpringApplication.run(${appClass}.class, args);`,
-        `    }`,
-        `}`,
-        ''
-      ].join('\n')
+    if (needsDb) files.push({
+      path: 'src/main/resources/db/migration/V1__init.sql',
+      content: `-- ${req.artifactId} / ${db.name.en}\n`
     })
-
-    if (req.starters.includes('web')) {
-      files.push({
-        path: `src/main/java/${pkgPath}/web/PingController.java`,
-        keyFile: true,
-        content: [
-          `package ${req.packageName}.web;`,
-          '',
-          `import com.mugsun.core.tool.api.R;`,
-          `import java.util.Map;`,
-          `import org.springframework.web.bind.annotation.GetMapping;`,
-          `import org.springframework.web.bind.annotation.RestController;`,
-          '',
-          `@RestController`,
-          `public class PingController {`,
-          `    @GetMapping("/api/ping")`,
-          `    public R<Map<String, String>> ping() {`,
-          `        return R.ok(Map.of("service", "${req.artifactId}", "status", "ok"));`,
-          `    }`,
-          `}`,
-          ''
-        ].join('\n')
-      })
-    }
 
     files.push({
       path: 'src/main/resources/application.yml',
@@ -474,7 +385,7 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
               `  datasource:`,
               `    url: \${DB_URL:${jdbcUrl}}`,
               `    username: \${DB_USER:mugsun}`,
-              `    password: \${DB_PASSWORD:changeit}`,
+              `    password: \${DB_PASSWORD:}`,
               `  flyway:`,
               `    enabled: ${db.flywayEnabled}`,
               `    locations: ${db.flywayLocations}`
@@ -488,14 +399,15 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
 
     files.push({
       path: 'src/test/resources/application-test.yml',
+      keyFile: true,
       content: [
         `mugsun:`,
         `  crypto:`,
         `    api-key: 00000000000000000000000000000000`,
         ...(needsRedis ? [`  cache:`, `    dev-fallback-mode: mock`] : []),
-        ...(needsDb
+        ...(needsH2 || needsCloud ? ['spring:'] : []),
+        ...(needsH2
           ? [
-              `spring:`,
               `  datasource:`,
               `    url: jdbc:h2:mem:mugsun_test;DB_CLOSE_DELAY=-1`,
               `    driver-class-name: org.h2.Driver`,
@@ -507,7 +419,6 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
           : []),
         ...(needsCloud
           ? [
-              `spring:`,
               `  cloud:`,
               `    nacos:`,
               `      discovery:`,
@@ -522,25 +433,14 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
 
     files.push({
       path: `src/test/java/${pkgPath}/${appClass}Tests.java`,
-      content: [
-        `package ${req.packageName};`,
-        '',
-        `import org.junit.jupiter.api.Test;`,
-        `import org.springframework.boot.test.context.SpringBootTest;`,
-        `import org.springframework.test.context.ActiveProfiles;`,
-        '',
-        `@SpringBootTest`,
-        `@ActiveProfiles("test")`,
-        `class ${appClass}Tests {`,
-        `    @Test`,
-        `    void contextLoads() {`,
-        `    }`,
-        `}`,
-        ''
-      ].join('\n')
+      keyFile: true,
+      content: java.tests
     })
 
     files.push({ path: 'mvnw', content: '#!/bin/sh\n# Maven Wrapper 3.3.x\nexec java -jar .mvn/wrapper/maven-wrapper.jar "$@"\n' })
+    files.push({ path: 'mvnw.cmd', content: '@echo off\r\n' },
+      { path: '.mvn/wrapper/maven-wrapper.properties', content: '# Maven Wrapper\n' },
+      { path: '.gitignore', content: 'target/\n.env\n' })
     files.push({
       path: 'README.md',
       keyFile: true,
@@ -557,31 +457,29 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
         '',
         '## 快速开始',
         '```bash',
-        './mvnw test',
-        './mvnw spring-boot:run',
+        ...buildNextSteps(req, meta)[lang].slice(1),
         '```',
         ''
       ].join('\n')
     })
 
-    if (req.deliveryOptions.dockerCompose) {
+    if (hasCompose) {
       files.push({
         path: 'docker-compose.yml',
         keyFile: true,
         content: [
           `services:`,
-          ...(needsDb && db.dockerImage
+          ...(!startInfra ? ['  app:', '    build: .'] : []),
+          ...(dbContainer
             ? [
-                `  db:`,
-                `    image: ${db.dockerImage}`,
-                `    ports:`,
+                db.id === 'mysql' ? '  mysql:' : '  postgres:',
+                db.id === 'mysql' ? '    image: mysql:8.4' : '    image: postgres:16-alpine',
+                '    ports:',
                 `      - "127.0.0.1:${db.defaultPort}:${db.defaultPort}"`,
-                `    environment:`,
-                `      - POSTGRES_DB=\${DB_NAME:-${dbName}}`
+                '    environment:',
+                `      - ${db.id === 'mysql' ? 'MYSQL_DATABASE' : 'POSTGRES_DB'}=\${DB_NAME:-${dbName}}`
               ]
-            : needsDb
-              ? [`  # ${db.name[lang]} 请使用外接数据库实例并配置 DB_URL`]
-              : []),
+            : []),
           ...(needsRedis
             ? [
                 `  redis:`,
@@ -610,10 +508,11 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
         path: '.env.example',
         keyFile: req.infraServices.length > 0,
         content: [
-          `DB_NAME=${dbName}`,
-          `DB_PASSWORD=`,
-          `DB_ROOT_PASSWORD=`,
-          ...(needsRedis ? [`REDIS_PASSWORD=`] : []),
+          ...(needsDb ? [
+            'DB_HOST=localhost', `DB_PORT=${db.defaultPort}`, `DB_NAME=${dbName}`, 'DB_USERNAME=mugsun', 'DB_PASSWORD=',
+            ...(db.id === 'mysql' ? ['DB_ROOT_PASSWORD='] : [])
+          ] : []),
+          ...(needsRedis ? ['REDIS_HOST=localhost', 'REDIS_PORT=6379', 'REDIS_PASSWORD='] : []),
           ...(hasNacos ? [`NACOS_AUTH_TOKEN=`] : []),
           ''
         ].join('\n')
@@ -624,6 +523,7 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
       })
     }
     if (req.deliveryOptions.dockerfile) {
+      files.push({ path: '.dockerignore', content: 'target/\n.git/\n*.log\n' })
       files.push({
         path: 'Dockerfile',
         content: [
@@ -642,34 +542,22 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
       })
     }
     if (req.deliveryOptions.githubCi) {
-      files.push({
-        path: '.github/workflows/ci.yml',
-        content: [
-          `name: CI`,
-          `on: [push, pull_request]`,
-          `jobs:`,
-          `  test:`,
-          `    runs-on: ubuntu-latest`,
-          `    steps:`,
-          `      - uses: actions/checkout@v4`,
-          `      - uses: actions/setup-java@v4`,
-          `        with:`,
-          `          distribution: temurin`,
-          `          java-version: '21'`,
-          `      - run: ./mvnw -B test`,
-          ''
-        ].join('\n')
-      })
+      files.push({ path: '.github/workflows/ci.yml', content: renderCi(meta, req.projectType) })
     }
     return files
   }
 
   // fullstack or backend
   const isFullstack = req.projectType === 'fullstack'
-  const bk = (rel: string) => (isFullstack ? `backend/${rel}` : rel)
-  const modList = ['mugsun-boot-core', ...req.modules.map((m) => `mugsun-boot-${m}`)]
-  if (req.bizPackage) modList.push(`${req.artifactId}-biz`)
-  modList.push('mugsun-boot-server')
+  const composite = isFullstack || req.includeApp
+  const bk = (rel: string) => (composite ? `backend/${rel}` : rel)
+  const bizPackage = req.bizPackage || req.packageName
+  const bizMod = `${req.artifactId}-biz`
+  const optionalModules = meta.modules.filter((m) => req.modules.includes(m.id))
+  const moduleDirs = optionalModules.map((m) => m.bootModuleDir ?? `mugsun-boot-${m.id}`)
+  const modList = ['mugsun-boot-core', ...moduleDirs, bizMod, 'mugsun-boot-server']
+  const fastTest = `./mvnw -B -pl ${bizMod},mugsun-boot-server -am -Pfast test`
+  if (composite) files.push({ path: bk('README.md'), content: `# ${bizMod}\n\n[工程根目录](../README.md)\n\n${fastTest}\n` })
 
   files.push({
     path: 'README.md',
@@ -684,7 +572,8 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
       `- 平台版本：mugsun-boot \`${meta.platform.bootVersion}\` / Spring Boot \`${meta.platform.springBootVersion}\` / JDK \`${meta.platform.javaVersion}\``,
       `- 数据库方言：${db.name[lang]}（默认端口 \`${db.defaultPort}\`）`,
       `- 可选业务模块：${req.modules.length ? req.modules.join(', ') : '无（仅核心基座）'}`,
-      req.bizPackage ? `- 业务扩展模块：\`${req.artifactId}-biz\`（\`${req.bizPackage}\`）` : '',
+      `- 业务扩展模块：\`${bizMod}\`（\`${bizPackage}\`）`,
+      `- 快速验证：\`${composite ? 'cd backend && ' : ''}${fastTest}\``,
       req.includeApp ? `- 附带移动端：\`mobile/\`（\`${req.appOptions.appSlug}\`）` : '',
       db.initCommandHint ? `\n## 数据库初始化\n\`\`\`bash\n${db.initCommandHint[lang]}\n\`\`\`` : '',
       ''
@@ -700,9 +589,9 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
       `<?xml version="1.0" encoding="UTF-8"?>`,
       `<project xmlns="http://maven.apache.org/POM/4.0.0">`,
       `  <modelVersion>4.0.0</modelVersion>`,
-      `  <groupId>${req.groupId}</groupId>`,
-      `  <artifactId>${req.artifactId}</artifactId>`,
-      `  <version>${req.version}</version>`,
+      '  <groupId>com.mugsun</groupId>',
+      '  <artifactId>mugsun-boot</artifactId>',
+      `  <version>${meta.platform.bootVersion}</version>`,
       `  <packaging>pom</packaging>`,
       `  <modules>`,
       ...modList.map((m) => `    <module>${m}</module>`),
@@ -715,25 +604,23 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
   files.push({
     path: bk('mugsun-boot-server/pom.xml'),
     keyFile: true,
-    content: [
-      `<?xml version="1.0" encoding="UTF-8"?>`,
-      `<project xmlns="http://maven.apache.org/POM/4.0.0">`,
-      `  <modelVersion>4.0.0</modelVersion>`,
-      `  <artifactId>mugsun-boot-server</artifactId>`,
-      `  <dependencies>`,
-      `    <dependency><groupId>com.mugsun</groupId><artifactId>mugsun-boot-core</artifactId></dependency>`,
-      ...req.modules.map((m) => `    <dependency><groupId>com.mugsun</groupId><artifactId>mugsun-boot-${m}</artifactId></dependency>`),
-      ...(req.bizPackage
-        ? [`    <dependency><groupId>${req.groupId}</groupId><artifactId>${req.artifactId}-biz</artifactId><version>${req.version}</version></dependency>`]
-        : []),
-      ...db.driverDependencies.map(
-        (d) =>
-          `    <dependency><groupId>${d.groupId}</groupId><artifactId>${d.artifactId}</artifactId>${d.version ? `<version>${d.version}</version>` : ''}<scope>${d.scope}</scope></dependency>`
-      ),
-      `  </dependencies>`,
-      `</project>`,
-      ''
-    ].join('\n')
+    content: serverPom(meta, bizMod, req.modules, db.id, [
+      mavenDependency('com.mugsun', 'mugsun-boot-core'),
+      mavenDependency(req.groupId, bizMod, 'compile', req.version),
+      ...optionalModules.map((m) => mavenDependency('com.mugsun', m.bootArtifactId ?? `mugsun-boot-${m.id}`)),
+      ...db.driverDependencies
+        .filter((d) => !(d.groupId === 'org.postgresql' && d.artifactId === 'postgresql'))
+        .filter((d) => !(d.groupId === 'org.flywaydb' && d.artifactId === 'flyway-database-postgresql'))
+        .filter((d) => d.purpose !== 'flyway' || db.flywayEnabled)
+        .map((d) => mavenDependency(d.groupId, d.artifactId, d.scope, d.version)),
+      mavenDependency('org.springframework.boot', 'spring-boot-starter-test', 'test'),
+      mavenDependency('com.mugsun', 'mugsun-boot-core', 'test', null, 'test-jar'),
+      mavenDependency('org.springframework.boot', 'spring-boot-resttestclient', 'test'),
+      mavenDependency('org.springframework.boot', 'spring-boot-starter-restclient', 'test'),
+      mavenDependency('org.testcontainers', 'testcontainers-junit-jupiter', 'test'),
+      mavenDependency('org.testcontainers', 'testcontainers-postgresql', 'test'),
+      mavenDependency('com.icegreen', 'greenmail', 'test')
+    ].join('\n'))
   })
 
   const trackEnabled = req.modules.includes('track') && db.trackSupported
@@ -816,16 +703,20 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
   })
 
   files.push({
-    path: bk('mugsun-boot-server/src/main/resources/application.yml'),
+    path: bk('mugsun-boot-core/src/main/resources/application.yml'),
     keyFile: true,
     content: [
       `spring:`,
+      '  config:',
+      '    import:',
+      '      - classpath:mugsun-dialect.yml',
+      '      - optional:file:./config/application-local.yml',
       `  application:`,
       `    name: ${req.artifactId}`,
       `  datasource:`,
       `    url: \${DB_URL:${jdbcUrl}}`,
       `    username: \${DB_USER:mugsun}`,
-      `    password: \${DB_PASSWORD:changeit}`,
+      `    password: \${DB_PASSWORD:}`,
       `  flyway:`,
       `    enabled: ${db.flywayEnabled}`,
       `    locations: ${db.flywayLocations}`,
@@ -841,54 +732,51 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
   })
 
   files.push({ path: bk('mvnw'), content: '#!/bin/sh\nexec java -jar .mvn/wrapper/maven-wrapper.jar "$@"\n' })
+  files.push(
+    { path: bk('mvnw.cmd'), content: '@echo off\r\n' },
+    { path: bk('.mvn/wrapper/maven-wrapper.properties'), content: '# Maven Wrapper\n' },
+    { path: bk('config/application-local.yml.example'), content: 'spring:\n  datasource:\n    url: ${DB_URL}\n' },
+    { path: bk('mugsun-boot-core/pom.xml'), content: '<project><artifactId>mugsun-boot-core</artifactId></project>\n' }
+  )
   files.push({
     path: bk(`mugsun-boot-core/src/main/resources/${db.flywayLocations.replace('classpath:', '')}/V1__baseline.sql`),
     content: `-- Mugsun ${db.name.en} baseline DDL\nCREATE TABLE sys_tenant (id BIGINT PRIMARY KEY, name VARCHAR(100) NOT NULL);\n`
   })
 
-  for (const m of req.modules) {
+  optionalModules.forEach((m, index) => {
     files.push({
-      path: bk(`mugsun-boot-${m}/pom.xml`),
-      content: `<project><artifactId>mugsun-boot-${m}</artifactId></project>\n`
+      path: bk(`${moduleDirs[index]}/pom.xml`),
+      content: `<project><artifactId>${m.bootArtifactId ?? moduleDirs[index]}</artifactId></project>\n`
     })
-  }
+  })
 
-  if (req.bizPackage) {
-    const bizPath = req.bizPackage.replace(/\./g, '/')
-    const bizMod = `${req.artifactId}-biz`
-    const cls = `${pascal(req.artifactId)}BizController`
-    files.push({
-      path: bk(`${bizMod}/pom.xml`),
-      content: `<project>\n  <groupId>${req.groupId}</groupId>\n  <artifactId>${bizMod}</artifactId>\n  <version>${req.version}</version>\n</project>\n`
-    })
-    files.push({
-      path: bk(`${bizMod}/src/main/java/${bizPath}/${cls}.java`),
-      keyFile: true,
-      content: [
-        `package ${req.bizPackage};`,
-        '',
-        `import com.mugsun.core.tool.api.R;`,
-        `import java.util.Map;`,
-        `import org.springframework.web.bind.annotation.GetMapping;`,
-        `import org.springframework.web.bind.annotation.RequestMapping;`,
-        `import org.springframework.web.bind.annotation.RestController;`,
-        '',
-        `@RestController`,
-        `@RequestMapping("/biz")`,
-        `public class ${cls} {`,
-        `    @GetMapping("/ping")`,
-        `    public R<Map<String, String>> ping() {`,
-        `        return R.ok(Map.of("module", "${bizMod}", "package", "${req.bizPackage}"));`,
-        `    }`,
-        `}`,
-        ''
-      ].join('\n')
-    })
-    files.push({
-      path: bk(`${bizMod}/src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`),
-      content: `${req.bizPackage}.BizAutoConfiguration\n`
-    })
-  }
+  const bizPath = bizPackage.replace(/\./g, '/')
+  const bizJava = `${bizMod}/src/main/java/${bizPath}`
+  const cls = `${pascal(req.artifactId)}BizController`
+  const auto = `${pascal(req.artifactId)}BizAutoConfiguration`
+  const biz = businessSources(req, meta, bizPackage, bizMod, cls, auto)
+  files.push({
+    path: bk(`${bizMod}/pom.xml`),
+    keyFile: true,
+    content: biz.pom
+  }, {
+    path: bk(`${bizJava}/${auto}.java`),
+    keyFile: true,
+    content: biz.configuration
+  }, {
+    path: bk(`${bizJava}/dto/BizInfoResponse.java`),
+    content: biz.dto
+  }, {
+    path: bk(`${bizJava}/controller/${cls}.java`),
+    keyFile: true,
+    content: biz.controller
+  }, {
+    path: bk(`${bizMod}/src/test/java/${bizPath}/controller/${cls}Test.java`),
+    content: biz.tests
+  }, {
+    path: bk(`${bizMod}/src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`),
+    content: `${bizPackage}.${auto}\n`
+  })
 
   if (db.initScriptRequired) {
     files.push({
@@ -912,7 +800,7 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
     files.push({
       path: 'frontend/package.json',
       keyFile: true,
-      content: JSON.stringify({ name: `${req.artifactId}-pc`, version: '1.0.0', private: true, dependencies: deps }, null, 2) + '\n'
+      content: JSON.stringify({ name: `${req.artifactId}-pc`, version: '1.0.0', private: true, packageManager: `pnpm@${meta.platform.pnpmVersion}`, dependencies: deps }, null, 2) + '\n'
     })
     files.push({
       path: 'frontend/.env.development',
@@ -927,6 +815,10 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
         ''
       ].join('\n')
     })
+    if (req.deliveryOptions.dockerfile) files.push({
+      path: 'frontend/Dockerfile',
+      content: `FROM node:${meta.platform.nodeVersion.match(/\d+/)?.[0]}-alpine\nRUN npm install --global pnpm@${meta.platform.pnpmVersion}\nCOPY package.json ./\nRUN pnpm install --no-frozen-lockfile\n`
+    })
     files.push({ path: 'frontend/public/favicon.ico', binary: true, size: 3467, content: '' })
     for (const m of req.modules) {
       files.push({ path: `frontend/modules/${m}/routes.ts`, content: `export default [{ path: '/${m}', name: '${m}' }]\n` })
@@ -938,6 +830,12 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
   }
 
   if (req.deliveryOptions.dockerCompose) {
+    if (db.id === 'postgresql') {
+      files.push({ path: 'docker/postgres/init-db.sql', content: '-- PostgreSQL initialization\n' },
+        { path: 'docker/postgres/00-init-db.sh', content: '#!/bin/sh\n# Initialize PostgreSQL\n' })
+    } else if (db.id === 'mysql' && req.modules.includes('track')) {
+      files.push({ path: 'docker/mysql/01-init-track.sh', content: '#!/bin/sh\n# Initialize track database\n' })
+    }
     files.push({
       path: 'docker-compose.yml',
       keyFile: true,
@@ -954,7 +852,7 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
         `services:`,
         ...(db.dockerImage
           ? [
-              `  db:`,
+            db.id === 'mysql' ? '  mysql:' : '  postgres:',
               `    image: ${db.dockerImage}`,
               `    ports:`,
               `      - "127.0.0.1:${db.defaultPort}:${db.defaultPort}"`
@@ -1063,16 +961,15 @@ function buildVirtualFiles(req: NormalizedReq, meta: Metadata, lang: 'zh' | 'en'
     })
   }
   if (req.deliveryOptions.dockerfile) {
+    const ignore = ['**', '!pom.xml', ...modList.flatMap((m) => [`!${m}/pom.xml`, `!${m}/src/**`])].join('\n')
+    for (const path of ['.dockerignore', 'Dockerfile.dockerignore']) files.push({ path: bk(path), content: ignore })
     files.push({
       path: bk('Dockerfile'),
       content: `FROM eclipse-temurin:21-jre\nWORKDIR /app\nCOPY mugsun-boot-server/target/*.jar app.jar\nEXPOSE 8080\nENTRYPOINT ["java","-jar","/app/app.jar"]\n`
     })
   }
   if (req.deliveryOptions.githubCi) {
-    files.push({
-      path: '.github/workflows/ci.yml',
-      content: `name: CI\non: [push, pull_request]\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: echo "verify ${req.artifactId}"\n`
-    })
+    files.push({ path: '.github/workflows/ci.yml', content: renderCi(meta, req.projectType, composite, fastTest) })
   }
 
   return files
@@ -1181,6 +1078,19 @@ function problemResponse(
 
 function validateServerRequest(raw: GenerateRequest, meta: Metadata, lang: 'zh' | 'en', id: string): Response | null {
   const ptId = raw.projectType || meta.defaults.projectType
+  const norm = normalizeRequest(raw, lang, meta)
+  const invalid: Problem[] = validateRequestFields(raw, meta).map(({ field, reason }) => {
+    if (reason === 'prohibitedRootPackage') {
+      const root = norm[field as 'packageName' | 'bizPackage'].split('.')[0]
+      return { field, reason, args: [root], message: l('JVM 禁止使用根包 {0} 或其子包。', 'The JVM prohibits the root package {0} and its subpackages.') }
+    }
+    if (reason === 'keyword') {
+      const pkg = norm[field as 'packageName' | 'bizPackage']
+      return { field, reason, args: [pkg.split('.').find(isReservedSegment)], message: l('包名中不能包含 Java 关键字：{0}', 'Package segment "{0}" is a Java keyword.') }
+    }
+    return { field, reason }
+  })
+  if (invalid.length) return problemResponse(400, 'INVALID_PARAMETER', invalid, lang, id)
   const typeMeta = meta.projectTypes.find((t) => t.id === ptId)
   if (!typeMeta) {
     return problemResponse(400, 'UNSUPPORTED_OPTION', [{ field: 'projectType', reason: 'unsupported', args: [ptId] }], lang, id)
@@ -1189,54 +1099,6 @@ function validateServerRequest(raw: GenerateRequest, meta: Metadata, lang: 'zh' 
     return problemResponse(400, 'UNSUPPORTED_OPTION', [{ field: 'projectType', reason: 'comingSoon', args: [ptId] }], lang, id)
   }
 
-  const invalid: Problem[] = []
-  const isMobileOnly = ptId === 'mobile-app'
-  const norm = normalizeRequest(raw, lang, meta)
-
-  if (!isMobileOnly) {
-    for (const f of ['groupId', 'artifactId', 'name', 'version', 'baseDir', 'description'] as const) {
-      const val = norm[f]
-      const err = checkField(val, meta.fields[f], {
-        forbidControlChars: f === 'name' || f === 'description',
-        forbidDotDot: f === 'baseDir'
-      })
-      if (err) invalid.push({ field: f, reason: err })
-    }
-    if (norm.packageName) {
-      const err = checkField(norm.packageName, meta.fields.packageName, { javaPackage: true })
-      if (err) {
-        const kw = norm.packageName.split('.').find(isReservedSegment)
-        invalid.push({
-          field: 'packageName',
-          reason: err,
-          args: kw ? [kw] : [],
-          message: kw
-            ? l(`包名中不能包含 Java 关键字：${kw}`, `Package segment "${kw}" is a Java keyword.`)
-            : undefined
-        })
-      }
-    }
-    if (norm.bizPackage) {
-      const err = checkField(norm.bizPackage, meta.fields.bizPackage, { javaPackage: true })
-      if (err) invalid.push({ field: 'bizPackage', reason: err })
-    }
-  } else {
-    const baseErr = checkField(norm.baseDir, meta.fields.baseDir, { forbidDotDot: true })
-    if (baseErr) invalid.push({ field: 'baseDir', reason: baseErr })
-    const descErr = checkField(norm.description, meta.fields.description, { forbidControlChars: true })
-    if (descErr) invalid.push({ field: 'description', reason: descErr })
-  }
-
-  const checkApp = ptId === 'mobile-app' || Boolean(raw.includeApp)
-  if (checkApp) {
-    for (const fMeta of meta.appOptions.fields) {
-      const val = norm.appOptions[fMeta.id]
-      const err = checkAppOptionField(val, fMeta)
-      if (err) invalid.push({ field: `appOptions.${fMeta.id}`, reason: err })
-    }
-  }
-
-  if (invalid.length) return problemResponse(400, 'INVALID_PARAMETER', invalid, lang, id)
 
   if (typeMeta.supportsDatabase && !meta.databases.some((d) => d.id === norm.database)) {
     return problemResponse(400, 'UNSUPPORTED_OPTION', [{ field: 'database', reason: 'unsupported', args: [norm.database] }], lang, id)
@@ -1315,6 +1177,33 @@ const wait = (ms: number, signal?: AbortSignal | null) =>
 
 const hang = (signal?: AbortSignal | null) => wait(1e9, signal)
 
+// Bind raw query values before validation. Share hydration intentionally discards invalid fields.
+function bindQuery(query: string, meta: Metadata): GenerateRequest {
+  const q = new URLSearchParams(query)
+  const raw: GenerateRequest = { projectType: q.get('projectType') ?? q.get('type') ?? meta.defaults.projectType }
+  for (const key of ['groupId', 'artifactId', 'name', 'description', 'packageName', 'bizPackage', 'version', 'baseDir'] as const) {
+    const value = q.get(key)
+    if (value !== null) raw[key] = value
+  }
+  raw.database = q.get('database') ?? q.get('db') ?? undefined
+  for (const key of ['modules', 'starters', 'infraServices'] as const) {
+    const values = q.getAll(key)
+    if (key === 'infraServices') values.push(...q.getAll('infra'))
+    if (values.length) raw[key] = values.flatMap((v) => v.split(',')).map((v) => v.trim()).filter(Boolean)
+  }
+  const enabled = (s: string) => /^(true|1|yes|on)$/i.test(s.trim())
+  if (q.has('includeApp')) raw.includeApp = enabled(q.get('includeApp')!)
+  for (const { id, type } of meta.appOptions.fields) {
+    const value = q.get(id) ?? q.get('appOptions.' + id) ?? (id === 'apiBaseUrl' ? q.get('appApiBaseUrl') : null)
+    if (value !== null) raw.appOptions = { ...raw.appOptions, [id]: type === 'boolean' ? enabled(value) : value }
+  }
+  for (const key of ['dockerCompose', 'dockerfile', 'githubCi'] as const) {
+    const value = q.get(key) ?? q.get('deliveryOptions.' + key)
+    if (value !== null) raw.deliveryOptions = { ...raw.deliveryOptions, [key]: enabled(value) }
+  }
+  return raw
+}
+
 function readBodyJson<T>(init?: RequestInit): T | null {
   if (typeof init?.body !== 'string') return null
   try {
@@ -1373,7 +1262,8 @@ function mockRev(catalogVersion: string): string {
 }
 
 export async function mockFetch(url: string, init?: RequestInit): Promise<Response> {
-  const path = url.replace(MOCK_BASE, '').split('?')[0]
+  const [path, ...queryParts] = url.replace(MOCK_BASE, '').split('?')
+  const query = queryParts.join('?')
   const signal = init?.signal
   const headers = new Headers(init?.headers)
   const lang: 'zh' | 'en' = headers.get('Accept-Language') === 'zh' ? 'zh' : 'en'
@@ -1422,7 +1312,7 @@ export async function mockFetch(url: string, init?: RequestInit): Promise<Respon
     if (mode === 'preview-body-invalid') {
       return problemResponse(400, 'INVALID_PARAMETER', [{ field: 'body', reason: 'invalid' }], lang, id)
     }
-    const raw = readBodyJson<GenerateRequest>(init)
+    const raw = init?.body != null ? readBodyJson<GenerateRequest>(init) : bindQuery(query, meta)
     if (!raw) return problemResponse(400, 'INVALID_PARAMETER', [{ field: 'body', reason: 'invalid' }], lang, id)
     const bad = validateServerRequest(raw, meta, lang, id)
     if (bad) return bad
@@ -1451,7 +1341,7 @@ export async function mockFetch(url: string, init?: RequestInit): Promise<Respon
         includeApp: norm.includeApp
       },
       warnings,
-      nextSteps: buildNextSteps(raw, meta),
+      nextSteps: buildNextSteps(norm, meta),
       cliCommand: buildCliCommand(raw, meta),
       curlCommand: buildCurlCommand(raw, 'https://start.mugsun.com', meta)
     }
@@ -1568,7 +1458,7 @@ function sortedStarterQuery(raw: GenerateRequest, meta: Metadata, rev: string): 
       sizeBytes: Math.max(2048, Math.round(totalSizeBytes * 0.42)),
       fileCount: files.length,
       warnings: computeInstantWarnings(raw, meta),
-      nextSteps: buildNextSteps(raw, meta),
+      nextSteps: buildNextSteps(norm, meta),
       cliCommand: buildCliCommand(raw, meta),
       curlCommand: buildCurlCommand(raw, 'https://start.mugsun.com', meta),
       bundles: [],
@@ -1603,7 +1493,7 @@ function sortedStarterQuery(raw: GenerateRequest, meta: Metadata, rev: string): 
       fileCount: files.length,
       rev,
       warnings: computeInstantWarnings(raw, meta),
-      nextSteps: buildNextSteps(raw, meta),
+      nextSteps: buildNextSteps(norm, meta),
       cliCommand: buildCliCommand(raw, meta),
       curlCommand: buildCurlCommand(raw, 'https://start.mugsun.com', meta)
     }
@@ -1620,7 +1510,9 @@ function sortedStarterQuery(raw: GenerateRequest, meta: Metadata, rev: string): 
     if (init?.method === 'POST' && !ct.includes('application/json') && !ct.includes('application/x-www-form-urlencoded')) {
       return problemResponse(415, 'UNSUPPORTED_MEDIA_TYPE', [], lang, id)
     }
-    const raw = readBodyJson<GenerateRequest>(init) ?? ({ projectType: meta.defaults.projectType } as GenerateRequest)
+    const raw = init?.body == null ? bindQuery(query, meta)
+      : ct.includes('application/x-www-form-urlencoded') ? bindQuery(String(init.body), meta) : readBodyJson<GenerateRequest>(init)
+    if (!raw) return problemResponse(400, 'INVALID_PARAMETER', [{ field: 'body', reason: 'invalid' }], lang, id)
     const bad = validateServerRequest(raw, meta, lang, id)
     if (bad) return bad
 

@@ -118,9 +118,9 @@ class GeneratePrepareAndConcurrencyTests {
 				const PROD_CONFIG = {
 					...DEV_CONFIG,
 					adapter: 'mugsun-boot',
-					apiBaseUrl: 'https://api.example.com',
-					restBaseUrl: 'https://api.example.com/api',
-					bootBaseUrl: 'https://api.example.com',
+					apiBaseUrl: 'https://origin.example.test',
+					restBaseUrl: 'https://origin.example.test/api',
+					bootBaseUrl: 'https://origin.example.test',
 					allowedWebviewHosts: ['beian.miit.gov.cn'],
 					features: { devTools: true }
 				}
@@ -131,7 +131,7 @@ class GeneratePrepareAndConcurrencyTests {
 					companyName: 'Mugsun',
 					icpNumber: '',
 					contactEmail: 'support@example.com',
-					shareBaseUrl: 'https://api.example.com/share'
+					shareBaseUrl: 'https://origin.example.test/share'
 				}
 				""");
 
@@ -167,6 +167,135 @@ class GeneratePrepareAndConcurrencyTests {
 		this.mvc = MockMvcBuilders.webAppContextSetup(this.wac)
 			.addFilters(this.requestIdFilter)
 			.build();
+	}
+
+	private JsonNode generate(String endpoint, String json, String locale) throws Exception {
+		var response = this.mvc.perform(post("/api/v1/generate/" + endpoint)
+				.header(HttpHeaders.ACCEPT_LANGUAGE, locale).contentType(MediaType.APPLICATION_JSON).content(json))
+				.andExpect(status().isOk()).andReturn().getResponse();
+		return this.jsonMapper.readTree(response.getContentAsByteArray());
+	}
+
+	@Test
+	void emptyProductionUrlSurvivesPostCanonicalGetAndReplay() throws Exception {
+		for (String options : List.of("\"projectType\":\"mobile-app\"",
+				"\"projectType\":\"backend\",\"includeApp\":true")) {
+			String empty = "{" + options + ",\"appOptions\":{\"apiBaseUrl\":\"\"}}";
+			var prep = generate("prepare", empty, "zh");
+			var overlay = generate("overlay", empty, "zh");
+			String canonical = prep.get("downloadUrl").asString();
+			assertThat(overlay.get("fallbackDownloadUrl").asString()).isEqualTo(canonical);
+			assertThat(canonical).containsPattern("[&?]apiBaseUrl=(&|$)");
+			assertThat(prep.get("cliCommand").asString()).contains("--app-api-url ''");
+			String curl = prep.get("curlCommand").asString();
+			assertThat(curl).containsPattern("[&?]apiBaseUrl=(&|')");
+			// MockMvc treats '+' as a literal in a URI. Servlet query binding decodes form spaces.
+			String replay = curl.substring(curl.indexOf("/starter.zip?"), curl.lastIndexOf("'")).replace("+", "%20");
+			byte[] posted = this.mvc.perform(post("/starter.zip").header(HttpHeaders.ACCEPT_LANGUAGE, "zh")
+					.contentType(MediaType.APPLICATION_JSON).content(empty)).andExpect(status().isOk())
+					.andReturn().getResponse().getContentAsByteArray();
+			for (String url : List.of(canonical, replay, canonical.replace("apiBaseUrl=", "appApiBaseUrl="),
+					canonical.replace("apiBaseUrl=", "appOptions.apiBaseUrl="))) {
+				var result = this.mvc.perform(get(URI.create(url)).header(HttpHeaders.ACCEPT_LANGUAGE, "zh"))
+						.andExpect(status().isOk()).andReturn().getResponse();
+				assertThat(result.getContentAsByteArray()).as(url).isEqualTo(posted);
+			}
+			String noUrl = "{" + options + "}";
+			String nullUrl = empty.replace("\"apiBaseUrl\":\"\"", "\"apiBaseUrl\":null");
+			var omitted = generate("prepare", noUrl, "zh");
+			var explicitNull = generate("prepare", nullUrl, "zh");
+			assertThat(omitted.get("downloadUrl")).isEqualTo(explicitNull.get("downloadUrl"));
+			assertThat(omitted.get("cliCommand").asString()).doesNotContain("--app-api-url");
+			String defaultCurl = omitted.get("curlCommand").asString();
+			assertThat(defaultCurl).doesNotContain("apiBaseUrl=");
+			String defaultUrl = omitted.get("downloadUrl").asString();
+			assertThat(defaultUrl).doesNotContain("apiBaseUrl");
+			byte[] defaults = this.mvc.perform(get(URI.create(defaultUrl))).andExpect(status().isOk())
+					.andReturn().getResponse().getContentAsByteArray();
+			assertThat(defaults).isNotEqualTo(posted);
+			for (String json : List.of(noUrl, nullUrl)) {
+				var response = this.mvc.perform(post("/starter.zip").header(HttpHeaders.ACCEPT_LANGUAGE, "zh")
+						.contentType(MediaType.APPLICATION_JSON).content(json)).andExpect(status().isOk())
+						.andReturn().getResponse();
+				assertThat(response.getContentAsByteArray()).isEqualTo(defaults);
+			}
+			String defaultReplay = defaultCurl.substring(defaultCurl.indexOf("/starter.zip?"),
+					defaultCurl.lastIndexOf("'")).replace("+", "%20");
+			assertThat(this.mvc.perform(get(URI.create(defaultReplay)).header(HttpHeaders.ACCEPT_LANGUAGE, "zh"))
+					.andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray()).isEqualTo(defaults);
+		}
+	}
+
+	@Test
+	void starterRevisionAndEtagIgnoreUpstreamAvailabilityAcrossLocales() throws Exception {
+		String json = "{\"projectType\":\"starter-service\",\"artifactId\":\"stable\"}";
+		var provider = this.wac.getBean(com.mugsun.start.source.SourceArchiveProvider.class);
+		String revision = provider.snapshot(List.of()).revision();
+		String all = provider.currentRevision();
+		for (String language : List.of("zh-CN", "en-US")) {
+			var prep = generate("prepare", json, language);
+			assertThat(prep.get("rev").asString()).isEqualTo(revision);
+			String url = prep.get("downloadUrl").asString();
+			var first = this.mvc.perform(get(URI.create(url)).header(HttpHeaders.ACCEPT_LANGUAGE, language))
+					.andExpect(status().isOk()).andReturn().getResponse();
+			String etag = first.getHeader(HttpHeaders.ETAG);
+			assertThat(etag).matches(ETAG_SHA256);
+			var hidden = new ArrayList<String>();
+			try {
+				for (String repo : List.of("boot", "pc", "app")) {
+					Files.move(fixturesRoot.resolve(repo), fixturesRoot.resolve(repo + "-offline"));
+					hidden.add(repo);
+				}
+				assertThat(provider.currentRevision()).isNotEqualTo(all);
+				var overlay = generate("overlay", json, language);
+				assertThat(overlay.get("rev").asString()).isEqualTo(revision);
+				assertThat(overlay.get("bundles").size()).isZero();
+				String fallback = overlay.get("fallbackDownloadUrl").asString();
+				assertThat(fallback).isEqualTo(url);
+				String other = language.equals("zh-CN") ? "en-US" : "zh-CN";
+				var result = this.mvc.perform(get(URI.create(fallback)).header(HttpHeaders.ACCEPT_LANGUAGE, other))
+						.andExpect(status().isOk()).andExpect(header().string(HttpHeaders.ETAG, etag))
+						.andReturn().getResponse();
+				assertThat(result.getContentAsByteArray()).isEqualTo(first.getContentAsByteArray());
+				this.mvc.perform(get(URI.create(fallback.replace("projectType=", "type=")))
+						.header(HttpHeaders.ACCEPT_LANGUAGE, other).header(HttpHeaders.IF_NONE_MATCH, "W/" + etag))
+						.andExpect(status().isNotModified()).andExpect(header().string(HttpHeaders.ETAG, etag));
+			}
+			finally {
+				for (String repo : hidden) {
+					Files.move(fixturesRoot.resolve(repo + "-offline"), fixturesRoot.resolve(repo));
+				}
+			}
+		}
+	}
+
+	@Test
+	void starterWithFixedDescriptionHasOneEtagAcrossLocalesAndSourceEdits() throws Exception {
+		String json = """
+				{"type":"starter-service","artifactId":"fixed","description":"Same ZIP"}
+				""";
+		var provider = this.wac.getBean(com.mugsun.start.source.SourceArchiveProvider.class);
+		String before = provider.currentRevision();
+		var prepared = generate("prepare", json, "zh-CN");
+		var url = URI.create(prepared.get("downloadUrl").asString());
+		var first = this.mvc.perform(get(url).header(HttpHeaders.ACCEPT_LANGUAGE, "en-US"))
+				.andExpect(status().isOk()).andReturn().getResponse();
+		String etag = first.getHeader(HttpHeaders.ETAG);
+		assertThat(etag).isEqualTo("\"" + sha256(first.getContentAsByteArray()) + "\"");
+		Path edit = Files.createTempFile(fixturesRoot.resolve("boot"), "changed-", ".txt");
+		try {
+			Files.writeString(edit, "v2");
+			assertThat(provider.currentRevision()).isNotEqualTo(before);
+			var overlay = generate("overlay", json, "en-US");
+			assertThat(overlay.get("rev")).isEqualTo(prepared.get("rev"));
+			assertThat(overlay.get("fallbackDownloadUrl").asString()).isEqualTo(url.toString());
+			this.mvc.perform(get(url).header(HttpHeaders.ACCEPT_LANGUAGE, "zh-CN")
+					.header(HttpHeaders.IF_NONE_MATCH, etag))
+					.andExpect(status().isNotModified()).andExpect(header().string(HttpHeaders.ETAG, etag));
+		}
+		finally {
+			Files.deleteIfExists(edit);
+		}
 	}
 
 	@Test

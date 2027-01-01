@@ -198,6 +198,7 @@ export interface FieldSpec {
   required?: boolean
   follows?: string
   javaKeywordCheck?: boolean
+  prohibitedRootPackages?: string[]
   forbidDotDot?: boolean
 }
 

@@ -135,10 +135,10 @@
 | `artifactId` | `string` | `artifactId` | 全部 | `"mugsun-demo"`（`mobile-app` 未传时回落 `appOptions.appSlug`） |
 | `name` | `string` | `name` | 全部 | 跟随 `artifactId`（`mobile-app` 跟随 `appOptions.appName`） |
 | `description` | `string` | `description` | 全部 | 按 `Accept-Language` 取 `defaults.description` |
-| `packageName` | `string` | `packageName` | `starter-service`（`fullstack`/`backend` 可留空或用于元信息） | `groupId + "." + artifactId.replace('-', '_').toLowerCase()` |
-| `bizPackage` | `string` | `bizPackage` | `fullstack`, `backend` | `""`（空按 `groupId + "." + artifactId` 推导默认业务包；生成独立的 `<artifactId>-biz` Maven 子模块与业务包扫描配置，不改写框架核心包名） |
-| `version` | `string` | `version` | `fullstack`, `backend`, `starter-service` | `"1.0.0-SNAPSHOT"` |
-| `baseDir` | `string` | `baseDir` | 全部 | 跟随 `artifactId`（`mobile-app` 未传 `artifactId` 时跟随 `appOptions.appSlug`） |
+| `packageName` | `string` | `packageName` | `starter-service`, `fullstack`, `backend` | 未传或空白时推导为 `groupId + "." + artifactId.replace('-', '_').toLowerCase()` |
+| `bizPackage` | `string` | `bizPackage` | `fullstack`, `backend` | 未传或空白时使用有效 `packageName`。显式值优先，用于 `<artifactId>-biz` 子模块与业务包扫描，框架核心包名保持不变。 |
+| `version` | `string` | `version` | `fullstack`, `backend`, `starter-service` | 缺省、空串或纯空白均使用 `catalog.defaults.version` |
+| `baseDir` | `string` | `baseDir` | 全部 | 省略、`null` 或 `""` 跟随 `artifactId`（`mobile-app` 未传 `artifactId` 时跟随 `appOptions.appSlug`） |
 | `database` | `string` | `database`（别名 `db`） | `fullstack`, `backend`, `starter-service` | `"postgresql"` |
 | `modules` | `string[]` | `modules`（逗号分隔或重复键） | `fullstack`, `backend` | `[]` |
 | `starters` | `string[]` | `starters`（逗号分隔或重复键） | `starter-service` | 仅当 `projectType == "starter-service"` 且字段为 `null`/未传时默认 `["web","i18n","trace","observability","doc"]`；显式传 `[]` 允许仅带 `mugsun-core-tool` + `spring-boot-starter` |
@@ -147,7 +147,7 @@
 | `appOptions.appName` | `string` | `appName` | `mobile-app` 或 `includeApp=true` | `"Mugsun App"` |
 | `appOptions.appSlug` | `string` | `appSlug` | `mobile-app` 或 `includeApp=true` | `"mugsun-app"` |
 | `appOptions.adapter` | `string` | `adapter` | `mobile-app` 或 `includeApp=true` | `"mugsun-boot"` |
-| `appOptions.apiBaseUrl` | `string` | `apiBaseUrl` | `mobile-app` 或 `includeApp=true` | `"https://api.example.com"` |
+| `appOptions.apiBaseUrl` | `string` | `apiBaseUrl`（兼容 `appOptions.apiBaseUrl`、`appApiBaseUrl`） | `mobile-app` 或 `includeApp=true` | 省略或 `null` 用 `"https://api.example.com"`，`""` 保留上游生产地址 |
 | `appOptions.wxAppId` | `string` | `wxAppId` | `mobile-app` 或 `includeApp=true` | `""` |
 | `appOptions.harmonyBundleName` | `string` | `harmonyBundleName` | `mobile-app` 或 `includeApp=true` | `""` |
 | `appOptions.dcloudAppId` | `string` | `dcloudAppId` | `mobile-app` 或 `includeApp=true` | `""` |
@@ -163,18 +163,24 @@
 
 ### 3.3 参数校验规则（服务端强制，前端/CLI 同源预检）
 
+单行字段在去除首尾空白前拒绝所有 ASCII 控制字符（U+0000 至 U+001F 及 U+007F）。
+跨端用例见 [validation-vectors.json](../catalog/validation-vectors.json)。每项 `request` 为完整 JSON 输入，
+`valid` 标识应否通过，失败时检查 `field` 和 `reason`，成功时核对 `expected` 中列出的解析值与产物字段。
+
 1. **`projectType`**：必须在 `catalog.projectTypes` 中存在；若命中 `status == "planned"`（如 `cloud`），返回 `400 UNSUPPORTED_OPTION`（`field: "projectType"`, `reason: "comingSoon"`）；若不存在，返回 `400 UNSUPPORTED_OPTION`（`reason: "unsupported"`）。
 2. **坐标与标识字段**：
    - `groupId`（`mobile-app` 跳过）：必填，正则 `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`，长度 `<= 100`。
    - `artifactId`：非 `mobile-app` 必填，正则 `^[a-z][a-z0-9-]*$`，长度 `<= 50`。
-   - `name`：必填，非纯空白，长度 `<= 50`，禁止控制字符（`\r`, `\n`, `\0`）。
+   - `name`：必填，非纯空白，长度 `<= 50`，禁止控制字符。
    - `description`：长度 `<= 200`，禁止控制字符。
-   - `version`：非空时正则 `^[A-Za-z0-9][A-Za-z0-9._-]{0,49}$`。
-   - `baseDir`：非空时正则 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`，**强制拒绝**包含 `..`、`/`、`\`、`\0` 或以 `.` 开头的值（防目录穿越与 Zip-Slip）。
-3. **Java 21 关键字检查**（适用于 `packageName` 与非空 `bizPackage`）：
+   - `version`：去除两端空白并补齐默认值后校验正则 `^[A-Za-z0-9][A-Za-z0-9._-]{0,49}$`。
+   - `baseDir`：省略、`null` 或 `""` 时取最终 `artifactId`。其余值不裁剪空白，直接匹配正则 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`，**强制拒绝**包含 `..`、`/`、`\`、`\0` 或以 `.` 开头的值（防目录穿越与 Zip-Slip）。
+3. **Java 21 包名检查**（适用于 `packageName` 与非空 `bizPackage`）：
    - 先校验正则 `^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)*$` 与长度 `<= 120`；
    - 按 `.` 拆段，逐段校验 `SourceVersion.isKeyword(seg, SourceVersion.RELEASE_21)` 及字面量集合 `{"true", "false", "null"}`；命中返回 `400 INVALID_PARAMETER`（`reason: "keyword"`）。
-   - 未传 `packageName` 时先做 `groupId + "." + artifactId.replace('-', '_').toLowerCase(ROOT)` 推导，再对推导结果执行关键字检查（例如 `in-t` 推导为 `in_t` 合法，而 `class` 仍被拒绝）。
+   - 首段命中目录 `fields.packageName.prohibitedRootPackages` 或 `fields.bizPackage.prohibitedRootPackages` 时返回 `400 INVALID_PARAMETER`，`reason` 为 `prohibitedRootPackage`。当前拒绝 `java` 和 `java.*`，允许 `com.java.billing` 与 `javax.billing`。
+   - 三种 Java 工程都校验显式或推导的 `packageName`，传入 `bizPackage` 也须通过此项检查。`in-t` 推导为合法的 `in_t`，`class` 会被拒绝。`mobile-app` 跳过 Java 包名校验。
+   - 复现命令保留自定义的 `--package-name` / `packageName` 和非空的 `--biz-package` / `bizPackage`。例如 `shop-api` 指定 `packageName=com.acme.shop` 且业务包留空时，业务包为 `com.acme.shop`。
 4. **`database`**：适用形态下必须属于 7 大方言枚举（`postgresql | mysql | dameng | opengauss | kingbase | oracle | sqlserver`），否则返回 `400 UNSUPPORTED_OPTION`。
 5. **`modules`**：
    - 去重并 trim；若出现未在 `catalog.modules` 定义的 ID → `400 UNKNOWN_MODULE`（`field: "modules"`, `reason: "unknown"`）。
@@ -189,9 +195,11 @@
    - 若 `projectType` 的 `supportsAppAddon == false` 且 `includeApp == true` → `400 OPTION_NOT_APPLICABLE`（`field: "includeApp"`, `reason: "notApplicable"`）。
    - 当 `projectType == "mobile-app"` 或 `includeApp == true` 时校验 `appOptions`（与 `mugsun-app/scripts/init-app.mjs` 保持 100% 一致）：
      - `appName`：必填，长度 `<= 50`；
-     - `appSlug`：必填，正则 `^[a-z][a-z0-9-]{1,49}$`；
+     - `appSlug`：必填，合并连续连字符并去掉末尾连字符前后均须符合正则 `^[a-z][a-z0-9-]{1,49}$`；
      - `adapter`：必填，枚举 `mugsun-boot | rest | mock`；
-     - `apiBaseUrl`：非空时必须合法 `http://` 或 `https://` URL，长度 `<= 200`，禁止空白与内嵌凭据；
+     - `apiBaseUrl` 省略或为 `null` 时采用目录默认值。显式 `""`（GET 的 `apiBaseUrl=`、CLI 的 `--app-api-url ''`）保留上游生产和分享地址。
+       非空时长度不超过 200，限定 HTTP(S)、IPv4 或合法 DNS 名（含 localhost），端口可省略或为 1 至 65535。
+       禁止空白、用户信息、查询及片段。按 URI 路径追加 `/api`，已有末段 `api` 时不重复追加。
      - `wxAppId`：非空时正则 `^wx[a-zA-Z0-9]{16}$`；
      - `harmonyBundleName`：非空时正则 `^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*){2,}$`，且**禁止以 `com.example.` 开头（不区分大小写）**，命中返回 `400 INVALID_PARAMETER`（`field: "appOptions.harmonyBundleName"`, `reason: "forbiddenPrefix"`）；
      - `dcloudAppId`：非空时正则 `^__UNI__[A-Za-z0-9]+$`；
@@ -203,6 +211,7 @@
 
 | 警告码 (`warnings[].code`) | 触发条件 | 级别 (`severity`) | 生成器自动处理 |
 | --- | --- | --- | --- |
+| `PC_LOCKFILE_MISSING` | `fullstack` 使用的本地 PC 快照缺少 `pnpm-lock.yaml` | `warning` | 在 README 提示补锁，CI 和镜像显式使用 `--no-frozen-lockfile`。发布模式缺锁或任何模式的锁文件校验失败均返回 `503 TEMPLATE_UNAVAILABLE` |
 | `TRACK_UNSUPPORTED_DATABASE` | `modules` 含 `track` 且 `database` 不在 `{postgresql, mysql}` | `warning` | 保留 `mugsun-boot-track` 代码，在生成配置中默认写入 `MUGSUN_TRACK_ENABLED=false` 并注释说明如何通过 `TRACK_JDBC_URL` 指向独立 PG/MySQL 实例 |
 | `FLYWAY_MANUAL_INIT_REQUIRED` | `projectType` 为 `fullstack`/`backend` 且 `database` 为 `opengauss` 或 `kingbase` | `warning` | 生成配置中写入 `spring.flyway.enabled=false`，并在 `nextSteps` 与 `README.md` 给出 `gsql`/`ksql` 基线导入命令 |
 | `DIALECT_EXTENSION_FALLBACK` | `database != "postgresql"` 且 `modules` 含 `gis` 或 `ai` | `info` | 提示 PostGIS / pgvector 扩展在非 PG 方言下自动回落至 Java 空间计算 / 关键词检索 |
@@ -396,6 +405,7 @@
 ```
 
 > `downloadUrl` 以 `rev` 居首、其余非默认参数按 ASCII 升序稳定拼接，保证与 `POST /starter.zip` 产出 ZIP 100% 字节一致且利于边缘缓存命中。
+> 修订号仅覆盖请求所需仓库。独立服务使用空集合，准备、补丁、下载及 ETag 缓存共用同一计算规则。
 
 ### 6.2 `GET /starter.zip` & `POST /starter.zip`
 
@@ -438,7 +448,7 @@
 #### 路径参数
 
 - `repo`：仅允许 `boot`、`pc`、`app`；其余值返回 `400 INVALID_PARAMETER`（`field: "repo"`, `reason: "unsupported"`）。
-- `rev`：12 位小写十六进制快照修订号，且必须与当前服务端 `rev` 一致；格式非法或已过期不匹配时返回 `404 FILE_NOT_FOUND`。
+- `rev`：12 位小写十六进制快照修订号，且必须与包含该仓库的某个有效工程组合的当前 `rev` 一致；格式非法或已过期不匹配时返回 `404 FILE_NOT_FOUND`。
 
 #### 响应（`200 OK` / `304 Not Modified`）
 
@@ -613,11 +623,11 @@
 | `RATE_LIMITED` | `429` | 并发信号量排队超时或触发频控（必带 `Retry-After` 响应头） |
 | `GENERATION_FAILED` | `500` | 生成过程内部失败（文案已脱敏） |
 | `INTERNAL_ERROR` | `500` | 未预期服务端异常（文案已脱敏） |
-| `TEMPLATE_UNAVAILABLE` | `503` | 所需上游源码快照（`boot`/`pc`/`app`）未就绪或拉取失败 |
+| `TEMPLATE_UNAVAILABLE` | `503` | 所需上游源码快照（`boot`/`pc`/`app`）未就绪、拉取失败或未通过模板完整性校验 |
 
 ### 8.3 `details[].reason` 机器码枚举
 
-`required` | `pattern` | `maxLength` | `keyword` | `unsupported` | `comingSoon` | `unknown` | `notApplicable` | `forbiddenPrefix` | `invalidPath` | `ambiguous` | `invalid`
+`required` | `pattern` | `maxLength` | `keyword` | `prohibitedRootPackage` | `unsupported` | `comingSoon` | `unknown` | `notApplicable` | `forbiddenPrefix` | `invalidPath` | `ambiguous` | `invalid`
 
 ### 8.4 429 并发与单 IP 频控约定
 
@@ -666,7 +676,7 @@ npx create-mugsun acme-erp \
 | `--artifact-id <a>` | `-a` | `string` | `artifactId` | Maven `artifactId` |
 | `--name <n>` | `-n` | `string` | `name` | 项目展示名 |
 | `--description <d>` | — | `string` | `description` | 项目简介 |
-| `--package-name <p>` | `-p` | `string` | `packageName` | Java 基础包名（`starter-service` 生效） |
+| `--package-name <p>` | `-p` | `string` | `packageName` | Java 基础包名（三种 Java 工程均生效，业务包缺省时沿用此值） |
 | `--biz-package <p>` | — | `string` | `bizPackage` | 业务扩展包名（`fullstack`/`backend` 可选） |
 | `--version-str <v>` | — | `string` | `version` | 初始版本号（避免与 CLI 自身的 `--version` / `-V` 冲突） |
 | `--base-dir <dir>` | — | `string` | `baseDir` | ZIP 顶层目录名 |
@@ -678,7 +688,7 @@ npx create-mugsun acme-erp \
 | `--app-name <n>` | — | `string` | `appOptions.appName` | 移动端应用展示名 |
 | `--app-slug <slug>` | — | `string` | `appOptions.appSlug` | 移动端工程 slug |
 | `--app-adapter <a>` | — | `string` | `appOptions.adapter` | `mugsun-boot \| rest \| mock` |
-| `--app-api-url <u>` | — | `string` | `appOptions.apiBaseUrl` | 移动端生产接口地址 |
+| `--app-api-url <u>` | — | `string` | `appOptions.apiBaseUrl` | 移动端生产接口地址，显式空字符串保留上游值 |
 | `--wx-appid <id>` | — | `string` | `appOptions.wxAppId` | 微信小程序 AppID |
 | `--harmony-bundle <b>` | — | `string` | `appOptions.harmonyBundleName` | 鸿蒙 `bundleName`（禁 `com.example.*`） |
 | `--dcloud-appid <id>` | — | `string` | `appOptions.dcloudAppId` | DCloud AppID |

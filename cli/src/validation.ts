@@ -82,7 +82,24 @@ const DEFAULT_PATTERNS = {
   baseDir: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/,
 };
 
-const CONTROL_CHAR_RE = /[\r\n\0]/;
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\x00-\x1f\x7f]/;
+
+export function controlFields(req: GenerateRequest): string[] {
+  const fields: string[] = [];
+  for (const [key, value] of Object.entries(req)) {
+    if (typeof value === 'string' && CONTROL_CHARS.test(value)) fields.push(key);
+  }
+  for (const [key, value] of Object.entries(req.appOptions ?? {})) {
+    if (typeof value === 'string' && CONTROL_CHARS.test(value)) fields.push('appOptions.' + key);
+  }
+  return fields;
+}
+
+// Retain controls until validation can report the original field.
+export function trimInput(value: string): string {
+  return CONTROL_CHARS.test(value) ? value : value.trim();
+}
 
 export function isJavaKeyword(segment: string): boolean {
   return JAVA_21_KEYWORDS.has(segment);
@@ -98,8 +115,8 @@ export function findJavaKeywordInPackage(pkg: string): string | undefined {
 }
 
 export function derivePackageName(groupId: string, artifactId: string): string {
-  const normalizedArtifact = artifactId.replace(/-/g, '_').toLowerCase();
-  return `${groupId}.${normalizedArtifact}`;
+  const normalizedArtifact = artifactId.trim().replace(/-/g, '_').toLowerCase();
+  return [groupId.trim(), normalizedArtifact].filter(Boolean).join('.');
 }
 
 export function deriveSlugFromTargetDir(targetDir: string | undefined): string | undefined {
@@ -208,7 +225,7 @@ export function buildGenerateRequest(
   const appActive = pt ? supportsAppFields(pt, includeApp) : isMobileOnly || includeApp;
 
   const defaultApp = defaults.appOptions;
-  const appSlug = args.appSlug ?? (isMobileOnly ? args.artifactId ?? derivedSlug : undefined) ?? defaultApp.appSlug;
+  const appSlug = appSlugForRequest(args.appSlug ?? (isMobileOnly ? args.artifactId ?? derivedSlug : undefined) ?? defaultApp.appSlug, metadata);
   const appName = args.appName ?? (isMobileOnly ? args.name : undefined) ?? defaultApp.appName;
 
   const artifactId = isMobileOnly
@@ -218,10 +235,10 @@ export function buildGenerateRequest(
   const groupId = args.groupId ?? defaults.groupId;
   const name = args.name ?? (isMobileOnly ? appName : artifactId);
   const description = args.description ?? pickText(defaults.description, locale);
-  const version = args.versionStr ?? defaults.version;
-  const baseDir = args.baseDir ?? (isMobileOnly ? (args.artifactId ?? appSlug) : artifactId);
-  const packageName = args.packageName ?? derivePackageName(groupId, artifactId);
-  const bizPackage = args.bizPackage ?? defaults.bizPackage ?? '';
+  const version = trimInput(args.versionStr ?? '') || defaults.version;
+  const baseDir = args.baseDir || artifactId;
+  const packageName = trimInput(args.packageName ?? '') || derivePackageName(groupId, artifactId);
+  const bizPackage = trimInput(args.bizPackage ?? defaults.bizPackage ?? '');
 
   const request: GenerateRequest = {
     projectType,
@@ -360,15 +377,130 @@ function compilePattern(pattern: string | null | undefined, fallback: RegExp): R
   }
 }
 
-function validateUrlNoCredentials(value: string): boolean {
+// Check the raw authority before URL can canonicalize empty ports, userinfo or IPv4 shorthand.
+export function parseAppApiUrl(value: string) {
+  const match = /^(https?:\/\/([a-zA-Z0-9.-]+)(?::([0-9]+))?)(\/[^?#]*)?$/.exec(value);
+  if (!match || /[\s\\[\]]|%(?![0-9a-fA-F]{2})/.test(value) || CONTROL_CHARS.test(value)) return null;
+  const [, authority, host, port] = match;
+  if (!host || (port !== undefined && (Number(port) < 1 || Number(port) > 65535))) return null;
+  if (/^[0-9.]+$/.test(host)) {
+    const octets = host.split('.');
+    if (octets.length !== 4 || octets.some((s) => !/^(0|[1-9]\d{0,2})$/.test(s) || Number(s) > 255)) return null;
+  } else {
+    const labels = host.replace(/\.$/, '').split('.');
+    if (labels.some((s) => !/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(s))) return null;
+    if (labels.length > 1 && !/^[a-zA-Z]/.test(labels.at(-1)!)) return null;
+  }
   try {
-    const u = new URL(value);
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-    if (u.username || u.password) return false;
-    if (/\s/.test(value)) return false;
-    return true;
+    // URI.resolve collapses literal dot segments and repeated separators, but never encoded dots.
+    const base = value.replace(/\/+$/, '');
+    const path = (match[4] ?? '').replace(/\/+$/, '');
+    const parts: string[] = [];
+    let parents = 0;
+    for (const part of path.split('/')) {
+      if (!part || part === '.') continue;
+      if (part === '..') {
+        if (parts.length) parts.pop();
+        else parents++;
+      } else {
+        parts.push(part.replaceAll('%', '%25'));
+      }
+    }
+    const directory = new URL(authority + '/' + (parts.length ? parts.join('/') + '/' : ''));
+    const join = (segment: string) => authority + '/..'.repeat(parents)
+      + new URL(segment, directory).pathname.replaceAll('%25', '%');
+    return {
+      host,
+      base,
+      restBaseUrl: path.endsWith('/api') ? base : join('api'),
+      shareBaseUrl: join('share'),
+    };
   } catch {
-    return false;
+    return null;
+  }
+}
+
+export function normalizeAppSlug(slug: string): string {
+  return slug.trim().replace(/-+/g, '-').replace(/-$/, '');
+}
+
+// Null or omission selects catalog defaults. Empty apiBaseUrl deliberately keeps upstream config.
+export function resolveRequestFields(req: GenerateRequest, meta: MetadataResponse) {
+  const d = meta.defaults;
+  const mobile = req.projectType === 'mobile-app';
+  const app = req.appOptions;
+  const appOptions = { ...d.appOptions };
+  for (const key of Object.keys(appOptions) as (keyof AppOptions)[]) {
+    const raw = app?.[key];
+    if (typeof raw === 'string' && key !== 'cleanDemo') {
+      appOptions[key] = key === 'apiBaseUrl' ? raw : raw.trim();
+    }
+  }
+  appOptions.cleanDemo = app?.cleanDemo ?? d.appOptions.cleanDemo;
+  appOptions.adapter ||= d.appOptions.adapter;
+  appOptions.appSlug = normalizeAppSlug(appOptions.appSlug);
+  const groupId = mobile ? '' : req.groupId?.trim() ?? d.groupId;
+  const artifactId = req.artifactId?.trim() ?? (mobile ? appOptions.appSlug : d.artifactId);
+  const packageName = req.packageName?.trim() || (mobile ? '' : derivePackageName(groupId, artifactId));
+  return {
+    groupId,
+    artifactId,
+    name: req.name?.trim() ?? (mobile ? appOptions.appName : artifactId || d.name),
+    version: req.version?.trim() || d.version,
+    baseDir: req.baseDir || artifactId,
+    packageName,
+    bizPackage: req.bizPackage?.trim() ?? d.bizPackage ?? '',
+    appOptions,
+  };
+}
+
+// Preserve invalid input so normalization cannot hide a length or syntax error.
+export function appSlugForRequest(raw: string, metadata: MetadataResponse): string {
+  const rule = metadata.appOptions?.fields.find((f) => f.id === 'appSlug');
+  const slug = trimInput(raw);
+  if (CONTROL_CHARS.test(slug) || (rule?.maxLength && slug.length > rule.maxLength)
+    || (rule?.pattern && !compilePattern(rule.pattern, /.*/).test(slug))) return raw;
+  return normalizeAppSlug(slug);
+}
+
+export function validateJavaPackage(
+  field: 'packageName' | 'bizPackage',
+  value: string,
+  metadata: MetadataResponse,
+  locale: Locale,
+): ValidationIssue | undefined {
+  const rule = metadata.fields?.[field];
+  const max = rule?.maxLength ?? 120;
+  if (value.length > max) {
+    return {
+      field,
+      reason: 'maxLength',
+      message: t(locale, `${field} 长度不能超过 ${max}`, `${field} must be at most ${max} characters`),
+    };
+  }
+  if (!compilePattern(rule?.pattern, DEFAULT_PATTERNS[field]).test(value)) {
+    return {
+      field,
+      reason: 'pattern',
+      message: t(locale, `${field} 格式不正确：${value}`, `Invalid ${field}: ${value}`),
+    };
+  }
+  const root = value.split('.')[0]!;
+  if ((rule?.prohibitedRootPackages ?? ['java']).includes(root)) {
+    return {
+      field,
+      reason: 'prohibitedRootPackage',
+      message: t(locale, `${field} 不能使用 JVM 禁止的根包 "${root}" 或其子包`,
+        `${field} must not use the JVM-prohibited root package "${root}" or its subpackages.`),
+    };
+  }
+  const keyword = findJavaKeywordInPackage(value);
+  if (keyword) {
+    return {
+      field,
+      reason: 'keyword',
+      message: t(locale, `${field} 不能包含 Java 关键字：${keyword}`, `${field} must not contain Java keyword: ${keyword}`),
+    };
   }
 }
 
@@ -379,6 +511,13 @@ export function validateGenerateRequest(
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const fields = metadata.fields ?? {};
+  const controls = controlFields(request);
+  if (controls.length) return controls.map((field) => ({
+    field,
+    reason: 'pattern',
+    message: t(locale, `${field} 不能包含控制字符`, `${field} must not contain control characters`),
+  }));
+  const resolved = resolveRequestFields(request, metadata);
 
   const pt = findProjectType(metadata, request.projectType);
   if (!pt) {
@@ -411,7 +550,7 @@ export function validateGenerateRequest(
   // groupId
   if (!isMobileOnly) {
     const gRule = fields.groupId;
-    const groupId = request.groupId ?? '';
+    const groupId = resolved.groupId;
     const gPattern = compilePattern(gRule?.pattern, DEFAULT_PATTERNS.groupId);
     const gMax = gRule?.maxLength ?? 100;
     if (!groupId) {
@@ -436,9 +575,9 @@ export function validateGenerateRequest(
   }
 
   // artifactId
-  if (!isMobileOnly) {
+  {
     const aRule = fields.artifactId;
-    const artifactId = request.artifactId ?? '';
+    const artifactId = resolved.artifactId;
     const aPattern = compilePattern(aRule?.pattern, DEFAULT_PATTERNS.artifactId);
     const aMax = aRule?.maxLength ?? 50;
     if (!artifactId) {
@@ -463,7 +602,7 @@ export function validateGenerateRequest(
   }
 
   // name
-  const name = request.name ?? '';
+  const name = resolved.name;
   const nameMax = fields.name?.maxLength ?? 50;
   if (!name.trim()) {
     issues.push({
@@ -477,136 +616,61 @@ export function validateGenerateRequest(
       reason: 'maxLength',
       message: t(locale, `项目名称长度不能超过 ${nameMax}`, `name must be at most ${nameMax} characters`),
     });
-  } else if (CONTROL_CHAR_RE.test(name)) {
-    issues.push({
-      field: 'name',
-      reason: 'invalid',
-      message: t(locale, '项目名称不能包含控制字符', 'name must not contain control characters'),
-    });
   }
 
   // description
   if (request.description) {
     const descMax = fields.description?.maxLength ?? 200;
-    if (request.description.length > descMax) {
+    if (request.description.trim().length > descMax) {
       issues.push({
         field: 'description',
         reason: 'maxLength',
         message: t(locale, `项目简介长度不能超过 ${descMax}`, `description must be at most ${descMax} characters`),
       });
-    } else if (CONTROL_CHAR_RE.test(request.description)) {
-      issues.push({
-        field: 'description',
-        reason: 'invalid',
-        message: t(locale, '项目简介不能包含控制字符', 'description must not contain control characters'),
-      });
     }
   }
 
   // version
-  if (!isMobileOnly && request.version) {
+  const version = resolved.version;
+  if (!isMobileOnly) {
     const vPattern = compilePattern(fields.version?.pattern, DEFAULT_PATTERNS.version);
-    if (!vPattern.test(request.version)) {
+    if (!vPattern.test(version)) {
       issues.push({
         field: 'version',
         reason: 'pattern',
-        message: t(locale, `版本号格式不正确：${request.version}`, `Invalid version format: ${request.version}`),
+        message: t(locale, `版本号格式不正确：${version}`, `Invalid version format: ${version}`),
       });
     }
   }
 
-  // baseDir
-  if (request.baseDir) {
-    const bPattern = compilePattern(fields.baseDir?.pattern, DEFAULT_PATTERNS.baseDir);
-    if (
-      request.baseDir.includes('..') ||
-      request.baseDir.includes('/') ||
-      request.baseDir.includes('\\') ||
-      request.baseDir.includes('\0') ||
-      request.baseDir.startsWith('.') ||
-      !bPattern.test(request.baseDir)
-    ) {
-      issues.push({
-        field: 'baseDir',
-        reason: 'invalidPath',
-        message: t(
-          locale,
-          `baseDir 非法（禁止包含 .. / \\ 空字节或以 . 开头）：${request.baseDir}`,
-          `Invalid baseDir (must not contain .., /, \\, NUL, or leading dot): ${request.baseDir}`,
-        ),
-      });
-    }
+  const { baseDir } = resolved;
+  const invalidPath = baseDir.includes('..') || baseDir.includes('/') || baseDir.includes('\\') || baseDir.startsWith('.');
+  const maxLength = fields.baseDir?.maxLength ?? 64;
+  const reason = !baseDir ? 'required' : invalidPath ? 'invalidPath' : baseDir.length > maxLength ? 'maxLength'
+    : !compilePattern(fields.baseDir?.pattern, DEFAULT_PATTERNS.baseDir).test(baseDir) ? 'pattern' : null;
+  if (reason) {
+    issues.push({
+      field: 'baseDir',
+      reason,
+      message: t(locale, `baseDir 必须是合法的单层目录名（最多 ${maxLength} 个字符）`,
+        `baseDir must be a valid single directory name (max ${maxLength} characters)`),
+    });
   }
 
-  // packageName (Java 21 keyword check)
-  if (!isMobileOnly && request.packageName) {
-    const pRule = fields.packageName;
-    const pPattern = compilePattern(pRule?.pattern, DEFAULT_PATTERNS.packageName);
-    const pMax = pRule?.maxLength ?? 120;
-    if (request.packageName.length > pMax) {
-      issues.push({
-        field: 'packageName',
-        reason: 'maxLength',
-        message: t(locale, `packageName 长度不能超过 ${pMax}`, `packageName must be at most ${pMax} characters`),
-      });
-    } else if (!pPattern.test(request.packageName)) {
-      issues.push({
-        field: 'packageName',
-        reason: 'pattern',
-        message: t(locale, `packageName 格式不正确：${request.packageName}`, `Invalid packageName: ${request.packageName}`),
-      });
-    } else {
-      const kw = findJavaKeywordInPackage(request.packageName);
-      if (kw) {
-        issues.push({
-          field: 'packageName',
-          reason: 'keyword',
-          message: t(
-            locale,
-            `包名不能包含 Java 关键字：${kw}`,
-            `packageName must not contain Java keyword: ${kw}`,
-          ),
-        });
-      }
-    }
+  if (!isMobileOnly) {
+    const issue = validateJavaPackage('packageName', resolved.packageName, metadata, locale);
+    if (issue) issues.push(issue);
   }
 
-  // bizPackage
-  if (request.bizPackage) {
-    const bpRule = fields.bizPackage;
-    const bpPattern = compilePattern(bpRule?.pattern, DEFAULT_PATTERNS.bizPackage);
-    const bpMax = bpRule?.maxLength ?? 120;
-    if (request.bizPackage.length > bpMax) {
-      issues.push({
-        field: 'bizPackage',
-        reason: 'maxLength',
-        message: t(locale, `bizPackage 长度不能超过 ${bpMax}`, `bizPackage must be at most ${bpMax} characters`),
-      });
-    } else if (!bpPattern.test(request.bizPackage)) {
-      issues.push({
-        field: 'bizPackage',
-        reason: 'pattern',
-        message: t(locale, `bizPackage 格式不正确：${request.bizPackage}`, `Invalid bizPackage: ${request.bizPackage}`),
-      });
-    } else {
-      const kw = findJavaKeywordInPackage(request.bizPackage);
-      if (kw) {
-        issues.push({
-          field: 'bizPackage',
-          reason: 'keyword',
-          message: t(
-            locale,
-            `业务扩展包名不能包含 Java 关键字：${kw}`,
-            `bizPackage must not contain Java keyword: ${kw}`,
-          ),
-        });
-      }
-    }
+  const { bizPackage } = resolved;
+  if (!isMobileOnly && bizPackage) {
+    const issue = validateJavaPackage('bizPackage', bizPackage, metadata, locale);
+    if (issue) issues.push(issue);
   }
 
   // database
   if (pt.supportsDatabase) {
-    const db = request.database;
+    const db = request.database?.trim() ?? metadata.defaults.database;
     const validDbs = new Set(metadata.databases.map((d) => d.id));
     if (!db || !validDbs.has(db)) {
       issues.push({
@@ -774,12 +838,13 @@ export function validateGenerateRequest(
 
   // appOptions
   if (supportsAppFields(pt, Boolean(request.includeApp))) {
-    const appOpts = request.appOptions ?? {};
+    const appOpts = resolved.appOptions;
     const appFields = metadata.appOptions?.fields ?? [];
     for (const f of appFields) {
       if (f.type === 'boolean') continue;
       const rawVal = appOpts[f.id as keyof AppOptions];
-      const val = typeof rawVal === 'string' ? rawVal : '';
+      const val = f.id === 'appSlug' && request.appOptions?.appSlug != null
+        ? request.appOptions.appSlug.trim() : typeof rawVal === 'string' ? rawVal : '';
       const fieldPath = `appOptions.${f.id}`;
 
       if (f.required && !val.trim()) {
@@ -827,14 +892,14 @@ export function validateGenerateRequest(
       }
 
       if (f.id === 'apiBaseUrl') {
-        if (!validateUrlNoCredentials(val)) {
+        if ((f.pattern && !compilePattern(f.pattern, /.*/).test(val)) || !parseAppApiUrl(val)) {
           issues.push({
             field: fieldPath,
             reason: 'pattern',
             message: t(
               locale,
-              `apiBaseUrl 必须是合法的 http:// 或 https:// 地址且不含内嵌凭据：${val}`,
-              `apiBaseUrl must be a valid http:// or https:// URL without embedded credentials: ${val}`,
+              '生产接口地址须使用 HTTP(S)、合法主机和 1–65535 端口，不能含凭据、查询串或片段。',
+              'Use HTTP(S), a valid host and an optional port from 1 to 65535. Omit credentials, query and fragment.',
             ),
           });
         }
@@ -843,7 +908,7 @@ export function validateGenerateRequest(
 
       if (f.pattern) {
         const re = compilePattern(f.pattern, /.*/);
-        if (!re.test(val)) {
+        if (!re.test(val) || (f.id === 'appSlug' && !re.test(appOpts.appSlug))) {
           issues.push({
             field: fieldPath,
             reason: 'pattern',

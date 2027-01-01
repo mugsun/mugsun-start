@@ -21,6 +21,8 @@
 		<java.version>21</java.version>
 		<mugsun.version>1.1.0</mugsun.version>
 		<commons-compress.version>1.28.0</commons-compress.version>
+		<mugsun.start.requireUpstream>false</mugsun.start.requireUpstream>
+		<mugsun.start.checkPnpm>false</mugsun.start.checkPnpm>
 	</properties>
 
 	<dependencyManagement>
@@ -81,6 +83,34 @@
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
 			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<systemPropertyVariables>
+						<mugsun.start.requireUpstream>${mugsun.start.requireUpstream}</mugsun.start.requireUpstream>
+					</systemPropertyVariables>
+				</configuration>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-failsafe-plugin</artifactId>
+				<configuration>
+					<failIfNoTests>true</failIfNoTests>
+					<systemPropertyVariables>
+						<mugsun.start.requireUpstream>${mugsun.start.requireUpstream}</mugsun.start.requireUpstream>
+						<mugsun.start.checkPnpm>${mugsun.start.checkPnpm}</mugsun.start.checkPnpm>
+					</systemPropertyVariables>
+				</configuration>
+				<executions>
+					<execution>
+						<goals>
+							<goal>integration-test</goal>
+							<goal>verify</goal>
+						</goals>
+					</execution>
+				</executions>
+			</plugin>
 			<!-- 架构硬守卫：严禁引入 Spring Initializr 与 Jackson 2 自动装配桥接 -->
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
@@ -110,4 +140,13 @@
 			</plugin>
 		</plugins>
 	</build>
+	<profiles>
+		<profile>
+			<id>release-gate</id>
+			<properties>
+				<mugsun.start.requireUpstream>true</mugsun.start.requireUpstream>
+				<mugsun.start.checkPnpm>true</mugsun.start.checkPnpm>
+			</properties>
+		</profile>
+	</profiles>
 </project>

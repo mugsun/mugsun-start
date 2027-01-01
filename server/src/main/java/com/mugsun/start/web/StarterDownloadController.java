@@ -112,23 +112,10 @@ public class StarterDownloadController {
 		ResolvedGenerateRequest resolved = this.validator.validateAndResolve(body);
 
 		PreparedArtifact artifact = this.guard.withPermit(() -> {
-			if (ProjectGeneratorService.bundleBindings(resolved).isEmpty()) {
-				String rev = this.sourceArchiveProvider.lightweightRevision(List.of());
-				VirtualProject project = this.generatorService.generate(resolved,
-						new SourceSnapshot(Map.of(), rev));
-				PreparedZip zip = DeterministicZipWriter.prepare(project, this.staticZipEntryCache);
-				return new PreparedArtifact(project, zip, rev);
-			}
-			if (this.sourceArchiveProvider.isImmutableMode()) {
-				SourceSnapshot sources = this.sourceArchiveProvider.snapshot();
-				VirtualProject project = this.generatorService.generate(resolved, sources);
-				PreparedZip zip = DeterministicZipWriter.prepare(project, this.staticZipEntryCache);
-				return new PreparedArtifact(project, zip, sources.revision());
-			}
 			SourceSnapshot sources = this.generatorService.snapshot(resolved);
 			VirtualProject project = this.generatorService.generate(resolved, sources);
 			PreparedZip zip = DeterministicZipWriter.prepare(project, this.staticZipEntryCache);
-			return new PreparedArtifact(project, zip, this.sourceArchiveProvider.lightweightRevision());
+			return new PreparedArtifact(project, zip, sources.revision());
 		});
 
 		String rev = artifact.rev();
@@ -208,7 +195,7 @@ public class StarterDownloadController {
 	}
 
 	private OverlayArtifact buildOverlayArtifact(ResolvedGenerateRequest resolved) throws IOException {
-		SourceSnapshot sources = this.sourceArchiveProvider.snapshot();
+		SourceSnapshot sources = this.generatorService.snapshot(resolved);
 		VirtualProject project = this.generatorService.generate(resolved, sources);
 		String rev = sources.revision();
 		List<BundleBinding> bindings = ProjectGeneratorService.bundleBindings(resolved);
@@ -277,28 +264,21 @@ public class StarterDownloadController {
 	public void downloadGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
 		String requestedRev = request.getParameter("rev");
 		GenerateRequest raw = GenerateRequestBinder.bind(request);
-		boolean starterOnly = "starter-service".equals(raw.getProjectType());
+		var initial = this.validator.validateAndResolve(raw);
+		var resolved = initial;
 		SourceSnapshot sources = null;
-		String currentRev = null;
 		if (requestedRev != null && !requestedRev.isBlank()) {
-			if (starterOnly) {
-				currentRev = this.sourceArchiveProvider.lightweightRevision(List.of());
-			}
-			else if (!this.sourceArchiveProvider.isImmutableMode()) {
-				currentRev = this.sourceArchiveProvider.lightweightRevision();
-			}
-			else {
-				sources = this.sourceArchiveProvider.snapshot();
-				currentRev = sources.revision();
-			}
+			// Mutable local trees require a bounded byte capture. Immutable archives and starter have no tree copy.
+			sources = isEtagCacheable(resolved) ? this.generatorService.snapshot(resolved)
+					: this.guard.withPermit(() -> this.generatorService.snapshot(initial));
 		}
-		boolean validRev = currentRev != null && requestedRev.equals(currentRev);
-
+		boolean validRev = sources != null && sources.revision().equals(requestedRev);
 		if (validRev && raw.getDescription() == null) {
-			// 带有效 rev 的规范化可缓存下载链接必须完全独立于 Accept-Language，确保与 prepare 字节一致且对 CDN/ESA 缓存安全
+			// Canonical URLs omit the Chinese default only. Ignore the downloader's Accept-Language.
 			raw.setDescription(this.catalogRepository.get().defaults().description().zh());
+			resolved = this.validator.validateAndResolve(raw);
 		}
-		streamZip(raw, request, response, validRev, currentRev, sources);
+		streamZip(resolved, request, response, validRev, sources);
 	}
 
 	@PostMapping("/starter.zip")
@@ -338,16 +318,14 @@ public class StarterDownloadController {
 			throw new MugsunRequestException(ErrorCode.UNSUPPORTED_MEDIA_TYPE);
 		}
 
-		streamZip(raw, request, response, false, null, null);
+		streamZip(this.validator.validateAndResolve(raw), request, response, false, null);
 	}
 
-	private void streamZip(GenerateRequest raw, HttpServletRequest request, HttpServletResponse response,
-			boolean validRev, String currentRev, SourceSnapshot sources) throws IOException {
+	private void streamZip(ResolvedGenerateRequest resolved, HttpServletRequest request, HttpServletResponse response,
+			boolean validRev, SourceSnapshot sources) throws IOException {
 		long buildStartNanos = System.nanoTime();
-		ResolvedGenerateRequest resolved = this.validator.validateAndResolve(raw);
-
 		boolean cacheableEtag = validRev && isEtagCacheable(resolved);
-		String etagKey = cacheableEtag ? (currentRev + "|" + resolved.cacheKey()) : null;
+		String etagKey = cacheableEtag ? (sources.revision() + "|" + resolved.cacheKey()) : null;
 		String ifNoneMatch = validRev ? request.getHeader(HttpHeaders.IF_NONE_MATCH) : null;
 
 		if (cacheableEtag && ifNoneMatch != null && !ifNoneMatch.isBlank()) {

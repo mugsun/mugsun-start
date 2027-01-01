@@ -78,11 +78,11 @@ describe('mock API & catalog SSOT alignment', () => {
     expect(fsPreview.keyFiles).toContain('mobile/config/env.ts')
     expect(fsPreview.cliCommand).toContain('--include-app')
 
-    const bizFile = await client.previewFile(fsReq, 'backend/acme-erp-biz/src/main/java/com/acme/erp/AcmeErpBizController.java', {
+    const bizFile = await client.previewFile(fsReq, 'backend/acme-erp-biz/src/main/java/com/acme/erp/controller/AcmeErpBizController.java', {
       locale: 'zh-CN'
     })
     expect(bizFile.language).toBe('java')
-    expect(bizFile.content).toContain('package com.acme.erp;')
+    expect(bizFile.content).toContain('package com.acme.erp.controller;')
 
     // 2. backend with opengauss + track -> two warnings
     const bkPreview = await client.preview(
@@ -258,7 +258,7 @@ describe('mock API & catalog SSOT alignment', () => {
       infraServices: ['minio', 'powerjob', 'mailpit', 'observability']
     }
     const pv = await client.preview(req, { locale: 'zh-CN' })
-    expect(pv.summary.infraServices).toEqual(['minio', 'powerjob', 'mailpit', 'observability'])
+    expect(pv.summary.infraServices).toEqual(['minio', 'powerjob', 'observability', 'mailpit'])
     expect(pv.keyFiles).toContain('.env.example')
     expect(pv.warnings.map((w) => w.code)).toEqual(
       expect.arrayContaining(['MINIO_ADMIN_ENABLE_REQUIRED', 'POWERJOB_APP_INIT_REQUIRED', 'OBSERVABILITY_MEMORY_NOTICE'])

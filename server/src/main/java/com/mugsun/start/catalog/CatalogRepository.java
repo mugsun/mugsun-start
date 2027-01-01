@@ -22,6 +22,7 @@ import com.mugsun.start.catalog.CatalogModels.FieldRuleSpec;
 import com.mugsun.start.catalog.CatalogModels.InfraServiceSpec;
 import com.mugsun.start.catalog.CatalogModels.LocalizedText;
 import com.mugsun.start.catalog.CatalogModels.ModuleSpec;
+import com.mugsun.start.catalog.CatalogModels.PlannedPcModule;
 import com.mugsun.start.catalog.CatalogModels.PlatformInfo;
 import com.mugsun.start.catalog.CatalogModels.ProjectTypeSpec;
 import com.mugsun.start.catalog.CatalogModels.StarterSpec;
@@ -70,10 +71,13 @@ public class CatalogRepository {
 				reqText(p, "appVersion"),
 				optText(p, "jacksonVersion", "3.1.9"),
 				optText(p, "nodeVersion", ">=22.13"),
-				optText(p, "pnpmVersion", "11.28.2"),
+				reqText(p, "pnpmVersion"),
 				optText(p, "packaging", "jar"),
 				optText(p, "language", "java"),
 				optText(p, "configFormat", "yaml"));
+		if (!platform.pnpmVersion().matches("[0-9]+\\.[0-9]+\\.[0-9]+")) {
+			throw new IllegalStateException("Expected an exact catalog pnpmVersion");
+		}
 
 		Map<String, ProjectTypeSpec> projectTypes = new LinkedHashMap<>();
 		for (JsonNode n : root.path("projectTypes")) {
@@ -95,6 +99,14 @@ public class CatalogRepository {
 					stringList(n.path("sourcesRequired")),
 					stringList(n.path("optionalSources")));
 			projectTypes.put(spec.id(), spec);
+		}
+
+		List<PlannedPcModule> plannedPcModules = new ArrayList<>();
+		for (ProjectTypeSpec type : projectTypes.values()) {
+			JsonNode ext = root.path("futureExtensions").path(type.id());
+			if (type.isPlanned() && (ext.has("pcModuleDir") || ext.has("pcEnvFlag"))) {
+				plannedPcModules.add(new PlannedPcModule(type.id(), reqText(ext, "pcModuleDir"), reqText(ext, "pcEnvFlag")));
+			}
 		}
 
 		Map<String, ModuleSpec> modules = new LinkedHashMap<>();
@@ -235,6 +247,7 @@ public class CatalogRepository {
 						n.path("maxLength").isInt() ? n.path("maxLength").asInt() : null,
 						n.path("required").asBoolean(false),
 						n.path("javaKeywordCheck").asBoolean(false),
+						stringList(n.path("prohibitedRootPackages")),
 						n.path("forbidDotDot").asBoolean(false)));
 			});
 		}
@@ -280,6 +293,7 @@ public class CatalogRepository {
 				platform,
 				Collections.unmodifiableMap(projectTypes),
 				Collections.unmodifiableMap(modules),
+				List.copyOf(plannedPcModules),
 				Collections.unmodifiableMap(databases),
 				Collections.unmodifiableMap(starters),
 				Collections.unmodifiableMap(infraServices),

@@ -22,6 +22,7 @@ public final class SourceFilter {
 			".git",
 			"target",
 			"node_modules",
+			".pnpm-store",
 			"dist",
 			"dist-ssr",
 			"logs",

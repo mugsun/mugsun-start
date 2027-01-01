@@ -2,8 +2,7 @@
 # ============================================================
 # prepare-archives.sh
 # 为 mugsun-start 准备只读上游模板归档（mugsun-boot / mugsun-pc / mugsun-app）
-# 并生成 .manifest 来源清单、.sha256 与汇总 SHA256SUMS 校验文件。
-# 兼容 macOS bash 3.2 与 Linux bash 4+。
+# 校验完整批次后用 current 原子切换只读发布目录。兼容 macOS Bash 3.2 和 Linux Bash 5。
 # ============================================================
 
 set -euo pipefail
@@ -38,8 +37,8 @@ Options:
                                release: download GitHub Release tag tarballs
                                Requires MUGSUN_START_SOURCE_{BOOT,PC,APP}_TRUSTED_RELEASE
                                for selected repos, set to version:commit:sha256
-  --out-dir <dir>              Output directory (default: deploy/archives)
-  --only <csv>                 Subset of boot,pc,app (default: boot,pc,app)
+  --out-dir <dir>              Publish under <dir>/.releases and atomically update <dir>/current
+  --only <csv>                 Complete release selection (default: boot,pc,app)
   --version <ver>              Override version for all three archives
   --boot-version <ver>         Override mugsun-boot version
   --pc-version <ver>           Override mugsun-pc version
@@ -57,7 +56,7 @@ read_catalog_version() {
   local key="$1"
   if [ -f "${CATALOG_FILE}" ]; then
     if command -v python3 >/dev/null 2>&1; then
-      python3 - "${CATALOG_FILE}" "${key}" <<'PY'
+      python3 -B - "${CATALOG_FILE}" "${key}" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1], encoding="utf-8"))
 print((data if sys.argv[2] == "catalogVersion" else data["platform"])[sys.argv[2]])
@@ -92,6 +91,25 @@ contains_target() {
   esac
 }
 
+normalize_only() {
+  # 末尾补分隔符，保留原始 CSV 的空首项、空尾项和连续分隔符。
+  local rest="$1," item
+  ONLY=""
+  while [ -n "$rest" ]; do
+    item="${rest%%,*}"
+    rest="${rest#*,}"
+    item="${item#"${item%%[![:space:]]*}"}"
+    item="${item%"${item##*[![:space:]]}"}"
+    case "$item" in
+      boot|pc|app) ;;
+      *) echo "Error: --only expects a non-empty list of boot,pc,app" >&2; exit 2 ;;
+    esac
+    if ! contains_target "$item"; then
+      ONLY="${ONLY:+$ONLY,}$item"
+    fi
+  done
+}
+
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --mode)
@@ -99,7 +117,7 @@ while [ "$#" -gt 0 ]; do
     --out-dir)
       OUT_DIR="$2"; shift 2 ;;
     --only)
-      ONLY="$2"; shift 2 ;;
+      normalize_only "${2-}"; shift 2 ;;
     --version)
       BOOT_VERSION="$2"; PC_VERSION="$2"; APP_VERSION="$2"; shift 2 ;;
     --boot-version)
@@ -143,21 +161,84 @@ if [ -z "${APP_VERSION}" ]; then
   APP_VERSION="$(read_catalog_version appVersion)"
 fi
 
-SUMS_FILE="${OUT_DIR}/SHA256SUMS"
+LOCK="${OUT_DIR}/.prepare.lock"
+CURRENT="${OUT_DIR}/current"
+WORK=""
 STAGE=""
-if [ "${DRY_RUN}" -eq 0 ]; then
-  mkdir -p "${OUT_DIR}"
-  STAGE="$(mktemp -d "${OUT_DIR}/.prepare.XXXXXX")"
-  trap 'rm -rf -- "$STAGE"' EXIT
+RELEASE=""
+PREVIOUS=""
+PUBLISHING=0
+
+# Never use plain mv -f here: it can follow a directory symlink and move the link inside it.
+swap_link() {
+  if [ "$(uname -s)" = Darwin ]; then
+    mv -fh "$1" "$CURRENT"
+  else
+    mv -Tf "$1" "$CURRENT"
+  fi
+}
+
+cleanup() {
+  local status=$?
+  trap - EXIT
+  trap '' HUP INT TERM
+  if [ "$PUBLISHING" -eq 1 ] && [ -L "$CURRENT" ] && [ "$(readlink "$CURRENT")" = "$RELEASE" ]; then
+    # A signal can arrive after rename(2) but before the shell records its success.
+    # Retain the new directory for readers which may already have pinned it.
+    if [ -n "$PREVIOUS" ]; then
+      ln -s "$PREVIOUS" "$WORK/rollback"
+      swap_link "$WORK/rollback"
+    else
+      rm -f -- "$CURRENT"
+    fi
+  fi
+  if [ -n "$WORK" ]; then
+    if [ -d "$STAGE" ]; then chmod u+w "$STAGE"; fi
+    rm -rf -- "$WORK"
+  fi
+  rm -f -- "$LOCK/pid"
+  rmdir "$LOCK"
+  exit "$status"
+}
+
+if [ "$DRY_RUN" -eq 0 ]; then
+  mkdir -p "$OUT_DIR"
+  # Never steal a lock based solely on a PID (shared mounts, PID reuse).
+  trap '' HUP INT TERM
+  if ! mkdir "$LOCK" 2>/dev/null; then
+    echo "Error: archive publisher busy or lock unavailable ($LOCK)" >&2
+    exit 1
+  fi
+  trap cleanup EXIT
   trap 'exit 1' HUP INT TERM
-  SUMS_TMP="${STAGE}/SHA256SUMS"
+  printf '%s\n' "$$" > "$LOCK/pid"
+  if [ -L "$CURRENT" ]; then
+    PREVIOUS="$(readlink "$CURRENT")"
+  elif [ -e "$CURRENT" ]; then
+    echo 'Error: current must be a symbolic link' >&2
+    exit 1
+  fi
+  if [ -L "$OUT_DIR/.releases" ]; then
+    echo 'Error: .releases must be a directory on the publication filesystem' >&2
+    exit 1
+  fi
+  mkdir -p "$OUT_DIR/.releases"
+  WORK="$(mktemp -d "$OUT_DIR/.prepare.XXXXXX")"
+  STAGE="$WORK/release"
+  mkdir "$STAGE"
+  SUMS_TMP="$STAGE/SHA256SUMS"
+  RELEASE=".releases/$(date -u +%Y%m%dT%H%M%SZ)-${WORK##*.}"
+  if [ -e "$OUT_DIR/$RELEASE" ] || [ -L "$OUT_DIR/$RELEASE" ]; then
+    echo 'Error: release already exists' >&2
+    exit 1
+  fi
 fi
 
 # 不解压任意归档路径到磁盘。每个技能和镜像必须各有一个非空的普通文件且字节相同。
 verify_archived_skills() {
   local archive="$1" name root file mirror
-  tar -tzf "$archive" > "$STAGE/entries"
-  root="$(head -n 1 "$STAGE/entries" | cut -d/ -f1)"
+  tar -tzf "$archive" > "$WORK/entries"
+  root="$(head -n 1 "$WORK/entries" | cut -d/ -f1)"
   if [[ ! "$root" =~ ^[a-zA-Z0-9._+-]+$ ]] || [ "$root" = "." ] || [ "$root" = ".." ]; then
     echo "Error: invalid App archive prefix" >&2
     return 1
@@ -165,11 +246,11 @@ verify_archived_skills() {
   while IFS= read -r name; do
     file="$root/.agents/skills/$name/SKILL.md"
     mirror="$root/.hbuilderx/uni-agent/skills/$name/SKILL.md"
-    if [ "$(grep -Fxc "$file" "$STAGE/entries")" != 1 ] ||
-       [ "$(grep -Fxc "$mirror" "$STAGE/entries")" != 1 ] ||
-       ! tar -xOzf "$archive" "$file" > "$STAGE/skill" ||
-       ! tar -xOzf "$archive" "$mirror" > "$STAGE/mirror" ||
-       [ ! -s "$STAGE/skill" ] || ! cmp -s "$STAGE/skill" "$STAGE/mirror"; then
+    if [ "$(grep -Fxc "$file" "$WORK/entries")" != 1 ] ||
+       [ "$(grep -Fxc "$mirror" "$WORK/entries")" != 1 ] ||
+       ! tar -xOzf "$archive" "$file" > "$WORK/skill" ||
+       ! tar -xOzf "$archive" "$mirror" > "$WORK/mirror" ||
+       [ ! -s "$WORK/skill" ] || ! cmp -s "$WORK/skill" "$WORK/mirror"; then
       echo "Error: missing or inconsistent archived App skill: $name" >&2
       return 1
     fi
@@ -242,7 +323,7 @@ pack_local() {
   local repo_name="$1"
   local src_dir="$2"
   local ver="$3"
-  local out_file="${OUT_DIR}/${repo_name}-${ver}.tar.gz"
+  local out_file="${OUT_DIR}/current/${repo_name}-${ver}.tar.gz"
 
   if [ ! -d "${src_dir}" ]; then
     echo "Error: local source directory not found: ${src_dir}" >&2
@@ -331,7 +412,7 @@ pack_local() {
 download_release() {
   local repo_name="$1"
   local ver="$2"
-  local out_file="${OUT_DIR}/${repo_name}-${ver}.tar.gz"
+  local out_file="${OUT_DIR}/current/${repo_name}-${ver}.tar.gz"
   local url="${GITHUB_BASE}/${repo_name}/archive/$3.tar.gz"
 
   echo "[release] Downloading ${url} -> ${out_file}"
@@ -428,7 +509,8 @@ process_one() {
       verify_archived_skills "$archive"
     fi
     printf 'repo=%s\ncatalogVersion=%s\nversion=%s\norigin=%s\ncommit=%s\ntag=%s\nsha256=%s\n' \
-      "$key" "$CATALOG_VERSION" "$ver" "$MODE" "$commit" "$tag" "$hash" > "$archive.manifest"
+      "$key" "$CATALOG_VERSION" "$ver" "$MODE" "$commit" "$tag" "$hash" > "$WORK/$key.manifest"
+    cp "$WORK/$key.manifest" "$archive.manifest"
   fi
 }
 
@@ -436,13 +518,39 @@ process_one "boot" "mugsun-boot" "${BOOT_DIR}" "${BOOT_VERSION}"
 process_one "pc"   "mugsun-pc"   "${PC_DIR}"   "${PC_VERSION}"
 process_one "app"  "mugsun-app"  "${APP_DIR}"  "${APP_VERSION}"
 
-if [ "${DRY_RUN}" -eq 0 ]; then
-  # 所有仓库均通过校验后再发布，失败不触碰已有交付物。
-  chmod 644 "${SUMS_TMP}"
-  for file in "$STAGE"/mugsun-*.tar.gz; do
-    [ -f "$file" ] || continue
-    mv "$file" "$file.sha256" "$file.manifest" "$OUT_DIR/"
+if [ "$DRY_RUN" -eq 0 ]; then
+  # Re-read every staged artifact; tar listing alone does not check the gzip trailer.
+  for key in boot pc app; do
+    if ! contains_target "$key"; then continue; fi
+    case "$key" in
+      boot) ver="$BOOT_VERSION" ;;
+      pc) ver="$PC_VERSION" ;;
+      app) ver="$APP_VERSION" ;;
+    esac
+    file="mugsun-$key-$ver.tar.gz"
+    archive="$STAGE/$file"
+    for item in "$archive" "$archive.manifest" "$archive.sha256" "$SUMS_TMP"; do
+      if [ ! -s "$item" ] || [ -L "$item" ]; then
+        echo 'Error: missing or invalid staged artifact' >&2
+        exit 1
+      fi
+    done
+    gzip -t "$archive"
+    tar -tzf "$archive" > /dev/null
+    hash="$(calc_sha256 "$archive")"
+    printf '%s  %s\n' "$hash" "$file" > "$WORK/check"
+    cmp -s "$WORK/check" "$archive.sha256"
+    cmp -s "$WORK/$key.manifest" "$archive.manifest"
+    grep -Fxq "sha256=$hash" "$archive.manifest"
+    printf '%s  %s\n' "$hash" "$file" >> "$WORK/sums"
   done
-  mv "${SUMS_TMP}" "${SUMS_FILE}"
-  echo "Done. Archives & SHA256SUMS written to: ${OUT_DIR}"
+  cmp -s "$WORK/sums" "$SUMS_TMP"
+  chmod 444 "$STAGE"/*
+  mv "$STAGE" "$OUT_DIR/$RELEASE"
+  chmod 555 "$OUT_DIR/$RELEASE"
+  ln -s "$RELEASE" "$WORK/next"
+  PUBLISHING=1
+  swap_link "$WORK/next"
+  PUBLISHING=0
+  echo "Done. Published $CURRENT -> $RELEASE"
 fi

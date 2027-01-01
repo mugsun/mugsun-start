@@ -43,7 +43,9 @@ public final class GenerateRequestBinder {
 		hasApp |= setIfPresent(params, "appName", "appOptions.appName", app::setAppName);
 		hasApp |= setIfPresent(params, "appSlug", "appOptions.appSlug", app::setAppSlug);
 		hasApp |= setIfPresent(params, "adapter", "appOptions.adapter", app::setAdapter);
-		hasApp |= setIfPresent(params, "apiBaseUrl", "appOptions.apiBaseUrl", app::setApiBaseUrl);
+		// Presence (including an empty value) wins over aliases and catalog defaults.
+		hasApp |= setIfPresent(params, "apiBaseUrl", "appOptions.apiBaseUrl", app::setApiBaseUrl)
+				|| setIfPresent(params, "appApiBaseUrl", null, app::setApiBaseUrl);
 		hasApp |= setIfPresent(params, "wxAppId", "appOptions.wxAppId", app::setWxAppId);
 		hasApp |= setIfPresent(params, "harmonyBundleName", "appOptions.harmonyBundleName", app::setHarmonyBundleName);
 		hasApp |= setIfPresent(params, "dcloudAppId", "appOptions.dcloudAppId", app::setDcloudAppId);

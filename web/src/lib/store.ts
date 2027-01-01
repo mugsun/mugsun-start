@@ -14,7 +14,7 @@ import type {
   PreviewWarning,
   ProjectTypeMeta
 } from '@/api'
-import { derivePackage } from './validate'
+import { derivePackage, normalizeAppSlug, trimInput } from './validate'
 import { fromQuery } from './share'
 import { loc } from './l10n'
 import { fieldErrorKey, formDetails, type FormFieldKey } from './fieldErrors'
@@ -196,9 +196,9 @@ export const hasCustomAdvancedConfig = computed(() => {
     form.groupId !== d.groupId ||
     manual.artifactId ||
     (form.baseDir !== '' && form.baseDir !== form.artifactId) ||
-    (currentTypeMeta.value?.supportsStarters && form.packageName !== autoPkg) ||
+    (!isMobileOnly.value && form.packageName.trim() !== '' && form.packageName.trim() !== autoPkg) ||
     form.bizPackage.trim() !== '' ||
-    (form.version !== '' && form.version !== d.version) ||
+    (form.version.trim() !== '' && form.version.trim() !== d.version) ||
     manual.description ||
     !form.deliveryOptions.dockerCompose ||
     !form.deliveryOptions.dockerfile ||
@@ -231,12 +231,12 @@ watch(
 watch(
   () => form.appOptions.appSlug,
   (slug) => {
-    if (isMobileOnly.value && !manual.baseDir) form.baseDir = slug
+    if (isMobileOnly.value && !manual.baseDir) form.baseDir = normalizeAppSlug(slug)
   }
 )
 
 watch(isMobileOnly, (mobile) => {
-  if (!manual.baseDir) form.baseDir = mobile ? form.appOptions.appSlug : form.artifactId
+  if (!manual.baseDir) form.baseDir = mobile ? normalizeAppSlug(form.appOptions.appSlug) : form.artifactId
 })
 
 watch(
@@ -345,7 +345,7 @@ export function restorePackage() {
 
 export function restoreBaseDir() {
   manual.baseDir = false
-  form.baseDir = isMobileOnly.value ? form.appOptions.appSlug : form.artifactId
+  form.baseDir = isMobileOnly.value ? normalizeAppSlug(form.appOptions.appSlug) : form.artifactId
 }
 
 export function restoreName() {
@@ -392,7 +392,7 @@ function applyParsedShare(m: Metadata, search: string) {
   }
   if (q.baseDir !== undefined) {
     form.baseDir = q.baseDir
-    const autoDir = form.projectType === 'mobile-app' ? (q.appOptions?.appSlug ?? form.appOptions.appSlug) : form.artifactId
+    const autoDir = form.projectType === 'mobile-app' ? normalizeAppSlug(q.appOptions?.appSlug ?? form.appOptions.appSlug) : form.artifactId
     manual.baseDir = q.baseDir !== autoDir
   }
   if (q.packageName !== undefined) {
@@ -508,11 +508,15 @@ export function toRequest(): GenerateRequest {
   const mobileOnly = t ? !t.supportsDatabase && !t.supportsModules && !t.supportsStarters && t.supportsAppOptions : projectType === 'mobile-app'
 
   const req: GenerateRequest = { projectType }
+  const appOptions = {
+    ...form.appOptions,
+    apiBaseUrl: form.appOptions.apiBaseUrl ?? metadata.value?.defaults.appOptions.apiBaseUrl
+  }
   if (mobileOnly) {
     req.name = form.appOptions.appName || form.name
-    req.baseDir = form.baseDir || form.appOptions.appSlug
+    req.baseDir = (manual.baseDir && form.baseDir) || normalizeAppSlug(form.appOptions.appSlug)
     if (form.description) req.description = form.description
-    req.appOptions = { ...form.appOptions }
+    req.appOptions = appOptions
     return req
   }
 
@@ -520,15 +524,17 @@ export function toRequest(): GenerateRequest {
   req.artifactId = form.artifactId
   req.name = form.name || form.artifactId
   req.baseDir = form.baseDir || form.artifactId
-  if (form.version) req.version = form.version
+  req.version = trimInput(form.version) || metadata.value?.defaults.version
   if (form.description) req.description = form.description
 
+  const derived = derivePackage(form.groupId, form.artifactId)
+  const pkg = trimInput(form.packageName) || derived
+  if (!t || t.supportsStarters || pkg !== derived) req.packageName = pkg
   if (!t || t.supportsStarters) {
-    req.packageName = form.packageName || derivePackage(form.groupId, form.artifactId)
     req.starters = [...form.starters]
   }
   if (!t || t.supportsBizPackage) {
-    if (form.bizPackage.trim()) req.bizPackage = form.bizPackage.trim()
+    if (trimInput(form.bizPackage)) req.bizPackage = trimInput(form.bizPackage)
   }
   if (!t || t.supportsDatabase) {
     req.database = form.database
@@ -541,7 +547,7 @@ export function toRequest(): GenerateRequest {
   }
   if (t?.supportsAppAddon) {
     req.includeApp = form.includeApp
-    if (form.includeApp) req.appOptions = { ...form.appOptions }
+    if (form.includeApp) req.appOptions = appOptions
   }
   if (!t || t.supportsDeliveryOptions) {
     req.deliveryOptions = { ...form.deliveryOptions }

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 import { ApiError } from '@/api'
 import { setMockMode } from '@/api/mock'
+import { toQuery } from './share'
 import {
   __resetForTest,
   activeProjectTypes,
@@ -42,6 +43,18 @@ afterEach(() => {
 })
 
 describe('store', () => {
+  it.each(['apiBaseUrl', 'appApiBaseUrl', 'appOptions.apiBaseUrl'])('round trips an empty %s through sharing', async (key) => {
+    applyQuery(`?type=mobile-app&appSlug=my--app--&${key}=`)
+    await loadMetadata()
+    await nextTick()
+    const request = toRequest()
+    expect(request.baseDir).toBe('my-app')
+    expect(request.appOptions?.apiBaseUrl).toBe('')
+    expect(new URLSearchParams(toQuery(request)).get('apiBaseUrl')).toBe('')
+    expect(effectiveCliCommand.value).toContain("--app-api-url ''")
+    expect(effectiveCurlCommand.value).toContain('"apiBaseUrl": ""')
+  })
+
   it('hydrates 4 active types + planned cloud dynamically from metadata with zero hardcoded types', async () => {
     await loadMetadata()
     expect(metaState.value).toBe('ready')
@@ -82,6 +95,15 @@ describe('store', () => {
     expect(mobReq.groupId).toBeUndefined()
     expect(mobReq.database).toBeUndefined()
     expect(mobReq.appOptions?.appSlug).toBe('acme-mobile')
+  })
+
+  it('keeps a shared backend package and defaults blank versions', async () => {
+    applyQuery('?type=backend&artifactId=shop-api&packageName=com.acme.shop')
+    await loadMetadata()
+    const version = toRequest().version
+    expect(version).toBeTruthy()
+    form.version = '   '
+    expect(toRequest()).toMatchObject({ packageName: 'com.acme.shop', version })
   })
 
   it('restores share URL query after metadata arrives', async () => {

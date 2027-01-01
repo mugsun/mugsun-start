@@ -72,6 +72,9 @@ public final class CatalogModels {
 
 	}
 
+	public record PlannedPcModule(String id, String pcModuleDir, String pcEnvFlag) {
+	}
+
 	public record ModuleSpec(
 			String id,
 			String group,
@@ -170,6 +173,7 @@ public final class CatalogModels {
 			Integer maxLength,
 			boolean required,
 			boolean javaKeywordCheck,
+			List<String> prohibitedRootPackages,
 			boolean forbidDotDot) {
 	}
 
@@ -218,6 +222,7 @@ public final class CatalogModels {
 			PlatformInfo platform,
 			Map<String, ProjectTypeSpec> projectTypes,
 			Map<String, ModuleSpec> modules,
+			List<PlannedPcModule> plannedPcModules,
 			Map<String, DatabaseSpec> databases,
 			Map<String, StarterSpec> starters,
 			Map<String, InfraServiceSpec> infraServices,

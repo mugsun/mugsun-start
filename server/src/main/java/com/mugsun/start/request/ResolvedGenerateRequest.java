@@ -2,6 +2,7 @@ package com.mugsun.start.request;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import com.mugsun.start.catalog.CatalogModels.DatabaseSpec;
 import com.mugsun.start.catalog.CatalogModels.ProjectTypeSpec;
@@ -62,6 +63,22 @@ public record ResolvedGenerateRequest(
 
 	public boolean needsApp() {
 		return "mobile-app".equals(this.projectType.id()) || this.includeApp;
+	}
+
+	static String derivePackageName(String groupId, String artifactId) {
+		String g = groupId == null ? "" : groupId.trim();
+		String a = artifactId == null ? "" : artifactId.trim().replace('-', '_').toLowerCase(Locale.ROOT);
+		if (g.isEmpty()) {
+			return a;
+		}
+		if (a.isEmpty()) {
+			return g;
+		}
+		return g + "." + a;
+	}
+
+	public boolean hasCustomPackageName() {
+		return !this.packageName.equals(derivePackageName(this.groupId, this.artifactId));
 	}
 
 	/** 供 `<artifactId>-biz` 模块使用的有效业务扩展包名 */

@@ -5,7 +5,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -14,6 +13,7 @@ import com.mugsun.start.catalog.CatalogModels.DatabaseSpec;
 import com.mugsun.start.catalog.CatalogRepository;
 import com.mugsun.start.config.MugsunStartProperties;
 import com.mugsun.start.model.VirtualProject;
+import com.mugsun.start.request.GenerationWarning;
 import com.mugsun.start.request.ResolvedGenerateRequest;
 import com.mugsun.start.source.SourceArchive;
 import com.mugsun.start.source.SourceArchiveProvider;
@@ -54,13 +54,25 @@ public class ProjectGeneratorService {
 		this.appClientSlicer = appClientSlicer;
 	}
 
-	public String cacheRevision(ResolvedGenerateRequest req) {
-		return this.sourceArchiveProvider.lightweightRevision(
-				bundleBindings(req).stream().map(BundleBinding::repo).toList());
+	public record PreviewSources(String revision, java.util.function.Supplier<SourceSnapshot> load) {
+	}
+
+	public PreviewSources previewSources(ResolvedGenerateRequest req) {
+		var repos = requiredRepos(req);
+		if (repos.isEmpty() || this.sourceArchiveProvider.isImmutableMode()) {
+			var sources = snapshot(req);
+			return new PreviewSources(sources.revision(), () -> sources);
+		}
+		// Preserve zero-permit preview hits without reading the local working tree twice.
+		return new PreviewSources(this.sourceArchiveProvider.lightweightRevision(repos), () -> snapshot(req));
+	}
+
+	private static List<String> requiredRepos(ResolvedGenerateRequest req) {
+		return bundleBindings(req).stream().map(BundleBinding::repo).toList();
 	}
 
 	public SourceSnapshot snapshot(ResolvedGenerateRequest req) {
-		return this.sourceArchiveProvider.snapshot(bundleBindings(req).stream().map(BundleBinding::repo).toList());
+		return this.sourceArchiveProvider.snapshot(requiredRepos(req));
 	}
 
 	public VirtualProject generate(ResolvedGenerateRequest req) {
@@ -152,7 +164,7 @@ public class ProjectGeneratorService {
 		project.addKeyFile("README.md");
 	}
 
-	private void addCompositeRootFiles(ResolvedGenerateRequest req, VirtualProject project, boolean hasFrontend,
+	void addCompositeRootFiles(ResolvedGenerateRequest req, VirtualProject project, boolean hasFrontend,
 			boolean hasMobile) {
 		Catalog catalog = this.catalogRepository.get();
 		DatabaseSpec db = req.database();
@@ -168,13 +180,16 @@ public class ProjectGeneratorService {
 			}
 		}
 		if (req.deliveryOptions().githubCi()) {
-			project.putText(".github/workflows/ci.yml", buildCompositeCi(bizArtifactId, hasFrontend));
+			project.putText(".github/workflows/ci.yml",
+					buildCompositeCi(bizArtifactId, hasFrontend, project.contains("frontend/pnpm-lock.yaml"),
+							catalog.platform().pnpmVersion()));
 		}
-		project.putText("README.md", buildCompositeReadme(req, catalog, db, bizArtifactId, hasFrontend, hasMobile));
+		project.putText("README.md", buildCompositeReadme(req, catalog, db, bizArtifactId, hasFrontend, hasMobile,
+				project.warnings()));
 		project.addKeyFile("README.md");
 	}
 
-	private static String buildCompositeCi(String bizArtifactId, boolean hasFrontend) {
+	private static String buildCompositeCi(String bizArtifactId, boolean hasFrontend, boolean hasLock, String pnpm) {
 		StringBuilder sb = new StringBuilder();
 		sb.append("""
 				name: CI
@@ -196,8 +211,8 @@ public class ProjectGeneratorService {
 				          cache: maven
 				      - name: Compile and Fast Unit Tests
 				        working-directory: backend
-				        run: chmod +x mvnw && ./mvnw -B -pl %s,mugsun-boot-server -am -Pfast test
-				""".formatted(bizArtifactId));
+				        run: chmod +x mvnw && %s
+				""".formatted(BootPlatformSlicer.fastTestCommand(bizArtifactId)));
 		if (hasFrontend) {
 			sb.append("""
 					  frontend:
@@ -206,22 +221,25 @@ public class ProjectGeneratorService {
 					      - uses: actions/checkout@v4
 					      - uses: pnpm/action-setup@v4
 					        with:
-					          version: 11
+					          version: %s
 					      - uses: actions/setup-node@v4
 					        with:
 					          node-version: 22
-					          cache: pnpm
-					          cache-dependency-path: frontend/pnpm-lock.yaml
+					""".formatted(pnpm));
+			if (hasLock) {
+				sb.append("          cache: pnpm\n          cache-dependency-path: frontend/pnpm-lock.yaml\n");
+			}
+			sb.append("""
 					      - name: Install and Typecheck
 					        working-directory: frontend
-					        run: pnpm install --frozen-lockfile && pnpm typecheck
-					""");
+					        run: pnpm install %s && pnpm typecheck
+					""".formatted(hasLock ? "--frozen-lockfile" : "--no-frozen-lockfile"));
 		}
 		return sb.toString();
 	}
 
 	private static String buildCompositeReadme(ResolvedGenerateRequest req, Catalog catalog, DatabaseSpec db,
-			String bizArtifactId, boolean hasFrontend, boolean hasMobile) {
+			String bizArtifactId, boolean hasFrontend, boolean hasMobile, List<GenerationWarning> warnings) {
 		StringBuilder sb = new StringBuilder();
 		sb.append("# ").append(req.name()).append("\n\n");
 		sb.append(req.description()).append("\n\n");
@@ -263,8 +281,11 @@ public class ProjectGeneratorService {
 			sb.append("cd frontend && pnpm install && pnpm dev\n");
 		}
 		sb.append("```\n");
-		sb.append("\n> 验证后端与快速测试：`cd backend && ./mvnw -B -pl ").append(bizArtifactId)
-			.append(",mugsun-boot-server -am -Pfast test`\n");
+		sb.append("\n> 验证后端与快速测试：`cd backend && ").append(BootPlatformSlicer.fastTestCommand(bizArtifactId))
+			.append("`\n");
+		if (hasMobile) {
+			sb.append("\n在工程根目录运行 `cd mobile && npm run check:all`，其中 `npm run check:boot` 校验同级 `../backend`。\n");
+		}
 		if (req.deliveryOptions().dockerfile()) {
 			sb.append("\n从工程根目录构建后端镜像 `docker build backend`");
 			if (hasFrontend) {
@@ -273,9 +294,9 @@ public class ProjectGeneratorService {
 			sb.append("\n");
 		}
 		BootPlatformSlicer.appendInfraReadmeSection(sb, req, catalog);
-		if (!req.warnings().isEmpty()) {
+		if (!warnings.isEmpty()) {
 			sb.append("\n## 重要提示\n\n");
-			for (var w : req.warnings()) {
+			for (var w : warnings) {
 				sb.append("- **").append(w.code()).append("**：").append(w.message().get("zh")).append('\n');
 			}
 		}
@@ -351,6 +372,11 @@ public class ProjectGeneratorService {
 		project.setNextSteps(zh, en);
 	}
 
+	private static boolean shouldEmitPackageName(ResolvedGenerateRequest req) {
+		return req.projectType().supportsStarters()
+				|| (req.projectType().supportsBizPackage() && req.hasCustomPackageName());
+	}
+
 	private String buildCliCommand(ResolvedGenerateRequest req) {
 		var defaults = this.catalogRepository.get().defaults();
 		boolean isMobileOnly = "mobile-app".equals(req.projectType().id());
@@ -381,7 +407,7 @@ public class ProjectGeneratorService {
 			sb.append(" --description ").append(shellArg(req.description()));
 		}
 
-		if ("starter-service".equals(req.projectType().id())) {
+		if (shouldEmitPackageName(req)) {
 			sb.append(" --package-name ").append(shellArg(req.packageName()));
 		}
 		if (req.projectType().supportsBizPackage() && !req.bizPackage().isEmpty()) {
@@ -415,7 +441,7 @@ public class ProjectGeneratorService {
 			if (!app.adapter().isEmpty()) {
 				sb.append(" --app-adapter ").append(shellArg(app.adapter()));
 			}
-			if (!app.apiBaseUrl().isEmpty() && !app.apiBaseUrl().equals(appDef.apiBaseUrl())) {
+			if (!app.apiBaseUrl().equals(appDef.apiBaseUrl())) {
 				sb.append(" --app-api-url ").append(shellArg(app.apiBaseUrl()));
 			}
 			if (!app.wxAppId().isEmpty()) {
@@ -482,7 +508,7 @@ public class ProjectGeneratorService {
 		if (isCustomDescription(req.description(), defaults)) {
 			q.put("description", req.description());
 		}
-		if ("starter-service".equals(req.projectType().id())) {
+		if (shouldEmitPackageName(req)) {
 			q.put("packageName", req.packageName());
 		}
 		if (req.projectType().supportsBizPackage() && !req.bizPackage().isEmpty()) {
@@ -515,7 +541,7 @@ public class ProjectGeneratorService {
 			if (!app.adapter().isEmpty()) {
 				q.put("adapter", app.adapter());
 			}
-			if (!app.apiBaseUrl().isEmpty() && !app.apiBaseUrl().equals(appDef.apiBaseUrl())) {
+			if (!app.apiBaseUrl().equals(appDef.apiBaseUrl())) {
 				q.put("apiBaseUrl", app.apiBaseUrl());
 			}
 			if (!app.wxAppId().isEmpty()) {
@@ -600,8 +626,7 @@ public class ProjectGeneratorService {
 			if (!req.description().equals(defaults.description().zh())) {
 				params.put("description", req.description());
 			}
-			String derivedPkg = derivePackageName(req.groupId(), req.artifactId());
-			if (!req.packageName().equals(derivedPkg)) {
+			if (req.hasCustomPackageName()) {
 				params.put("packageName", req.packageName());
 			}
 		}
@@ -696,18 +721,6 @@ public class ProjectGeneratorService {
 				.append('=').append(urlEncodePathQuery(entry.getValue()));
 		}
 		return url.toString();
-	}
-
-	private static String derivePackageName(String groupId, String artifactId) {
-		String g = groupId == null ? "" : groupId.trim();
-		String a = artifactId == null ? "" : artifactId.trim().replace('-', '_').toLowerCase(Locale.ROOT);
-		if (g.isEmpty()) {
-			return a;
-		}
-		if (a.isEmpty()) {
-			return g;
-		}
-		return g + "." + a;
 	}
 
 	private static String urlEncodePathQuery(String s) {

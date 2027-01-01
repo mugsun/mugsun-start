@@ -1,6 +1,5 @@
 package com.mugsun.start.request;
 
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -71,9 +70,13 @@ public class GenerateRequestValidator {
 		}
 
 		boolean isMobileOnly = "mobile-app".equals(projectType.id());
+		validateSingleLines(req, problems);
+		if (!problems.isEmpty()) {
+			throw new MugsunRequestException(ErrorCode.INVALID_PARAMETER, problems);
+		}
 
 		// 3. Resolve appOptions first (mobile-app artifactId / name / baseDir fallback on appOptions)
-		ResolvedAppOptions appOptions = resolveAppOptions(req.getAppOptions(), def.appOptions());
+		ResolvedAppOptions appOptions = resolveAppOptions(req.getAppOptions(), def.appOptions(), catalog, problems);
 		boolean includeApp = Boolean.TRUE.equals(req.getIncludeApp());
 		if (includeApp && !projectType.supportsAppAddon()) {
 			throw new MugsunRequestException(ErrorCode.OPTION_NOT_APPLICABLE,
@@ -109,9 +112,8 @@ public class GenerateRequestValidator {
 		String description = (req.getDescription() != null) ? req.getDescription().trim()
 				: def.description().forLang(english);
 
-		String version = (req.getVersion() != null) ? req.getVersion().trim() : def.version();
-		String baseDir = (req.getBaseDir() != null) ? req.getBaseDir().trim()
-				: (artifactId.isBlank() ? def.baseDir() : artifactId);
+		String version = req.getVersion() == null || req.getVersion().isBlank() ? def.version() : req.getVersion().strip();
+		String baseDir = req.getBaseDir() == null || req.getBaseDir().isEmpty() ? artifactId : req.getBaseDir();
 
 		String rawPkg = (req.getPackageName() != null) ? req.getPackageName().trim() : "";
 		String packageName;
@@ -119,7 +121,7 @@ public class GenerateRequestValidator {
 			packageName = rawPkg;
 		}
 		else if (!isMobileOnly) {
-			packageName = derivePackageName(groupId, artifactId);
+			packageName = ResolvedGenerateRequest.derivePackageName(groupId, artifactId);
 		}
 		else {
 			packageName = "";
@@ -134,8 +136,8 @@ public class GenerateRequestValidator {
 		validatePatternField(catalog, "artifactId", artifactId, true, problems);
 		validateTextField(catalog, "name", name, true, problems);
 		validateTextField(catalog, "description", description, false, problems);
-		if (!isMobileOnly && !version.isEmpty()) {
-			validatePatternField(catalog, "version", version, false, problems);
+		if (!isMobileOnly) {
+			validatePatternField(catalog, "version", version, true, problems);
 		}
 		if (!baseDir.isEmpty()) {
 			validateBaseDir(catalog, baseDir, problems);
@@ -144,11 +146,12 @@ public class GenerateRequestValidator {
 			problems.add(new FieldProblem("baseDir", "required"));
 		}
 
-		if ("starter-service".equals(projectType.id()) || (!rawPkg.isEmpty() && !isMobileOnly)) {
+		if (!isMobileOnly) {
 			validateJavaPackage(catalog, "packageName", packageName, problems);
-		}
-		if (!bizPackage.isEmpty() && projectType.supportsBizPackage()) {
-			validateJavaPackage(catalog, "bizPackage", bizPackage, problems);
+			// 空白业务包继承已校验的 packageName，避免同一推导错误被报告两次。
+			if (!bizPackage.isBlank()) {
+				validateJavaPackage(catalog, "bizPackage", bizPackage, problems);
+			}
 		}
 
 		// 6. Database validation
@@ -302,18 +305,6 @@ public class GenerateRequestValidator {
 		return value != null ? value.trim() : fallback;
 	}
 
-	private static String derivePackageName(String groupId, String artifactId) {
-		String g = groupId == null ? "" : groupId.trim();
-		String a = artifactId == null ? "" : artifactId.trim().replace('-', '_').toLowerCase(Locale.ROOT);
-		if (g.isEmpty()) {
-			return a;
-		}
-		if (a.isEmpty()) {
-			return g;
-		}
-		return g + "." + a;
-	}
-
 	private static void validatePatternField(Catalog catalog, String fieldName, String value, boolean required,
 			List<FieldProblem> problems) {
 		FieldRuleSpec rule = catalog.field(fieldName);
@@ -380,7 +371,12 @@ public class GenerateRequestValidator {
 			problems.add(new FieldProblem(fieldName, "pattern"));
 			return;
 		}
-		for (String segment : pkg.split("\\.")) {
+		String[] segments = pkg.split("\\.");
+		if (rule != null && rule.prohibitedRootPackages().contains(segments[0])) {
+			problems.add(new FieldProblem(fieldName, "prohibitedRootPackage", segments[0]));
+			return;
+		}
+		for (String segment : segments) {
 			if (isJava21KeywordOrLiteral(segment)) {
 				problems.add(new FieldProblem(fieldName, "keyword", segment));
 				return;
@@ -424,7 +420,8 @@ public class GenerateRequestValidator {
 			if (urlRule != null && urlRule.maxLength() != null && app.apiBaseUrl().length() > urlRule.maxLength()) {
 				problems.add(new FieldProblem("appOptions.apiBaseUrl", "maxLength", urlRule.maxLength()));
 			}
-			else if (!isValidHttpUrl(app.apiBaseUrl())) {
+			else if ((urlRule != null && urlRule.pattern() != null && !Pattern.matches(urlRule.pattern(), app.apiBaseUrl()))
+					|| !isValidHttpUrl(app.apiBaseUrl())) {
 				problems.add(new FieldProblem("appOptions.apiBaseUrl", "pattern"));
 			}
 		}
@@ -494,22 +491,46 @@ public class GenerateRequestValidator {
 	}
 
 	private static boolean isValidHttpUrl(String value) {
-		if (containsControlChar(value) || value.chars().anyMatch(Character::isWhitespace)) {
-			return false;
-		}
 		try {
-			URI uri = URI.create(value);
-			String scheme = uri.getScheme();
-			if (scheme == null || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))) {
-				return false;
-			}
-			if (uri.getUserInfo() != null) {
-				return false;
-			}
-			return uri.getHost() != null && !uri.getHost().isBlank();
+			AppApiUrl.parse(value);
+			return true;
 		}
 		catch (IllegalArgumentException ex) {
 			return false;
+		}
+	}
+
+	// Check raw inputs before trim/strip can turn a control character into an omitted or empty field.
+	private static void validateSingleLines(GenerateRequest req, List<FieldProblem> problems) {
+		java.util.function.BiConsumer<String, String> check = (field, value) -> {
+			if (value != null && containsControlChar(value)) {
+				problems.add(new FieldProblem(field, "pattern"));
+			}
+		};
+		check.accept("projectType", req.getProjectType());
+		check.accept("type", req.getType());
+		check.accept("database", req.getDatabase());
+		check.accept("db", req.getDb());
+		check.accept("groupId", req.getGroupId());
+		check.accept("artifactId", req.getArtifactId());
+		check.accept("name", req.getName());
+		check.accept("description", req.getDescription());
+		check.accept("version", req.getVersion());
+		check.accept("packageName", req.getPackageName());
+		check.accept("bizPackage", req.getBizPackage());
+		check.accept("baseDir", req.getBaseDir());
+		var app = req.getAppOptions();
+		if (app != null) {
+			check.accept("appOptions.appName", app.getAppName());
+			check.accept("appOptions.appSlug", app.getAppSlug());
+			check.accept("appOptions.adapter", app.getAdapter());
+			check.accept("appOptions.apiBaseUrl", app.getApiBaseUrl());
+			check.accept("appOptions.wxAppId", app.getWxAppId());
+			check.accept("appOptions.harmonyBundleName", app.getHarmonyBundleName());
+			check.accept("appOptions.dcloudAppId", app.getDcloudAppId());
+			check.accept("appOptions.companyName", app.getCompanyName());
+			check.accept("appOptions.icpNumber", app.getIcpNumber());
+			check.accept("appOptions.contactEmail", app.getContactEmail());
 		}
 	}
 
@@ -523,13 +544,20 @@ public class GenerateRequestValidator {
 		return false;
 	}
 
-	private static ResolvedAppOptions resolveAppOptions(GenerateRequest.AppOptions raw, AppDefaults def) {
+	private static ResolvedAppOptions resolveAppOptions(GenerateRequest.AppOptions raw, AppDefaults def,
+			Catalog catalog, List<FieldProblem> problems) {
 		GenerateRequest.AppOptions in = (raw != null) ? raw : new GenerateRequest.AppOptions();
+		String slug = defaultIfNull(in.getAppSlug(), def.appSlug());
+		// Validate the input before collapsing hyphens, then validate the effective value in validateAppOptions.
+		if (slug.contains("--") || slug.endsWith("-")) {
+			validateAppPattern(catalog, "appSlug", slug, true, problems);
+			slug = slug.replaceAll("-+", "-").replaceFirst("-$", "");
+		}
 		return new ResolvedAppOptions(
 				in.getAppName() != null ? in.getAppName().trim() : def.appName(),
-				in.getAppSlug() != null ? in.getAppSlug().trim() : def.appSlug(),
+				slug,
 				(in.getAdapter() != null && !in.getAdapter().isBlank()) ? in.getAdapter().trim() : def.adapter(),
-				in.getApiBaseUrl() != null ? in.getApiBaseUrl().trim() : def.apiBaseUrl(),
+				in.getApiBaseUrl() != null ? in.getApiBaseUrl() : def.apiBaseUrl(),
 				in.getWxAppId() != null ? in.getWxAppId().trim() : def.wxAppId(),
 				in.getHarmonyBundleName() != null ? in.getHarmonyBundleName().trim() : def.harmonyBundleName(),
 				in.getDcloudAppId() != null ? in.getDcloudAppId().trim() : def.dcloudAppId(),

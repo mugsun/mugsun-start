@@ -146,6 +146,8 @@
     "cloud": {
       "status": "planned",
       "targetRepo": "mugsun/mugsun-cloud",
+      "pcModuleDir": "modules/cloud",
+      "pcEnvFlag": "VITE_ENABLE_CLOUD",
       "plannedCapabilities": [
         "cloud-biz-service-plugin",
         "nacos-gateway-route-snippet",
@@ -1477,12 +1479,14 @@
       "maxLength": 120,
       "required": false,
       "follows": "groupId+artifactId",
+      "prohibitedRootPackages": ["java"],
       "javaKeywordCheck": true
     },
     "bizPackage": {
       "pattern": "^[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*)*$",
       "maxLength": 120,
       "required": false,
+      "prohibitedRootPackages": ["java"],
       "javaKeywordCheck": true
     },
     "version": {

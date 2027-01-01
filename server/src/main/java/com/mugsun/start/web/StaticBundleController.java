@@ -56,11 +56,7 @@ public class StaticBundleController {
 			throw new MugsunRequestException(ErrorCode.FILE_NOT_FOUND);
 		}
 
-		var sources = this.sourceArchiveProvider.snapshot();
-		SourceArchive archive = sources.require(repo);
-		if (!rev.equals(sources.revision())) {
-			throw new MugsunRequestException(ErrorCode.FILE_NOT_FOUND);
-		}
+		SourceArchive archive = this.sourceArchiveProvider.requireBundle(repo, rev);
 
 		String ifNoneMatch = request.getHeader(HttpHeaders.IF_NONE_MATCH);
 		if (archive.immutable() && ifNoneMatch != null && !ifNoneMatch.isBlank()) {

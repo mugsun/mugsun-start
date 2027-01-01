@@ -11,10 +11,13 @@ import type {
   ParsedCliArgs,
 } from './types.js';
 import {
+  appSlugForRequest,
+  parseAppApiUrl,
+  trimInput,
   computeWarnings,
   derivePackageName,
   deriveSlugFromTargetDir,
-  findJavaKeywordInPackage,
+  validateJavaPackage,
   findProjectType,
   getApplicableInfraServices,
   isProjectTypePlanned,
@@ -143,7 +146,7 @@ export async function runInteractiveWizard(
   if (!isMobileOnly) {
     artifactId =
       args.artifactId ??
-      unwrapPrompt(
+      trimInput(unwrapPrompt(
         await clack.text({
           message: t(locale, '项目标识（artifactId / 目录名）', 'Project artifactId / directory'),
           initialValue: derivedSlug ?? defaults.artifactId,
@@ -158,11 +161,11 @@ export async function runInteractiveWizard(
           },
         }),
         locale,
-      ).trim();
+      ));
 
     groupId =
       args.groupId ??
-      unwrapPrompt(
+      trimInput(unwrapPrompt(
         await clack.text({
           message: t(locale, 'Maven Group ID', 'Maven Group ID'),
           initialValue: defaults.groupId,
@@ -176,70 +179,52 @@ export async function runInteractiveWizard(
           },
         }),
         locale,
-      ).trim();
+      ));
 
     name =
       args.name ??
-      unwrapPrompt(
+      trimInput(unwrapPrompt(
         await clack.text({
           message: t(locale, '项目展示名', 'Project display name'),
           initialValue: artifactId,
           validate: (val) => (!val?.trim() ? t(locale, '不能为空', 'Required') : undefined),
         }),
         locale,
-      ).trim();
+      ));
 
     if (pt.supportsStarters) {
       const derivedPkg = derivePackageName(groupId, artifactId);
       packageName =
         args.packageName ??
-        unwrapPrompt(
+        trimInput(unwrapPrompt(
           await clack.text({
             message: t(locale, 'Java 基础包名（packageName）', 'Java base package'),
             initialValue: derivedPkg,
-            validate: (val) => {
-              const v = val?.trim() ?? '';
-              if (!/^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)*$/.test(v)) {
-                return t(locale, '非法 Java 包名格式', 'Invalid Java package format');
-              }
-              const kw = findJavaKeywordInPackage(v);
-              if (kw) {
-                return t(locale, `包名不能包含 Java 关键字：${kw}`, `Package must not contain Java keyword: ${kw}`);
-              }
-              return undefined;
-            },
+            validate: (val) => validateJavaPackage('packageName', val?.trim() || derivedPkg, metadata, locale)?.message,
           }),
           locale,
-        ).trim();
+        ));
     } else {
       packageName = args.packageName ?? derivePackageName(groupId, artifactId);
     }
 
     if (pt.supportsBizPackage && args.bizPackage === undefined) {
-      bizPackage = unwrapPrompt(
+      bizPackage = trimInput(unwrapPrompt(
         await clack.text({
           message: t(
             locale,
-            '独立业务扩展包名（可选，留空跳过，如 com.acme.erp）',
-            'Custom business package (optional, leave blank to skip, e.g. com.acme.erp)',
+            '业务扩展包名（留空沿用基础包名，如 com.acme.erp）',
+            'Business package (leave blank to use the base package, e.g. com.acme.erp)',
           ),
           initialValue: '',
           placeholder: 'com.acme.erp',
           validate: (val) => {
             const v = val?.trim() ?? '';
-            if (!v) return undefined;
-            if (!/^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)*$/.test(v)) {
-              return t(locale, '非法 Java 包名格式', 'Invalid Java package format');
-            }
-            const kw = findJavaKeywordInPackage(v);
-            if (kw) {
-              return t(locale, `包名不能包含 Java 关键字：${kw}`, `Package must not contain Java keyword: ${kw}`);
-            }
-            return undefined;
+            return v ? validateJavaPackage('bizPackage', v, metadata, locale)?.message : undefined;
           },
         }),
         locale,
-      ).trim();
+      ));
     }
   } else {
     artifactId = args.artifactId ?? args.appSlug ?? derivedSlug ?? defaults.appOptions.appSlug;
@@ -370,16 +355,16 @@ export async function runInteractiveWizard(
 
     const appName =
       args.appName ??
-      unwrapPrompt(
+      trimInput(unwrapPrompt(
         await clack.text({
           message: t(locale, '移动端应用名称（appName）', 'Mobile app display name'),
           initialValue: isMobileOnly ? name : appDef.appName,
           validate: (val) => (!val?.trim() ? t(locale, '不能为空', 'Required') : undefined),
         }),
         locale,
-      ).trim();
+      ));
 
-    const appSlug =
+    const appSlug = appSlugForRequest(
       args.appSlug ??
       unwrapPrompt(
         await clack.text({
@@ -387,14 +372,16 @@ export async function runInteractiveWizard(
           initialValue: isMobileOnly ? artifactId : `${artifactId}-app`,
           validate: (val) => {
             const v = val?.trim() ?? '';
-            if (!/^[a-z][a-z0-9-]{1,49}$/.test(v)) {
+            const rule = metadata.appOptions?.fields.find((f) => f.id === 'appSlug');
+            const pattern = new RegExp(rule?.pattern ?? '^[a-z][a-z0-9-]{1,49}$');
+            if (!pattern.test(v) || !pattern.test(appSlugForRequest(v, metadata))) {
               return t(locale, '仅支持小写字母、数字和连字符（2-50 字符）', 'Lowercase letters, digits, hyphens (2-50 chars)');
             }
             return undefined;
           },
         }),
         locale,
-      ).trim();
+      ), metadata);
 
     const adapterValues = adapterField?.values ?? [
       { id: 'mugsun-boot', name: { zh: 'mugsun-boot', en: 'mugsun-boot' } },
@@ -421,26 +408,16 @@ export async function runInteractiveWizard(
         await clack.text({
           message: t(locale, '移动端生产接口地址（apiBaseUrl）', 'Mobile production API base URL'),
           initialValue: appDef.apiBaseUrl,
-          validate: (val) => {
-            const v = val?.trim() ?? '';
-            if (!v) return undefined;
-            try {
-              const u = new URL(v);
-              if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username || u.password) {
-                return t(locale, '请输入合法 http(s):// 地址（不含用户名密码）', 'Enter a valid http(s):// URL without credentials');
-              }
-            } catch {
-              return t(locale, 'URL 格式不正确', 'Invalid URL');
-            }
-            return undefined;
-          },
+          validate: (val) => val && !parseAppApiUrl(val)
+            ? t(locale, '请输入合法 HTTP(S) 地址，不能含凭据、查询串或片段', 'Enter an HTTP(S) URL without credentials, query or fragment')
+            : undefined,
         }),
         locale,
-      ).trim();
+      );
 
     const wxAppId =
       args.wxAppId ??
-      unwrapPrompt(
+      trimInput(unwrapPrompt(
         await clack.text({
           message: t(locale, '微信小程序 AppID（可选，留空跳过）', 'WeChat Mini Program AppID (optional)'),
           initialValue: '',
@@ -455,11 +432,11 @@ export async function runInteractiveWizard(
           },
         }),
         locale,
-      ).trim();
+      ));
 
     const harmonyBundleName =
       args.harmonyBundleName ??
-      unwrapPrompt(
+      trimInput(unwrapPrompt(
         await clack.text({
           message: t(
             locale,
@@ -481,7 +458,7 @@ export async function runInteractiveWizard(
           },
         }),
         locale,
-      ).trim();
+      ));
 
     if (isMobileOnly) {
       artifactId = args.artifactId ?? appSlug;
@@ -620,7 +597,7 @@ export async function runInteractiveWizard(
     }
   }
 
-  const baseDir = args.baseDir ?? artifactId;
+  const baseDir = args.baseDir || artifactId;
   const targetDir =
     args.targetDir ??
     unwrapPrompt(
@@ -642,11 +619,11 @@ export async function runInteractiveWizard(
 
   if (!isMobileOnly) {
     request.groupId = groupId;
-    request.version = args.versionStr ?? defaults.version;
-    request.packageName = packageName;
+    request.version = trimInput(args.versionStr ?? '') || defaults.version;
+    request.packageName = trimInput(packageName ?? '') || derivePackageName(groupId ?? defaults.groupId, artifactId);
   }
-  if (pt.supportsBizPackage) {
-    request.bizPackage = bizPackage;
+  if (pt.supportsBizPackage || args.bizPackage !== undefined) {
+    request.bizPackage = trimInput(bizPackage);
   }
   if (pt.supportsDatabase && database) {
     request.database = database;

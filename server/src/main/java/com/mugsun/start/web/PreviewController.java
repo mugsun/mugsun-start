@@ -71,9 +71,10 @@ public class PreviewController {
 		String safePath = FilePreviewReader.validatePath(body.getPath());
 		ResolvedGenerateRequest resolved = this.validator.validateAndResolve(body.getRequest());
 
-		String cacheKey = this.generatorService.cacheRevision(resolved) + "|" + resolved.cacheKey();
+		var inputs = this.generatorService.previewSources(resolved);
+		String cacheKey = inputs.revision() + "|" + resolved.cacheKey();
 		FilePreview preview = this.guard.getPreviewFile(cacheKey, safePath, () -> {
-			var sources = this.generatorService.snapshot(resolved);
+			var sources = inputs.load().get();
 			VirtualProject project = this.generatorService.generate(resolved, sources);
 			return FilePreviewReader.read(project, safePath, this.properties.getPreview().getMaxFileBytes());
 		});
@@ -96,10 +97,11 @@ public class PreviewController {
 		ResolvedGenerateRequest resolved = this.validator.validateAndResolve(raw);
 		int maxNodes = this.properties.getPreview().getMaxNodes();
 		int maxFileBytes = this.properties.getPreview().getMaxFileBytes();
-		String cacheKey = this.generatorService.cacheRevision(resolved) + "|" + resolved.cacheKey();
+		var inputs = this.generatorService.previewSources(resolved);
+		String cacheKey = inputs.revision() + "|" + resolved.cacheKey();
 
 		PreviewSnapshot snapshot = this.guard.getPreview(cacheKey, () -> {
-			var sources = this.generatorService.snapshot(resolved);
+			var sources = inputs.load().get();
 			VirtualProject project = this.generatorService.generate(resolved, sources);
 			PreviewSnapshot built = PreviewTreeBuilder.build(project, maxNodes);
 			prewarmKeyFiles(cacheKey, project, built.keyFiles(), maxFileBytes);

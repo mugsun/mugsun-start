@@ -18,6 +18,7 @@ import java.util.TreeMap;
 import java.util.zip.GZIPOutputStream;
 
 import com.mugsun.start.catalog.CatalogRepository;
+import com.mugsun.start.UpstreamGate;
 import com.mugsun.start.config.MugsunStartProperties;
 import com.mugsun.start.generator.AppClientSlicer;
 import com.mugsun.start.generator.BootPlatformSlicer;
@@ -37,7 +38,6 @@ import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
 import org.apache.commons.compress.archivers.zip.ZipFile;
 import org.apache.commons.compress.compressors.gzip.GzipCompressorOutputStream;
 import org.apache.commons.compress.utils.SeekableInMemoryByteChannel;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -68,31 +68,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 class UpstreamSnapshotParityTests {
 
-	private static final Path WORKSPACE_DIR = resolveWorkspaceDir();
-
-	private static final Path BOOT_DIR = WORKSPACE_DIR.resolve("mugsun-boot");
-
-	private static final Path PC_DIR = WORKSPACE_DIR.resolve("mugsun-pc");
-
-	private static final Path APP_DIR = WORKSPACE_DIR.resolve("mugsun-app");
-
-	private static Path resolveWorkspaceDir() {
-		Path cwd = Path.of("").toAbsolutePath().normalize();
-		Path repoRoot = Files.isDirectory(cwd.resolve("catalog")) ? cwd : cwd.getParent();
-		return (repoRoot != null && repoRoot.getParent() != null) ? repoRoot.getParent() : cwd;
-	}
+	private static final Path BOOT_DIR = UpstreamGate.directory("boot");
 
 	@DynamicPropertySource
 	static void configureLocalSources(DynamicPropertyRegistry registry) {
-		if (Files.isDirectory(BOOT_DIR)) {
-			registry.add("mugsun.start.sources.boot.local-dir", BOOT_DIR::toString);
-		}
-		if (Files.isDirectory(PC_DIR)) {
-			registry.add("mugsun.start.sources.pc.local-dir", PC_DIR::toString);
-		}
-		if (Files.isDirectory(APP_DIR)) {
-			registry.add("mugsun.start.sources.app.local-dir", APP_DIR::toString);
-		}
+		UpstreamGate.configure(registry);
 	}
 
 	@Autowired
@@ -140,8 +120,7 @@ class UpstreamSnapshotParityTests {
 	@Test
 	@DisplayName("真实上游 fullstack (includeApp=true, modules=[ai])：preview/file 与 ZIP 逐字节一致，cesium 移除且 vite-plugin-static-copy 保留")
 	void realFullstackWithAppParity() throws Exception {
-		Assumptions.assumeTrue(Files.isDirectory(BOOT_DIR) && Files.isDirectory(PC_DIR) && Files.isDirectory(APP_DIR),
-				"Local upstream repos not present");
+		UpstreamGate.requireUpstream("boot", "pc", "app");
 
 		MvcResult health = this.mvc.perform(get("/healthz")).andExpect(status().isOk()).andReturn();
 		assertThat(this.jsonMapper.readTree(health.getResponse().getContentAsString()).path("status").asString())
@@ -243,6 +222,7 @@ class UpstreamSnapshotParityTests {
 		assertThat(entries.keySet()).anyMatch((p) -> p.startsWith("backend/mugsun-boot-ai/"));
 		assertThat(entries.keySet()).noneMatch((p) -> p.startsWith("frontend/modules/gis/"));
 		assertThat(entries.keySet()).noneMatch((p) -> p.startsWith("frontend/modules/track/"));
+		assertThat(entries.keySet()).noneMatch((p) -> p.startsWith("frontend/modules/cloud/"));
 		assertThat(entries.keySet()).anyMatch((p) -> p.startsWith("frontend/modules/ai/"));
 
 		// 前端 package.json: cesium/ol/gcoord/rrweb-player 移除，vite-plugin-static-copy 保留
@@ -293,7 +273,7 @@ class UpstreamSnapshotParityTests {
 	@Test
 	@DisplayName("真实上游 mobile-app：独立初始化替换所有关键文件并与 preview/file 逐字节一致")
 	void realMobileAppParity() throws Exception {
-		Assumptions.assumeTrue(Files.isDirectory(APP_DIR), "Local mugsun-app not present");
+		UpstreamGate.requireUpstream("app");
 
 		String reqJson = """
 				{
@@ -355,17 +335,17 @@ class UpstreamSnapshotParityTests {
 	@Test
 	@DisplayName("真实上游三仓归档（archive-dir 不可变模式）：实测 overlay gzip 体积、热命中耗时 <25ms，并与 POST /starter.zip 100% 字节与权限等价")
 	void realUpstreamImmutableArchiveOverlaySizeLatencyAndParity(@TempDir Path tmp) throws Exception {
-		Assumptions.assumeTrue(Files.isDirectory(BOOT_DIR) && Files.isDirectory(PC_DIR) && Files.isDirectory(APP_DIR),
-				"Local upstream repos not present");
+		UpstreamGate.requireUpstream("boot", "pc", "app");
 
 		// 1. 从本机真实上游三仓打包临时不可变 tar.gz（完全模拟生产 deploy/prepare-archives.sh）
 		Path archiveDir = tmp.resolve("archives");
 		Path cacheDir = tmp.resolve("cache");
 		Files.createDirectories(archiveDir);
+		var platform = this.catalogRepository.get().platform();
 		for (String repo : List.of("boot", "pc", "app")) {
 			SourceArchive local = this.localSourceArchiveProvider.requireArchive(repo);
-			packArchiveEntries(archiveDir.resolve("mugsun-" + repo + "-1.1.0.tar.gz"),
-					"mugsun-" + repo + "-1.1.0/", local.listEntries());
+			String name = "mugsun-" + repo + "-" + platform.repoVersion(repo);
+			packArchiveEntries(archiveDir.resolve(name + ".tar.gz"), name + "/", local.listEntries());
 		}
 
 		MugsunStartProperties props = new MugsunStartProperties();
@@ -373,7 +353,7 @@ class UpstreamSnapshotParityTests {
 		props.getSources().setArchiveDir(archiveDir.toString());
 		for (String repo : List.of("boot", "pc", "app")) {
 			props.getSources().repo(repo).setSha256(com.mugsun.start.source.ArchiveExtractor.sha256Hex(
-					archiveDir.resolve("mugsun-" + repo + "-1.1.0.tar.gz")));
+					archiveDir.resolve("mugsun-" + repo + "-" + platform.repoVersion(repo) + ".tar.gz")));
 		}
 		props.getSources().setCacheDir(cacheDir.toString());
 

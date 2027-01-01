@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseCliArgs } from '../src/args.js';
+import { buildNextSteps } from '../src/render.js';
 import {
   buildGenerateRequest,
   computeWarnings,
@@ -12,6 +13,63 @@ import { loadCatalogMetadata } from './helpers/fixtures.js';
 
 describe('request building & metadata-driven validation', () => {
   const metadata = loadCatalogMetadata();
+
+  it.each(['backend', 'fullstack', 'starter-service'])('checks the effective package and version for %s', (type) => {
+    const args = parseCliArgs(['--type', type, '--artifact', 'class'], {});
+    const { request } = buildGenerateRequest({ ...args, versionStr: '   ', packageName: ' ' }, metadata, 'en');
+    expect(request.version).toBe(metadata.defaults.version);
+    for (const packageName of [undefined, '  ', 'com.acme.class']) {
+      const issues = validateGenerateRequest({ ...request, packageName }, metadata, 'en');
+      expect(issues).toContainEqual(expect.objectContaining({ field: 'packageName', reason: 'keyword' }));
+    }
+    const custom = { ...request, packageName: 'com.acme.shop', version: '  ' };
+    expect(validateGenerateRequest(custom, metadata, 'en')).toEqual([]);
+    expect(validateGenerateRequest({ ...custom, version: 'bad value' }, metadata, 'en'))
+      .toContainEqual(expect.objectContaining({ field: 'version' }));
+  });
+
+  it.each(['backend', 'fullstack'])('round-trips Java coordinates and checks keyword segments for %s', (type) => {
+    const base = ['shop-api', '--type', type, '--group-id', 'com.acme', '--artifact-id', 'shop-api'];
+    for (const flags of [[], ['--package-name', 'com.acme.base'], ['--biz-package', 'com.acme.orders'],
+      ['--package-name', 'com.acme.base', '--biz-package', 'com.acme.orders']]) {
+      const { request } = buildGenerateRequest(parseCliArgs([...base, ...flags, '--yes'], {}), metadata, 'en');
+      expect(request.packageName).toBe(flags.includes('--package-name') ? 'com.acme.base' : 'com.acme.shop_api');
+      expect(request.bizPackage).toBe(flags.includes('--biz-package') ? 'com.acme.orders' : '');
+      expect(validateGenerateRequest(request, metadata, 'en')).toEqual([]);
+    }
+    for (const [groupId, artifactId, valid] of [
+      ['com.acme', 'int', false], ['com.class', 'shop-api', false], ['com.acme', 'in-t', true],
+    ] as const) {
+      const { request } = buildGenerateRequest(parseCliArgs(['--type', type, '--group-id', groupId, '--artifact-id', artifactId], {}), metadata, 'en');
+      const issues = validateGenerateRequest(request, metadata, 'en');
+      if (valid) expect(issues).toEqual([]);
+      else expect(issues).toContainEqual(expect.objectContaining({ field: 'packageName', reason: 'keyword' }));
+    }
+  });
+
+  it('keeps Java validation out of mobile requests', () => {
+    const args = parseCliArgs(['--type', 'mobile-app', '--artifact', 'class'], {});
+    const { request } = buildGenerateRequest(args, metadata, 'en');
+    expect(validateGenerateRequest({ ...request, packageName: 'com.class', version: 'bad value' }, metadata, 'en')).toEqual([]);
+  });
+
+  it.each([
+    ['backend', true, true],
+    ['fullstack', false, true],
+    ['backend', false, false],
+  ] as const)('uses the generated layout for %s with includeApp=%s', (projectType, includeApp, composite) => {
+    for (const dockerCompose of [false, true]) {
+      const steps = buildNextSteps({
+        request: { projectType, includeApp, database: 'kingbase', deliveryOptions: { dockerCompose } },
+        metadata, locale: 'en', cwd: '/work', targetDir: '/work/shop',
+      });
+      const env = dockerCompose ? 'set -a && source .env && set +a && ' : '';
+      expect(steps).toContain(env + (composite ? '(cd backend && ./scripts/init-db.sh)' : './scripts/init-db.sh'));
+      expect(steps).toContain(env + (composite ? 'cd backend && ' : '') + './mvnw -pl mugsun-boot-server -am spring-boot:run');
+      expect(steps.includes('./scripts/init-env.sh && docker compose up -d')).toBe(dockerCompose);
+      expect(steps.includes('cd frontend && pnpm install && pnpm dev')).toBe(projectType === 'fullstack');
+    }
+  });
 
   it('builds valid default fullstack request from target-dir', () => {
     const args = parseCliArgs(['acme-erp', '--yes'], {});

@@ -5,7 +5,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.mugsun.start.catalog.CatalogModels.Catalog;
@@ -33,8 +32,6 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class BootPlatformSlicer {
-
-	private static final Pattern MODULES_BLOCK = Pattern.compile("<modules>[\\s\\S]*?</modules>");
 
 	private static final Pattern COMPOSE_TOP_LEVEL_NAME = Pattern.compile("(?m)^name:\\s*[^\\r\\n]*\\r?\\n?");
 
@@ -124,7 +121,7 @@ public class BootPlatformSlicer {
 		}
 
 		// 2.1 条件文档瘦身（三模块全选时保留 docs/demo/readonly-endpoints.md，否则剔除）
-		if (!(req.hasModule("gis") && req.hasModule("track") && req.hasModule("ai"))) {
+		if (!excludedModuleDirs.isEmpty()) {
 			project.remove(prefix + "docs/demo/readonly-endpoints.md");
 		}
 
@@ -138,13 +135,6 @@ public class BootPlatformSlicer {
 		modules.add("mugsun-boot-server");
 		BootExportGuards.adapt(project, prefix, modules, req, standaloneRoot);
 
-		String rootPomPath = prefix + "pom.xml";
-		String rootPom = project.readText(rootPomPath);
-		if (rootPom != null) {
-			project.putText(rootPomPath, rewriteRootPom(rootPom, modules));
-			project.addKeyFile(rootPomPath);
-		}
-
 		// 4. 新增 <artifactId>-biz 独立业务扩展模块（自定义 groupId / artifactId / bizPackage）
 		addBizModule(project, prefix, catalog, req, bizArtifactId, bizPackage);
 
@@ -153,6 +143,7 @@ public class BootPlatformSlicer {
 		project.putText(serverPomPath,
 				buildServerPom(catalog, req, db, bizArtifactId, removedExecutions));
 		project.addKeyFile(serverPomPath);
+		BootReactor.rewrite(project, prefix, modules, excludedModuleDirs);
 		configureDockerfile(project, prefix, modules, req.deliveryOptions().dockerfile());
 
 		// 6. 方言适配段（mugsun-dialect.yml + application.yml 引入 + application-local.yml.example）
@@ -160,11 +151,9 @@ public class BootPlatformSlicer {
 		project.putText(dialectYmlPath, buildDialectYml(req, db));
 		project.addKeyFile(dialectYmlPath);
 
-		String coreAppYmlPath = prefix + "mugsun-boot-core/src/main/resources/application.yml";
+		String coreAppYmlPath = prefix + DialectImports.APPLICATION;
 		String coreAppYml = project.readText(coreAppYmlPath);
-		if (coreAppYml != null) {
-			project.putText(coreAppYmlPath, injectDialectImport(coreAppYml));
-		}
+		project.putText(coreAppYmlPath, DialectImports.inject(coreAppYml == null ? "" : coreAppYml));
 
 		String localExamplePath = prefix + "config/application-local.yml.example";
 		project.putText(localExamplePath, buildLocalExampleYml(req, db));
@@ -215,16 +204,10 @@ public class BootPlatformSlicer {
 			// 多仓模式（fullstack / backend+app）由根编排统一提供 docker-compose / CI / README，必须移除上游残留子目录 compose
 			project.remove(prefix + "docker-compose.yml");
 			project.removeDirectory(prefix + ".github");
+			project.putText(prefix + "README.md", "# " + bizArtifactId + "\n\n"
+					+ "完整启动说明见[工程根目录](../README.md)。在当前目录验证后端：\n\n```bash\n"
+					+ fastTestCommand(bizArtifactId) + "\n```\n");
 		}
-	}
-
-	private static String rewriteRootPom(String originalPom, List<String> modules) {
-		StringBuilder modulesXml = new StringBuilder("<modules>\n");
-		for (String module : modules) {
-			modulesXml.append("\t\t<module>").append(StarterAppGenerator.xmlEscape(module)).append("</module>\n");
-		}
-		modulesXml.append("\t</modules>");
-		return MODULES_BLOCK.matcher(originalPom).replaceFirst(Matcher.quoteReplacement(modulesXml.toString()));
 	}
 
 	// 保留上游固定基础镜像、镜像源参数、分层与非 root 运行阶段，只替换依赖仓库布局的构建段。
@@ -233,20 +216,17 @@ public class BootPlatformSlicer {
 		if (!enabled) {
 			project.remove(path);
 			project.remove(path + ".dockerignore");
+			project.remove(prefix + ".dockerignore");
 			return;
 		}
 		String docker = project.readText(path);
-		String pom = project.readText(prefix + "pom.xml");
-		if (docker == null || pom == null || MODULES_BLOCK.matcher(pom).results().count() != 1) {
+		if (docker == null) {
 			throw MugsunRequestException.templateUnavailable();
 		}
 		docker = docker.replace("\r\n", "\n");
 		StringBuilder copy = new StringBuilder("COPY pom.xml ./\n");
 		StringBuilder ignore = new StringBuilder("**\n!pom.xml\n");
 		for (String module : modules) {
-			if (!project.contains(prefix + module + "/pom.xml") || !pom.contains("<module>" + module + "</module>")) {
-				throw MugsunRequestException.templateUnavailable();
-			}
 			copy.append("COPY ").append(module).append("/ ").append(module).append("/\n");
 			ignore.append("!").append(module).append("/pom.xml\n!").append(module).append("/src/**\n");
 		}
@@ -273,6 +253,8 @@ public class BootPlatformSlicer {
 			throw MugsunRequestException.templateUnavailable();
 		}
 		project.putText(path, docker);
+		// Dockerfile 专属忽略清单优先于上下文根清单，两个入口必须使用完全相同的白名单。
+		project.putText(prefix + ".dockerignore", ignore.toString());
 		project.putText(path + ".dockerignore", ignore.toString());
 	}
 
@@ -619,18 +601,6 @@ public class BootPlatformSlicer {
 		sb.append("\t\t</dependency>\n");
 	}
 
-	private static String injectDialectImport(String applicationYml) {
-		if (applicationYml.contains("mugsun-dialect.yml")) {
-			return applicationYml;
-		}
-		String marker = "- optional:file:./config/application-local.yml";
-		if (applicationYml.contains(marker)) {
-			return applicationYml.replace(marker,
-					"- optional:classpath:mugsun-dialect.yml\n      " + marker);
-		}
-		return applicationYml;
-	}
-
 	private static String buildDialectYml(ResolvedGenerateRequest req, DatabaseSpec db) {
 		if (db == null) {
 			return "";
@@ -747,90 +717,55 @@ public class BootPlatformSlicer {
 	}
 
 	private static String buildInitDbScript(DatabaseSpec db) {
-		if ("opengauss".equals(db.id())) {
-			return """
-					#!/usr/bin/env bash
-					set -euo pipefail
-					# openGauss 6 数据库初始化脚本（建库须指定 DBCOMPATIBILITY 'PG'）
-					# 按版本号顺序依次执行目录内 V1__baseline.sql、V18__dba_perf_indexes.sql、V19__tenant_audit_chain.sql
-					# 及后续 Vn__*.sql（自动跳过不存在的脚本，兼容 1.0.0 单基线归档与最新增量迁移）
-					DB_HOST="${MUGSUN_DB_HOST:-127.0.0.1}"
-					DB_PORT="${MUGSUN_DB_PORT:-5432}"
-					DB_NAME="${MUGSUN_DB_NAME:-mugsun}"
-					DB_USER="${MUGSUN_DB_USERNAME:-mugsun}"
-					SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-					MIGRATION_DIR="${SCRIPT_DIR}/../mugsun-boot-core/src/main/resources/db/migration-og"
-
-					if [ ! -f "${MIGRATION_DIR}/V1__baseline.sql" ]; then
-					  echo "Missing baseline migration: ${MIGRATION_DIR}/V1__baseline.sql" >&2
-					  exit 1
-					fi
-
-					echo "Initializing openGauss database ${DB_NAME} on ${DB_HOST}:${DB_PORT} ..."
-					APPLIED=0
-					while IFS= read -r name; do
-					  [ -n "${name}" ] || continue
-					  echo "Applying ${name} ..."
-					  gsql -h "${DB_HOST}" -p "${DB_PORT}" -U "${DB_USER}" -d "${DB_NAME}" -1 -v ON_ERROR_STOP=1 -f "${MIGRATION_DIR}/${name}"
-					  APPLIED=$((APPLIED + 1))
-					done <<EOF
-					$(
-					  for f in "${MIGRATION_DIR}"/V*__*.sql; do
-					    [ -f "${f}" ] || continue
-					    base="${f##*/}"
-					    ver="${base#V}"
-					    ver="${ver%%__*}"
-					    case "${ver}" in
-					      ''|*[!0-9]*) continue ;;
-					    esac
-					    printf '%s\\t%s\\n' "${ver}" "${base}"
-					  done | LC_ALL=C sort -t "$(printf '\\t')" -k1,1n -k2,2 | cut -f2-
-					)
-					EOF
-					echo "Done (${APPLIED} migration script(s) applied)."
-					""";
-		}
+		boolean gauss = "opengauss".equals(db.id());
 		return """
 				#!/usr/bin/env bash
 				set -euo pipefail
-				# 人大金仓 KingbaseES 9 数据库初始化脚本（须运行在 DB_MODE=pg 模式）
-				# 按版本号顺序依次执行目录内 V1__baseline.sql、V18__dba_perf_indexes.sql、V19__tenant_audit_chain.sql
-				# 及后续 Vn__*.sql（自动跳过不存在的脚本，兼容 1.0.0 单基线归档与最新增量迁移）
+				# %s
+				# 依次执行 V1__baseline.sql、V18__dba_perf_indexes.sql、V19__tenant_audit_chain.sql 等。
 				DB_HOST="${MUGSUN_DB_HOST:-127.0.0.1}"
-				DB_PORT="${MUGSUN_DB_PORT:-54321}"
+				DB_PORT="${MUGSUN_DB_PORT:-%d}"
 				DB_NAME="${MUGSUN_DB_NAME:-mugsun}"
-				DB_USER="${MUGSUN_DB_USERNAME:-system}"
+				DB_USER="${MUGSUN_DB_USERNAME:-%s}"
 				SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-				MIGRATION_DIR="${SCRIPT_DIR}/../mugsun-boot-core/src/main/resources/db/migration"
+				MIGRATION_DIR="${SCRIPT_DIR}/../mugsun-boot-core/src/main/resources/db/%s"
 
-				if [ ! -f "${MIGRATION_DIR}/V1__baseline.sql" ]; then
-				  echo "Missing baseline migration: ${MIGRATION_DIR}/V1__baseline.sql" >&2
+				# 1. 先检查完整的执行计划。pipefail 使 find、文件名转换或 sort 任一步失败都中止。
+				PLAN="$(mktemp "${TMPDIR:-/tmp}/mugsun-migrations.XXXXXXXX")"
+				trap 'rm -f -- "$PLAN"' EXIT
+				if ! find "$MIGRATION_DIR" -maxdepth 1 -type f -name 'V*__*.sql' -print0 |
+				  while IFS= read -r -d '' file; do
+				    name="${file##*/}"
+				    [[ "$name" != *$'\\n'* && "$name" != *$'\\t'* && "$name" != *$'\\r'* ]] || exit 1
+				    [[ "$name" =~ ^V([0-9]+)__.*[.]sql$ ]] || continue
+				    printf '%%s\\t%%s\\n' "${BASH_REMATCH[1]}" "$name" || exit 1
+				  done | LC_ALL=C sort -t $'\\t' -k1,1n -k2,2 > "$PLAN"; then
+				  echo "Migration discovery or sorting failed." >&2
+				  exit 1
+				fi
+				if ! grep -Fxq $'1\\tV1__baseline.sql' "$PLAN"; then
+				  echo "Missing baseline migration: V1__baseline.sql" >&2
 				  exit 1
 				fi
 
-				echo "Initializing KingbaseES database ${DB_NAME} on ${DB_HOST}:${DB_PORT} ..."
+				# 2. 仅在客户端成功退出后计数；计划使用独立文件描述符，避免客户端消耗后续行。
+				echo "Initializing %s database ${DB_NAME} on ${DB_HOST}:${DB_PORT} ..."
 				APPLIED=0
-				while IFS= read -r name; do
-				  [ -n "${name}" ] || continue
+				BASELINE_APPLIED=0
+				while IFS=$'\\t' read -r version name <&3; do
 				  echo "Applying ${name} ..."
-				  ksql -h "${DB_HOST}" -p "${DB_PORT}" -U "${DB_USER}" -d "${DB_NAME}" -v ON_ERROR_STOP=1 -f "${MIGRATION_DIR}/${name}"
+				  %s -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" %s-v ON_ERROR_STOP=1 -f "$MIGRATION_DIR/$name"
 				  APPLIED=$((APPLIED + 1))
-				done <<EOF
-				$(
-				  for f in "${MIGRATION_DIR}"/V*__*.sql; do
-				    [ -f "${f}" ] || continue
-				    base="${f##*/}"
-				    ver="${base#V}"
-				    ver="${ver%%__*}"
-				    case "${ver}" in
-				      ''|*[!0-9]*) continue ;;
-				    esac
-				    printf '%s\\t%s\\n' "${ver}" "${base}"
-				  done | LC_ALL=C sort -t "$(printf '\\t')" -k1,1n -k2,2 | cut -f2-
-				)
-				EOF
+				  if [ "$name" = "V1__baseline.sql" ]; then BASELINE_APPLIED=1; fi
+				done 3< "$PLAN"
+				if [ "$APPLIED" -eq 0 ] || [ "$BASELINE_APPLIED" -ne 1 ]; then
+				  echo "Baseline migration was not applied." >&2
+				  exit 1
+				fi
 				echo "Done (${APPLIED} migration script(s) applied)."
-				""";
+				""".formatted(gauss ? "openGauss 6 建库须指定 DBCOMPATIBILITY 'PG'" : "人大金仓 KingbaseES 9 须运行在 DB_MODE=pg 模式",
+						db.defaultPort(), gauss ? "mugsun" : "system", gauss ? "migration-og" : "migration",
+						gauss ? "openGauss" : "KingbaseES", gauss ? "gsql" : "ksql", gauss ? "-1 " : "");
 	}
 
 	public static String stripTopLevelComposeName(String composeYaml) {
@@ -1352,6 +1287,10 @@ public class BootPlatformSlicer {
 			.append("与外部大模型 API 均已内置 Java 适配代码，无需额外部署容器，按需在管理台配置凭据即可启用。\n");
 	}
 
+	static String fastTestCommand(String bizArtifactId) {
+		return "./mvnw -B -pl " + bizArtifactId + ",mugsun-boot-server -am -Pfast test";
+	}
+
 	private static String buildBackendCiYml(String bizArtifactId) {
 		return """
 				name: Backend CI
@@ -1372,8 +1311,8 @@ public class BootPlatformSlicer {
 				          java-version: '21'
 				          cache: maven
 				      - name: Compile and Fast Unit Tests
-				        run: chmod +x mvnw && ./mvnw -B -pl %s,mugsun-boot-server -am -Pfast test
-				""".formatted(bizArtifactId);
+				        run: chmod +x mvnw && %s
+				""".formatted(fastTestCommand(bizArtifactId));
 	}
 
 	private static String buildBackendReadme(ResolvedGenerateRequest req, Catalog catalog, DatabaseSpec db,
@@ -1400,7 +1339,7 @@ public class BootPlatformSlicer {
 			String initEnv = req.deliveryOptions().dockerCompose() ? "set -a && source .env && set +a && " : "";
 			sb.append("# 首次启动前请先执行方言基线初始化脚本\n").append(initEnv).append("./scripts/init-db.sh\n\n");
 		}
-		sb.append("./mvnw -B -pl ").append(bizArtifactId).append(",mugsun-boot-server -am -Pfast test\n");
+		sb.append(fastTestCommand(bizArtifactId)).append('\n');
 		if (req.deliveryOptions().dockerfile()) {
 			sb.append("# 构建后端镜像\ndocker build .\n");
 		}

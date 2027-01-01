@@ -3,10 +3,12 @@ name: server-ci
 on:
   push:
     branches: ['**']
-    paths: ['server/**', 'catalog/**', '.github/workflows/server-ci.yml']
+    paths: ['server/**', 'catalog/**', 'deploy/*prepare-archives.sh', '.github/workflows/server-ci.yml']
   pull_request:
-    paths: ['server/**', 'catalog/**', '.github/workflows/server-ci.yml']
+    paths: ['server/**', 'catalog/**', 'deploy/*prepare-archives.sh', '.github/workflows/server-ci.yml']
   workflow_dispatch:
+  schedule:
+    - cron: '20 3 * * 1'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
@@ -35,7 +37,14 @@ jobs:
           cache: maven
           cache-dependency-path: server/pom.xml
 
-      - name: Maven verify
+      - name: Check atomic archive publication
+        working-directory: deploy
+        run: |
+          bash -n prepare-archives.sh
+          bash test-prepare-archives.sh
+
+      # Surefire unit tests and Failsafe starter builds run on every PR without sibling checkouts.
+      - name: Maven verify including generated starter-service smoke tests
         run: ./mvnw -B -ntp verify
 
       # 真实端到端门禁：启动刚构建的 server jar -> 生成 starter-service ZIP -> 解压 -> 真实执行 mvn test
@@ -64,7 +73,7 @@ jobs:
           done
           if [ "$ready" -ne 1 ]; then
             echo "::error::mugsun-start server failed to become healthy on :${port}"
-            cat "$log_file"
+            echo "::error::Check the server startup configuration and generated project gate"
             exit 1
           fi
 
@@ -86,3 +95,83 @@ jobs:
           else
             mvn -B -ntp test
           fi
+
+  release-gate:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    name: Release gate (${{ matrix.suite }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: backend
+            tests: ExportMatrixTests
+          - suite: pc
+            tests: UpstreamSnapshotParityTests
+          - suite: mobile
+            tests: SourceArchiveAndSlicersTests
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: mugsun-start
+          persist-credentials: false
+
+      - name: Resolve upstream tags from the catalog
+        id: versions
+        working-directory: mugsun-start
+        run: |
+          set -euo pipefail
+          for repo in boot pc app; do
+            version="$(jq -er --arg key "${repo}Version" '.platform[$key]' catalog/catalog.json)"
+            [[ "$version" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]
+            echo "$repo=v$version" >> "$GITHUB_OUTPUT"
+          done
+          pnpm_version="$(jq -er '.platform.pnpmVersion' catalog/catalog.json)"
+          [[ "$pnpm_version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          echo "pnpm=$pnpm_version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ vars.MUGSUN_UPSTREAM_OWNER || github.repository_owner }}/mugsun-boot
+          ref: ${{ steps.versions.outputs.boot }}
+          path: mugsun-boot
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ vars.MUGSUN_UPSTREAM_OWNER || github.repository_owner }}/mugsun-pc
+          ref: ${{ steps.versions.outputs.pc }}
+          path: mugsun-pc
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ vars.MUGSUN_UPSTREAM_OWNER || github.repository_owner }}/mugsun-app
+          ref: ${{ steps.versions.outputs.app }}
+          path: mugsun-app
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: mugsun-start/server/pom.xml
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: matrix.suite == 'pc'
+        with:
+          version: ${{ steps.versions.outputs.pnpm }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.suite == 'pc'
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: mugsun-pc/pnpm-lock.yaml
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.suite != 'pc'
+        with:
+          node-version: '22'
+      - name: Require real upstream builds and parity checks
+        working-directory: mugsun-start/server
+        run: >-
+          ./mvnw -B -ntp -Prelease-gate verify
+          -Dtest=${{ matrix.tests }}
+          '-Dit.test=GeneratedProjectBuildIT#${{ matrix.suite }}'

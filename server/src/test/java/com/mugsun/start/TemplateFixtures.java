@@ -1,6 +1,8 @@
 package com.mugsun.start;
 
+import java.io.BufferedOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -8,6 +10,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
+import org.apache.commons.compress.compressors.gzip.GzipCompressorOutputStream;
 import tools.jackson.databind.json.JsonMapper;
 
 /** 与生成器输入契约相符的最小测试模板，不依赖同级仓库。 */
@@ -25,6 +30,7 @@ public final class TemplateFixtures {
 
 	public static final String PC_DOCKER = """
 			FROM node AS build
+			RUN corepack enable && corepack prepare pnpm@11 --activate
 			COPY package.json pnpm-lock.yaml ./
 			RUN pnpm install --frozen-lockfile
 			""";
@@ -73,20 +79,56 @@ public final class TemplateFixtures {
 	public static String lock(String pkg) {
 		var root = JsonMapper.builder().build().readTree(pkg);
 		StringBuilder lock = new StringBuilder("lockfileVersion: '9.0'\nimporters:\n  .:\n");
-		for (String group : List.of("dependencies", "devDependencies")) {
+		var packages = new LinkedHashMap<String, String>();
+		for (String group : List.of("dependencies", "devDependencies", "optionalDependencies")) {
 			if (root.has(group)) {
 				lock.append("    ").append(group).append(":\n");
-				root.path(group).properties().forEach(dep -> lock.append("      '").append(dep.getKey())
-						.append("':\n        specifier: '").append(dep.getValue().asString())
-						.append("'\n        version: '1.0.0'\n"));
+				root.path(group).properties().forEach(dep -> {
+					String spec = dep.getValue().asString();
+					String version = spec.replaceFirst("^[~^v]", "");
+					if (!version.matches("\\d+\\.\\d+\\.\\d+")) {
+						version = "1.0.0";
+					}
+					lock.append("      '").append(dep.getKey())
+							.append("':\n        specifier: '").append(spec)
+							.append("'\n        version: '").append(version).append("'\n");
+					String id = dep.getKey() + "@" + version;
+					packages.put(id, "https://registry.example.test/" + id + ".tgz");
+				});
 			}
 		}
-		return lock.append("packages: {}\nsnapshots: {}\n").toString();
+		lock.append("packages:\n");
+		packages.forEach((id, url) -> lock.append("  '").append(id).append("':\n    resolution: {tarball: '")
+				.append(url).append("'}\n"));
+		lock.append("snapshots:\n");
+		packages.keySet().forEach(id -> lock.append("  '").append(id).append("': {}\n"));
+		return lock.toString();
 	}
 
 	public static void pc(Path root) throws IOException {
 		Files.writeString(root.resolve("Dockerfile"), PC_DOCKER);
 		Files.writeString(root.resolve("pnpm-lock.yaml"), lock(Files.readString(root.resolve("package.json"))));
+	}
+
+	public static void createTarGz(Path target, String prefix, Map<String, String> files) throws IOException {
+		try (OutputStream fos = Files.newOutputStream(target);
+				BufferedOutputStream bos = new BufferedOutputStream(fos);
+				GzipCompressorOutputStream gzos = new GzipCompressorOutputStream(bos);
+				TarArchiveOutputStream taos = new TarArchiveOutputStream(gzos)) {
+			taos.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX);
+			for (var entry : files.entrySet()) {
+				byte[] data = entry.getValue().getBytes(StandardCharsets.UTF_8);
+				TarArchiveEntry te = new TarArchiveEntry(prefix + entry.getKey());
+				te.setSize(data.length);
+				if (entry.getKey().equals("mvnw")) {
+					te.setMode(0755);
+				}
+				taos.putArchiveEntry(te);
+				taos.write(data);
+				taos.closeArchiveEntry();
+			}
+			taos.finish();
+		}
 	}
 
 	public static Map<String, String> skills() throws IOException {
