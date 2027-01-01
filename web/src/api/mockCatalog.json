@@ -1,13 +1,13 @@
 {
   "schemaVersion": "1.0.0",
-  "catalogVersion": "1.1.0",
+  "catalogVersion": "2.0.0",
   "platform": {
     "mugsunCoreVersion": "2.0.0",
     "springBootVersion": "4.1.4",
     "javaVersion": "25",
-    "bootVersion": "1.1.0",
-    "pcVersion": "1.1.0",
-    "appVersion": "1.1.0",
+    "bootVersion": "2.0.0",
+    "pcVersion": "2.0.0",
+    "appVersion": "2.0.0",
     "jacksonVersion": "3.1.9",
     "nodeVersion": ">=22.13",
     "pnpmVersion": "11.28.2",
@@ -26,8 +26,8 @@
         "en": "Full-Stack Platform (Boot + PC)"
       },
       "description": {
-        "zh": "基于 mugsun-boot 1.1.0 与 mugsun-pc 1.1.0 裁剪并参数化的完整企业级前后端工程，可选附带 mugsun-app 移动端与业务扩展包。",
-        "en": "Complete enterprise backend and admin console tailored from mugsun-boot 1.1.0 and mugsun-pc 1.1.0, with optional mugsun-app mobile client and custom business package."
+        "zh": "基于 mugsun-boot 2.0.0 与 mugsun-pc 2.0.0 裁剪并参数化的完整企业级前后端工程，可选附带 mugsun-app 移动端与业务扩展包。",
+        "en": "Complete enterprise backend and admin console tailored from mugsun-boot 2.0.0 and mugsun-pc 2.0.0, with optional mugsun-app mobile client and custom business package."
       },
       "supportsModules": true,
       "supportsStarters": false,
@@ -51,8 +51,8 @@
         "en": "Backend Platform (mugsun-boot)"
       },
       "description": {
-        "zh": "基于 mugsun-boot 1.1.0 的模块化企业级后端工程，支持按需裁剪 GIS / 埋点 / AI 与 7 大数据库方言，可选附带 mugsun-app 移动端。",
-        "en": "Modular enterprise backend tailored from mugsun-boot 1.1.0 with optional GIS / Track / AI modules, 7 database dialects, and optional mugsun-app mobile client."
+        "zh": "基于 mugsun-boot 2.0.0 的模块化企业级后端工程，支持按需裁剪 GIS / 埋点 / AI 与 7 大数据库方言，可选附带 mugsun-app 移动端。",
+        "en": "Modular enterprise backend tailored from mugsun-boot 2.0.0 with optional GIS / Track / AI modules, 7 database dialects, and optional mugsun-app mobile client."
       },
       "supportsModules": true,
       "supportsStarters": false,
@@ -101,8 +101,8 @@
         "en": "Cross-Platform Mobile App (mugsun-app)"
       },
       "description": {
-        "zh": "基于 mugsun-app 1.1.0（uni-app x 蒸汽模式）预初始化的五端应用工程，自动写入应用名、工程标识、适配器、接口地址与上架配置。",
-        "en": "Pre-initialized uni-app x Vapor cross-platform app from mugsun-app 1.1.0 with configured app identity, adapter, API URL, and store compliance settings."
+        "zh": "基于 mugsun-app 2.0.0（uni-app x 蒸汽模式）预初始化的五端应用工程，自动写入应用名、工程标识、适配器、接口地址与上架配置。",
+        "en": "Pre-initialized uni-app x Vapor cross-platform app from mugsun-app 2.0.0 with configured app identity, adapter, API URL, and store compliance settings."
       },
       "supportsModules": false,
       "supportsStarters": false,
@@ -1508,8 +1508,8 @@
     "artifactId": "mugsun-demo",
     "name": "mugsun-demo",
     "description": {
-      "zh": "基于 Mugsun 1.1.0 构建的企业级应用",
-      "en": "Enterprise application built with Mugsun 1.1.0"
+      "zh": "基于 Mugsun 2.0.0 构建的企业级应用",
+      "en": "Enterprise application built with Mugsun 2.0.0"
     },
     "packageName": "com.example.mugsun_demo",
     "bizPackage": "",

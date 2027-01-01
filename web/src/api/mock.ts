@@ -1,5 +1,5 @@
 /**
- * 高保真前端 Mock 引擎：100% 对齐 catalog/catalog.json 与 docs/api-contract.md（v1.1.0）。
+ * 高保真前端 Mock 引擎：100% 对齐 catalog/catalog.json 与 docs/api-contract.md（v2.0.0）。
  * 覆盖：
  *   - GET /api/v1/metadata（含 ETag / sourceMode / sourcesReady）
  *   - POST & GET /api/v1/preview（4 工程形态、7 大方言、17 Starters、移动端联动、警告清单、nextSteps、cli/curl 命令）

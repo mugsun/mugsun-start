@@ -68,6 +68,13 @@ final class BootExportGuards {
 			// SingleBaselineMigrationGuardTest 在最新 mugsun-boot 已原生解析 pom.xml <modules> 与目录存在性自适应，
 			// 严禁对新版源码做脆弱正则改写；仅兼容未含 hasTrackModule 的历史 1.0/1.1 归档。
 			edit(project, tests + "db/SingleBaselineMigration", BootExportGuards::legacySingleBaseline);
+			// 2.0.0+ 的 SQL AST 守卫由 SqlAstMigrationHelper 统一读取主库与埋点库迁移；裁掉 Track 时收窄至 6 个主库方言。
+			editFile(project, tests + "db/SqlAstMigrationHelper.java",
+					s -> together(s, once("for (boolean track : List.of(false, true))",
+							"for (boolean track : List.of(false))")));
+			edit(project, tests + "db/SqlAstMigration",
+					s -> together(s, once("assertThat(baselines).hasSize(8);",
+							"assertThat(baselines).hasSize(6);")));
 			for (String guard : List.of("DbaPerfIndexMigration", "SqlReservedWord",
 					"V19TenantAuditChainMigration")) {
 				edit(project, tests + "db/" + guard, source -> coreMigrations(source, guard));
@@ -93,6 +100,10 @@ final class BootExportGuards {
 	}
 
 	private static String coreMigrations(String source, String guard) {
+		// 2.0.0+ 的 SqlReservedWordGuardTest 改为直接消费 SqlAstMigrationHelper.migrations()，由上方 Helper 收窄。
+		if ("SqlReservedWord".equals(guard) && source.contains("SqlAstMigrationHelper")) {
+			return source;
+		}
 		// 反例在临时目录仍构造完整 Track 数据。仅生产目录的校验选择主库方言。
 		Change root = once("Files.isDirectory(dir.resolve(\"mugsun-boot-track\"))",
 				"Files.isRegularFile(dir.resolve(\"pom.xml\"))");

@@ -66,7 +66,7 @@ class CatalogAndMetadataApiTests {
 
 		JsonNode body = this.jsonMapper.readTree(first.getResponse().getContentAsString());
 		assertThat(body.path("schemaVersion").asString()).isEqualTo("1.0.0");
-		assertThat(body.path("catalogVersion").asString()).isEqualTo("1.1.0");
+		assertThat(body.path("catalogVersion").asString()).isEqualTo("2.0.0");
 		assertThat(body.path("sourceMode").asString()).isEqualTo("local");
 		assertThat(body.path("sourcesReady").path("boot").asBoolean()).isFalse();
 		assertThat(body.path("platform").path("mugsunCoreVersion").asString()).isEqualTo("2.0.0");
@@ -107,7 +107,7 @@ class CatalogAndMetadataApiTests {
 			assertThat(json).doesNotContain("/home/", "C:\\", "file:");
 			JsonNode body = this.jsonMapper.readTree(json);
 			assertThat(body.path("status").asString()).isEqualTo("DEGRADED");
-			assertThat(body.path("catalogVersion").asString()).isEqualTo("1.1.0");
+			assertThat(body.path("catalogVersion").asString()).isEqualTo("2.0.0");
 			assertThat(body.path("mugsunCoreVersion").asString()).isEqualTo("2.0.0");
 			assertThat(body.path("sources").path("boot").path("ready").asBoolean()).isFalse();
 			assertThat(res.getResponse().getHeader(RequestIds.HEADER)).matches(ULID);

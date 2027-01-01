@@ -4,8 +4,13 @@
 
 ## [Unreleased]
 
+## [2.0.0] - 2027-01-01
+
 ### Changed
 
+- 上游模板基线 `catalogVersion`、`bootVersion`、`pcVersion`、`appVersion` 与
+  `mugsunCoreVersion` 统一升级至 `2.0.0`，适配 `mugsun-boot v2.0.0` SQL AST
+  守卫裁剪并通过全栈真实快照一致性校验。
 - 全仓与生成模板全面升级至 JDK 25 LTS 与 `mugsun-core 2.0.0`：服务端、
   Dockerfile、GitHub Actions、CLI 与 Web 关键字校验同步切换至 Java 25。
 - 升级上游模板基线 `bootVersion`、`pcVersion` 与 `appVersion` 至 `1.1.0`，

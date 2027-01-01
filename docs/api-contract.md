@@ -1,4 +1,4 @@
-# mugsun-start API & CLI 契约（v1.1.0）
+# mugsun-start API & CLI 契约（v2.0.0）
 
 本文档是 `server/`（Java 25 + Spring Boot 4.1.4 + Jackson 3.1.9）、`web/`（Vue 3 + TS）与 `cli/`（`create-mugsun`）并行开发与联调的唯一接口规范，配合 [`catalog/catalog.json`](../catalog/catalog.json) 单一真源使用。
 
@@ -40,7 +40,7 @@
 ```json
 {
   "schemaVersion": "1.0.0",
-  "catalogVersion": "1.1.0",
+  "catalogVersion": "2.0.0",
   "sourceMode": "local",
   "sourcesReady": {
     "boot": true,
@@ -51,9 +51,9 @@
     "mugsunCoreVersion": "2.0.0",
     "springBootVersion": "4.1.4",
     "javaVersion": "25",
-    "bootVersion": "1.1.0",
-    "pcVersion": "1.1.0",
-    "appVersion": "1.1.0",
+    "bootVersion": "2.0.0",
+    "pcVersion": "2.0.0",
+    "appVersion": "2.0.0",
     "jacksonVersion": "3.1.9",
     "nodeVersion": ">=22.13",
     "pnpmVersion": "11.28.2",
@@ -538,25 +538,25 @@
 ```json
 {
   "status": "UP",
-  "catalogVersion": "1.1.0",
+  "catalogVersion": "2.0.0",
   "mugsunCoreVersion": "2.0.0",
   "sourceMode": "local",
   "sources": {
     "boot": {
       "ready": true,
-      "version": "1.1.0",
+      "version": "2.0.0",
       "mode": "local",
       "provenance": { "origin": "local", "commit": "unknown", "tag": "", "sha256": "" }
     },
     "pc": {
       "ready": true,
-      "version": "1.1.0",
+      "version": "2.0.0",
       "mode": "local",
       "provenance": { "origin": "local", "commit": "unknown", "tag": "", "sha256": "" }
     },
     "app": {
       "ready": true,
-      "version": "1.1.0",
+      "version": "2.0.0",
       "mode": "local",
       "provenance": { "origin": "local", "commit": "unknown", "tag": "", "sha256": "" }
     }

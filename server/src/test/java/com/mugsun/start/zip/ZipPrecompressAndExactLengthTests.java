@@ -140,8 +140,8 @@ class ZipPrecompressAndExactLengthTests {
 		}
 		files.put("src/main/resources/bg.jpg", new byte[16_384]);
 
-		Path tarGz = archiveDir.resolve("mugsun-boot-1.1.0.tar.gz");
-		createTarGz(tarGz, "mugsun-boot-1.1.0/", files);
+		Path tarGz = archiveDir.resolve("mugsun-boot-2.0.0.tar.gz");
+		createTarGz(tarGz, "mugsun-boot-2.0.0/", files);
 
 		MugsunStartProperties props = new MugsunStartProperties();
 		props.getSources().setMode("archive-dir");

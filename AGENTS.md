@@ -19,7 +19,7 @@
 
 | 路径 | 职责 |
 | --- | --- |
-| `catalog/catalog.json` | 声明式单一真源（v1.1.0：平台版本、工程形态、可选模块裁剪清单、7 大数据库方言、17 个 `mugsun-core:1.1.0` Starters（含 `mugsun-starter-datasource`）、5 项可选本地容器服务 `infraServices`、移动端配置与默认值） |
+| `catalog/catalog.json` | 声明式单一真源（v2.0.0：平台版本、工程形态、可选模块裁剪清单、7 大数据库方言、17 个 `mugsun-core:2.0.0` Starters（含 `mugsun-starter-datasource`）、5 项可选本地容器服务 `infraServices`、移动端配置与默认值） |
 | `docs/api-contract.md` | 前后端与 CLI 共享的 HTTP API / `GenerateRequest` / 错误码 / CLI 参数精确契约 |
 | `server/` | 无状态生成服务：JDK 25 + Spring Boot 4.1.4 + Jackson 3.1.9（`tools.jackson.*`），自举 `com.mugsun:mugsun-bom:2.0.0`，**不使用 Spring Initializr**，监听 `:8090` |
 | `web/` | 官网同源瑞士印刷规格单与全画幅工程检视器（`docs.mugsun.com` 三色朝阳体系、零蓝灰卡片墙）：Vue 3 + TypeScript + Vite + `highlight.js` + Web Worker 零重压 ZIP 拼接，开发端口 `:3093` |
