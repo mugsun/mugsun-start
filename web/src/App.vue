@@ -7,6 +7,8 @@ import { WarningFilled } from '@element-plus/icons-vue'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import enLocale from 'element-plus/es/locale/lang/en'
 import AppHeader from './components/AppHeader.vue'
+import GuidedWizard from './components/GuidedWizard.vue'
+import DbImpactCard from './components/DbImpactCard.vue'
 import QuickPresets from './components/QuickPresets.vue'
 import ProjectTypeCards from './components/ProjectTypeCards.vue'
 import ProjectForm from './components/ProjectForm.vue'
@@ -50,7 +52,7 @@ import {
   downloadError,
   onDownloadRateLimited
 } from './lib/store'
-import { toQuery } from './lib/share'
+import { fromQuery, toQuery } from './lib/share'
 import { initAnalytics, joinEnumIds, setAnalyticsTags, trackEvent } from './lib/analytics'
 import {
   isMugsunProdHost,
@@ -103,6 +105,20 @@ const downloadProgress = ref<DownloadProgress | null>(null)
 const invalidCount = ref(0)
 const drawer = ref(false)
 const downloaded = ref(false)
+const downloadedType = ref('')
+const showSkills = ref(true)
+const modeKey = 'mugsun-start-mode'
+function initialExpertMode() {
+  try { return localStorage.getItem(modeKey) === 'expert' } catch { return false }
+}
+const expert = ref(initialExpertMode())
+function setExpert(value: boolean) {
+  expert.value = value
+  try { localStorage.setItem(modeKey, value ? 'expert' : 'guided') } catch { /* Private browsing */ }
+}
+watch(metadata, (m) => {
+  if (m && Object.keys(fromQuery(location.search, m)).length) expert.value = true
+}, { once: true })
 const inspectorOpen = ref(false)
 const inspectorTab = ref<InspectorTab>('code')
 let lastInspectorOpener: HTMLElement | null = null
@@ -231,6 +247,7 @@ async function download() {
   }
   invalidCount.value = bad
   if (invalidCount.value > 0) {
+    expert.value = true
     inspectorOpen.value = false
     return
   }
@@ -265,6 +282,7 @@ async function download() {
       includeApp: req.includeApp ? 'true' : 'false',
       method: outcome.mode
     })
+    downloadedType.value = req.projectType
     openGuide(true)
   } catch (e) {
     if (isAbort(e)) return
@@ -284,6 +302,7 @@ function handleGenerateError(e: unknown) {
   }
   const n = applyServerErrors(err)
   if (n) {
+    expert.value = true
     invalidCount.value = n
     inspectorOpen.value = false
     void (async () => {
@@ -354,13 +373,30 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
               <h1 class="page-title">{{ t('masthead.title') }}</h1>
               <span v-if="mastheadStamp" class="spec-stamp">{{ mastheadStamp }}</span>
             </div>
-            <QuickPresets />
+            <div class="mode-switch" role="group" :aria-label="t('guide.mode')">
+              <button type="button" data-testid="mode-guided" :aria-pressed="!expert" @click="setExpert(false)">
+                {{ t('guide.guided') }} <small>{{ t('guide.novice') }}</small>
+              </button>
+              <button type="button" data-testid="mode-expert" :aria-pressed="expert" @click="setExpert(true)">
+                {{ t('guide.expert') }} <small>{{ t('guide.sheet') }}</small>
+              </button>
+            </div>
+            <QuickPresets v-if="expert" />
           </div>
         </section>
 
         <!-- 3. 2-Column Architectural Specification Sheet（中线齐平连接顶线与底坞） -->
         <main class="sheet-wrap">
-          <div class="sheet" data-testid="spec-sheet">
+          <GuidedWizard
+            v-if="metadata"
+            v-show="!expert"
+            v-model:show-skills="showSkills"
+            :meta="metadata"
+            :active="!expert"
+            @expert="setExpert(true)"
+          />
+          <!-- Keep the shared fields mounted so both modes use the same validation on download. -->
+          <div v-show="expert" class="sheet" data-testid="spec-sheet">
             <!-- LEFT COLUMN -->
             <section class="col-left">
               <ProjectTypeCards
@@ -385,6 +421,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                   :dimmed="dbSectionDimmed"
                 />
 
+                <DbImpactCard v-if="expert && currentTypeMeta?.supportsDatabase" />
                 <!-- starter-service 勾选 cloud Starter 时，05 本地容器（Nacos 3）落于左栏 03 下方 -->
                 <InfraServiceSelector v-if="currentTypeMeta?.supportsStarters" />
               </template>
@@ -439,7 +476,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
       />
 
       <!-- 6. Post-Download Getting Started Drawer -->
-      <StartDrawer v-model="drawer" :narrow="narrow" :downloaded="downloaded" />
+      <StartDrawer v-model="drawer" :narrow="narrow" :downloaded="downloaded" :downloaded-type="downloadedType" :show-skills="showSkills" />
     </div>
   </el-config-provider>
 </template>
@@ -537,6 +574,27 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   border-bottom: 1px solid var(--line-2);
 }
 
+.mode-switch {
+  display: flex;
+  gap: 20px;
+  margin-top: 15px;
+}
+.mode-switch button {
+  appearance: none;
+  background: transparent;
+  color: var(--faint);
+  font: 600 15px/1.5 var(--sans);
+  text-align: left;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  padding: 5px 0;
+  cursor: pointer;
+}
+.mode-switch button[aria-pressed="true"] { border-color: var(--sun); color: var(--ink); }
+.mode-switch small { font-weight: 400; font-size: 12px; color: var(--faint); margin-left: 4px; }
+@media (max-width: 530px) {
+  .mode-switch small { display: block; margin: 0; }
+}
 .masthead-top {
   display: flex;
   align-items: baseline;

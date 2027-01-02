@@ -18,6 +18,7 @@ import com.mugsun.start.catalog.CatalogModels.CatalogDefaults;
 import com.mugsun.start.catalog.CatalogModels.DatabaseSpec;
 import com.mugsun.start.catalog.CatalogModels.DeliveryDefaults;
 import com.mugsun.start.catalog.CatalogModels.DriverDependencySpec;
+import com.mugsun.start.catalog.CatalogModels.FeatureSupport;
 import com.mugsun.start.catalog.CatalogModels.FieldRuleSpec;
 import com.mugsun.start.catalog.CatalogModels.InfraServiceSpec;
 import com.mugsun.start.catalog.CatalogModels.LocalizedText;
@@ -140,6 +141,7 @@ public class CatalogRepository {
 						optText(d, "scope", "runtime"),
 						optText(d, "purpose", "jdbc")));
 			}
+			JsonNode features = n.path("featureSupport");
 			DatabaseSpec spec = new DatabaseSpec(
 					reqText(n, "id"),
 					n.path("default").asBoolean(false),
@@ -156,7 +158,21 @@ public class CatalogRepository {
 					nullableText(n, "dockerImage"),
 					n.path("trackSupported").asBoolean(false),
 					nullableText(n, "trackFlywayLocations"),
-					nullableLocalized(n.path("warnings")));
+					nullableLocalized(n.path("warnings")),
+					reqBoolean(n, "xinchuang"),
+					reqBoolean(n, "localDocker"),
+					reqChoice(n, "flywayMode", "auto", "plugin", "manual"),
+					new FeatureSupport(
+							reqChoice(features, "gis", "native", "fallback"),
+							reqChoice(features, "aiVector", "native", "fallback"),
+							reqChoice(features, "track", "native", "external_required"),
+							reqChoice(features, "demoMode", "native", "unsupported")));
+			boolean manual = "manual".equals(spec.flywayMode());
+			if (spec.localDocker() != (spec.dockerImage() != null)
+					|| spec.trackSupported() != "native".equals(spec.featureSupport().track())
+					|| manual == spec.flywayEnabled() || manual != spec.initScriptRequired()) {
+				throw new IllegalStateException("Inconsistent capabilities for database " + spec.id());
+			}
 			databases.put(spec.id(), spec);
 		}
 
@@ -342,6 +358,21 @@ public class CatalogRepository {
 		catch (IOException ex) {
 			throw new IllegalStateException("Failed to load catalog.json", ex);
 		}
+	}
+
+	private static boolean reqBoolean(JsonNode node, String field) {
+		if (!node.path(field).isBoolean()) {
+			throw new IllegalStateException("Expected catalog boolean " + field);
+		}
+		return node.path(field).asBoolean();
+	}
+
+	private static String reqChoice(JsonNode node, String field, String... choices) {
+		String value = reqText(node, field);
+		if (!List.of(choices).contains(value)) {
+			throw new IllegalStateException("Invalid catalog choice for " + field);
+		}
+		return value;
 	}
 
 	private static String reqText(JsonNode node, String field) {

@@ -15,6 +15,7 @@ import {
   parseAppApiUrl,
   trimInput,
   computeWarnings,
+  deliveryChoices,
   derivePackageName,
   deriveSlugFromTargetDir,
   validateJavaPackage,
@@ -481,35 +482,13 @@ export async function runInteractiveWizard(
   }
 
   // 7. Delivery options
-  let deliveryOptions: DeliveryOptions | undefined;
+  let deliveryOptions: Partial<DeliveryOptions> | undefined;
   if (pt.supportsDeliveryOptions && metadata.deliveryOptions.length > 0) {
-    const allSpecified =
-      args.dockerCompose !== undefined &&
-      args.dockerfile !== undefined &&
-      args.githubCi !== undefined;
-
-    if (allSpecified) {
-      deliveryOptions = {
-        dockerCompose: args.dockerCompose!,
-        dockerfile: args.dockerfile!,
-        githubCi: args.githubCi!,
-      };
+    const choices = deliveryChoices(args, metadata);
+    const initialDelivery = choices.filter(({ enabled }) => enabled).map(({ id }) => id);
+    if (choices.every(({ specified }) => specified)) {
+      deliveryOptions = Object.fromEntries(choices.map(({ id, enabled }) => [id, enabled]));
     } else {
-      const initialDelivery: string[] = [];
-      for (const opt of metadata.deliveryOptions) {
-        const override =
-          opt.id === 'dockerCompose'
-            ? args.dockerCompose
-            : opt.id === 'dockerfile'
-              ? args.dockerfile
-              : opt.id === 'githubCi'
-                ? args.githubCi
-                : undefined;
-        if (override ?? opt.default) {
-          initialDelivery.push(opt.id);
-        }
-      }
-
       const selectedDelivery = unwrapPrompt(
         await clack.multiselect({
           message: t(locale, '选择交付与部署文件', 'Select delivery & CI options'),
@@ -524,11 +503,7 @@ export async function runInteractiveWizard(
         locale,
       );
       const selectedSet = new Set(selectedDelivery);
-      deliveryOptions = {
-        dockerCompose: selectedSet.has('dockerCompose'),
-        dockerfile: selectedSet.has('dockerfile'),
-        githubCi: selectedSet.has('githubCi'),
-      };
+      deliveryOptions = Object.fromEntries(choices.map(({ id }) => [id, selectedSet.has(id)]));
     }
   }
 

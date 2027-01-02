@@ -1,31 +1,25 @@
 # mugsun-start
 
-[中文](./README.md) | [Live Site](https://start.mugsun.com) | [Admin Demo](https://demo.mugsun.com) | [Docs](https://mugsun.com/en/start/) | [Gitee Mirror](https://gitee.com/mugsun/mugsun-start) | [API Contract](./docs/api-contract.md)
+[Open generator](https://start.mugsun.com) · [中文](./README.md) · [Docs](https://mugsun.com/en/start/) · [API contract](./docs/api-contract.md) · [Release and rollback](./docs/release-runbook.md)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
-[![JDK 25](https://img.shields.io/badge/JDK-25%2B-ED8B00.svg)](#run-locally)
-[![Spring Boot 4.1.4](https://img.shields.io/badge/Spring%20Boot-4.1.4-6DB33F.svg)](#layout)
+Choose a project type, modules and database. Preview the source and download a ZIP or create the project with the CLI.
+Version 2.0.0 uses JDK 25, Spring Boot 4.1.4 and Mugsun Core 2.0.0.
 
-The official project scaffold generator for the Mugsun open-source ecosystem ([start.mugsun.com](https://start.mugsun.com)). Choose a project type, optional modules, database dialect, or `mugsun-core` starters, preview the directory tree and key files in real time, and download a deterministic ZIP or scaffold directly via CLI.
+```bash
+npx create-mugsun demo-service --type starter-service --starters web --yes
+```
 
 ## Supported Project Types
 
-| Type ID | Name | Description |
-| --- | --- | --- |
-| `fullstack` | Full-Stack Platform (default) | Tailored `mugsun-boot 2.0.0` + `mugsun-pc 2.0.0` enterprise workspace with optional `mugsun-app` mobile client and custom business package |
-| `backend` | Backend Platform | Modular `mugsun-boot 2.0.0` backend with optional GIS / Track / AI modules, 7 database dialects, and optional `mugsun-app` |
-| `starter-service` | Standalone Service | Greenfield Spring Boot 4 service on Maven Central `com.mugsun:mugsun-bom:2.0.0` with cherry-picked starters |
-| `mobile-app` | Cross-Platform Mobile App | Pre-initialized `mugsun-app 2.0.0` (uni-app x Vapor) project aligned with all `init-app.mjs` options |
+| Type | Use case |
+| --- | --- |
+| `fullstack` (default) | Backend and admin frontend with an optional mobile app |
+| `backend` | Modular backend with optional GIS, analytics, AI and mobile app |
+| `starter-service` | Standalone service with a choice of 17 starters, no upstream source required |
+| `mobile-app` | Independent cross-platform uni-app x project |
 
-> `cloud` (`mugsun-cloud` autonomous domain microservices suite: 6 core + 4 optional services, 8 isolated domain databases, Transactional Outbox, Cell-based routing, minimal K8s profile, zero `src/boot/` copy) is reserved in `catalog/catalog.json` as a `planned` extension slot.
-
-## Key Capabilities
-
-- **Zero Spring Initializr, Boot 4 + Jackson 3 Dogfooding**: Stateless Java 25 + Spring Boot `4.1.4` + Jackson `3.1.9` (`tools.jackson.*`) generator built directly on `com.mugsun:mugsun-bom:2.0.0` with zero database or session state.
-- **Single Source of Truth**: Platform versions, project types, module pruning globs, 7 database dialects, 17 `mugsun-core` starters, and 5 optional local container services live in [`catalog/catalog.json`](./catalog/catalog.json) (`v2.0.0`) and drive `server/`, `web/`, and `cli/`.
-- **7 Database Dialects & Optional Local Containers**: PostgreSQL 16, MySQL 8.4, Dameng DM8, openGauss 6, KingbaseES 9, Oracle 23, and SQL Server 2022, plus optional RustFS (S3/MinIO-compatible), PowerJob 5.1, 5-container Observability stack, Mailpit, and Nacos 3 with `!test & !prod` profile isolation and idempotent `scripts/init-env.sh` secret bootstrapping.
-- **Swiss Editorial Specification Sheet & Full-Canvas Inspector**: Shares [`mugsun.com`](https://mugsun.com/en/)'s official Mugsun sunrise mark and 3-color editorial system (pure white / warm stone / ink black & obsidian / sunrise gold, zero blue-and-slate card walls), paired with a full-canvas Inspector modal (`Source & Tree`, `Run Steps`, `CLI & Share`) backed by `POST /api/v1/preview` and cached `POST /api/v1/preview/file`.
-- **Browser-Side Zero-Recompression Splicing & Unified Web + REST + CLI**: Web Worker ZIP splicing (`/api/v1/bundles/*` + `/api/v1/generate/overlay`), prepared native downloads (`/api/v1/generate/prepare`), per-IP rate limiting, and one generation contract across the Web UI, `curl /starter.zip`, and `npx create-mugsun`.
+The [capability matrix](./docs/api-contract.md#数据库能力矩阵) lists migrations and feature support for seven databases.
+`cloud` is planned. [Admin demo](https://demo.mugsun.com) · [Gitee mirror](https://gitee.com/mugsun/mugsun-start)
 
 ## Layout
 

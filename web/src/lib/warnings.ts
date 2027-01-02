@@ -4,6 +4,8 @@ import type { GenerateRequest, Metadata, PreviewWarning } from '@/api'
  * 基于 metadata 实时计算冲突与方言/本地容器防呆提醒（对齐 docs/api-contract.md §3.4 全部 9 条规则）。
  * 表单切换瞬间生效，不等预览网络往返；服务端 preview.warnings[] 返回后按 code 合并去重。
  */
+import { capabilities, databaseImpacts } from './capabilities'
+
 export function computeInstantWarnings(req: GenerateRequest, meta: Metadata | null): PreviewWarning[] {
   if (!meta) return []
   const out: PreviewWarning[] = []
@@ -19,7 +21,7 @@ export function computeInstantWarnings(req: GenerateRequest, meta: Metadata | nu
       : new Set<string>()
 
   // 1. TRACK_UNSUPPORTED_DATABASE
-  if (mods.has('track') && db && !db.trackSupported) {
+  if (mods.has('track') && db && capabilities(db).track !== 'native') {
     out.push({
       code: 'TRACK_UNSUPPORTED_DATABASE',
       severity: 'warning',
@@ -32,7 +34,7 @@ export function computeInstantWarnings(req: GenerateRequest, meta: Metadata | nu
   }
 
   // 2. FLYWAY_MANUAL_INIT_REQUIRED
-  if (typeMeta.supportsModules && db?.initScriptRequired) {
+  if (typeMeta.supportsModules && db && capabilities(db).flywayMode === 'manual') {
     const hintZh = db.initCommandHint?.zh ? `（建议命令：${db.initCommandHint.zh}）` : ''
     const hintEn = db.initCommandHint?.en ? ` (Hint: ${db.initCommandHint.en})` : ''
     out.push({
@@ -47,20 +49,19 @@ export function computeInstantWarnings(req: GenerateRequest, meta: Metadata | nu
   }
 
   // 3. DIALECT_EXTENSION_FALLBACK
-  if (typeMeta.supportsModules && db && db.id !== 'postgresql' && (mods.has('gis') || mods.has('ai'))) {
-    const picked = [mods.has('gis') ? 'GIS' : null, mods.has('ai') ? 'AI' : null].filter(Boolean).join(' / ')
+  for (const impact of databaseImpacts(req, meta)) {
+    if (!db || (impact.id !== 'gis' && impact.id !== 'ai') || impact.status === 'native') continue
+    const label = impact.id.toUpperCase()
     out.push({
-      code: 'DIALECT_EXTENSION_FALLBACK',
+      code: impact.id === 'gis' ? 'DIALECT_EXTENSION_FALLBACK' : 'AI_VECTOR_FALLBACK',
       severity: 'info',
       field: 'database',
       message: {
-        zh: `${db.name.zh} 不含 PostGIS / pgvector 扩展：${picked} 的空间计算将自动回落至 Java 应用层，AI 知识库检索回落至关键词或外置向量库。`,
-        en: `${db.name.en} lacks PostGIS / pgvector extensions: ${picked} automatically falls back to Java-side spatial processing and keyword or external vector search.`
+        zh: `${db.name.zh} · ${label} — ${impact.message.zh}`,
+        en: `${db.name.en} · ${label} — ${impact.message.en}`
       }
     })
   }
-
-  // 4. STARTER_DATABASE_TEST_H2
   if (typeMeta.supportsStarters && (starters.has('mybatis') || starters.has('test'))) {
     out.push({
       code: 'STARTER_DATABASE_TEST_H2',
@@ -145,6 +146,10 @@ export function computeInstantWarnings(req: GenerateRequest, meta: Metadata | nu
 export function mergeWarnings(instant: readonly PreviewWarning[], server: readonly PreviewWarning[] | undefined): PreviewWarning[] {
   const map = new Map<string, PreviewWarning>()
   for (const w of instant) map.set(w.code, w)
-  for (const w of server ?? []) map.set(w.code, w)
+  for (const w of server ?? []) {
+    // Older servers combine GIS and AI into one notice, even when only one was selected.
+    if (w.code === 'DIALECT_EXTENSION_FALLBACK' && (map.has(w.code) || map.has('AI_VECTOR_FALLBACK'))) continue
+    map.set(w.code, w)
+  }
   return [...map.values()]
 }

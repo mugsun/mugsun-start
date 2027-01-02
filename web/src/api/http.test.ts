@@ -84,6 +84,25 @@ describe('http helpers', () => {
     expect(new Headers(calls[1].init?.headers).get('Content-Type')).toBe('application/json')
   })
 
+  it('distinguishes blank and omitted API bases in outgoing preview and download JSON', async () => {
+    const bodies: unknown[] = []
+    const client = createHttpApi('/', async (url, init) => {
+      bodies.push(JSON.parse(String(init?.body)))
+      if (url === '/starter.zip') {
+        return new Response('v1', { headers: { 'Content-Type': 'application/zip' } })
+      }
+      return Response.json({})
+    })
+    const req = { projectType: 'mobile-app', appOptions: { apiBaseUrl: '', companyName: '' } }
+    const options = { locale: 'en' }
+    await client.preview(req, options)
+    await client.previewFile(req, 'v1', options)
+    await client.generate(req, options)
+    await client.preview({ projectType: req.projectType, appOptions: {} }, options)
+    const expected = { projectType: req.projectType, appOptions: { apiBaseUrl: '' } }
+    expect(bodies).toStrictEqual([expected, { request: expected, path: 'v1' }, expected, { projectType: req.projectType }])
+  })
+
   it('maps 429 Retry-After and non-zip Content-Type to ApiError', async () => {
     const rateLimited = createHttpApi('http://localhost:8090', async () =>
       new Response(JSON.stringify({ code: 'RATE_LIMITED', message: 'slow down', requestId: '01RL', details: [] }), {
@@ -235,4 +254,11 @@ describe('http helpers', () => {
       code: 'BAD_RESPONSE'
     })
   })
+})
+
+it('preserves an explicitly blank mobile API base while omitting empty optional fields', () => {
+  for (const projectType of ['mobile-app', 'fullstack']) {
+    const appOptions = { apiBaseUrl: '', companyName: '', contactEmail: undefined, cleanDemo: false }
+    expect(compactRequest({ projectType, appOptions }).appOptions).toEqual({ apiBaseUrl: '', cleanDemo: false })
+  }
 })

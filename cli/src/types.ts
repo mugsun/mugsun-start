@@ -59,6 +59,15 @@ export interface MetadataDatabase {
   id: string;
   default?: boolean;
   dialectFamily?: string;
+  xinchuang?: boolean;
+  localDocker?: boolean;
+  flywayMode?: 'auto' | 'plugin' | 'manual';
+  featureSupport?: {
+    gis: 'native' | 'fallback';
+    aiVector: 'native' | 'fallback';
+    track: 'native' | 'external_required';
+    demoMode: 'native' | 'unsupported';
+  };
   name: LocalizedText;
   flywayEnabled?: boolean;
   initScriptRequired?: boolean;
@@ -113,7 +122,7 @@ export interface MetadataAppOptionField {
 }
 
 export interface MetadataDeliveryOption {
-  id: 'dockerCompose' | 'dockerfile' | 'githubCi' | string;
+  id: string;
   default?: boolean;
   name: LocalizedText;
   description: LocalizedText;
@@ -209,6 +218,7 @@ export interface AppOptions {
 }
 
 export interface DeliveryOptions {
+  [id: string]: boolean;
   dockerCompose: boolean;
   dockerfile: boolean;
   githubCi: boolean;

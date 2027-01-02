@@ -24,7 +24,8 @@ export function starterCapabilities(req: GenerateRequest, meta?: MetadataRespons
   const compose = req.deliveryOptions?.dockerCompose ?? meta?.defaults.deliveryOptions.dockerCompose ?? true;
   const dockerfile = req.deliveryOptions?.dockerfile ?? meta?.defaults.deliveryOptions.dockerfile ?? true;
   const mybatis = starters.has('mybatis');
-  const dbContainer = mybatis && (db === 'postgresql' || db === 'mysql');
+  const localDocker = meta?.databases.find(({ id }) => id === db)?.localDocker;
+  const dbContainer = mybatis && (localDocker ?? (db === 'postgresql' || db === 'mysql'));
   const redis = starters.has('cache') || starters.has('lock') || starters.has('mq');
   const nacos = (req.infraServices ?? meta?.defaults.infraServices ?? []).includes('nacos');
   const startInfra = compose && (dbContainer || redis || nacos);
@@ -202,7 +203,7 @@ export function renderDryRunOutput(
   if (steps.length > 0) {
     out.push('');
     out.push(pc.bold(t(locale, '生成后启动步骤：', 'Next steps after generation:')));
-    steps.forEach((step, idx) => {
+    labelTerminals(steps, preview.projectType, locale).forEach((step, idx) => {
       out.push(`  ${pc.green(`${idx + 1}.`)} ${step}`);
     });
   }
@@ -229,6 +230,19 @@ export function renderDryRunOutput(
   return out.join('\n');
 }
 
+export function labelTerminals(steps: string[], projectType: string, locale: Locale): string[] {
+  if (projectType !== 'fullstack') return steps;
+  return steps.map((step) => {
+    if (step.includes('spring-boot:run')) {
+      return t(locale, '终端 1（后端）', 'Terminal 1 (backend)') + ' — ' + step;
+    }
+    if (step.startsWith('cd frontend')) {
+      return t(locale, '终端 2（从工程根目录启动前端）', 'Terminal 2 (frontend, from project root)') + ' — ' + step;
+    }
+    return step;
+  });
+}
+
 export function buildNextSteps(params: {
   request: GenerateRequest;
   metadata: MetadataResponse;
@@ -239,7 +253,9 @@ export function buildNextSteps(params: {
 }): string[] {
   const { request, metadata, targetDir, cwd = process.cwd(), locale, serverNextSteps } = params;
   const relDir = relative(cwd, targetDir) || '.';
-  const displayCd = relDir === '.' ? '' : `cd ${relDir}`;
+  const path = relDir.startsWith('-') ? './' + relDir : relDir;
+  const quoted = /^[a-zA-Z0-9._/-]+$/.test(path) ? path : "'" + path.replaceAll("'", "'\\''") + "'";
+  const displayCd = relDir === '.' ? '' : 'cd ' + quoted;
 
   // If server returned tailored nextSteps, adapt the leading "unzip foo.zip && cd foo" step
   // because CLI has already downloaded and extracted the archive into targetDir.
@@ -265,7 +281,7 @@ export function buildNextSteps(params: {
       adapted.unshift(displayCd);
     }
     if (adapted.length > 0) {
-      return adapted.slice(0, 5);
+      return adapted;
     }
   }
 
@@ -307,5 +323,5 @@ export function buildNextSteps(params: {
     if (fullstack) steps.push('cd frontend && pnpm install && pnpm dev');
   }
 
-  return steps.slice(0, 5);
+  return steps;
 }

@@ -79,7 +79,14 @@ export interface DriverDependencyMeta {
   purpose: string
 }
 
+export type FeatureSupport = 'native' | 'fallback' | 'external_required' | 'unsupported'
+export type DatabaseFeature = 'gis' | 'aiVector' | 'track' | 'demoMode'
+
 export interface DatabaseMeta {
+  xinchuang?: boolean
+  localDocker?: boolean
+  flywayMode?: 'auto' | 'plugin' | 'manual'
+  featureSupport?: Partial<Record<DatabaseFeature, FeatureSupport>>
   id: string
   default: boolean
   dialectFamily: string

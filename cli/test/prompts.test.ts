@@ -72,9 +72,12 @@ describe('runInteractiveWizard infraServices dynamic filtering', () => {
     clackMocks.confirm.mockResolvedValueOnce(false);
     clackMocks.multiselect
       .mockResolvedValueOnce([]) // modules
-      .mockResolvedValueOnce(['dockerfile']); // deliveryOptions (dockerCompose unchecked)
+      .mockResolvedValueOnce(['dockerfile', 'v1']); // keep newly advertised options
 
-    const result = await runInteractiveWizard(parseCliArgs([], {}), metadata, 'en');
+    const extended = structuredClone(metadata);
+    extended.deliveryOptions.push({ ...extended.deliveryOptions[0]!, id: 'v1' });
+    const result = await runInteractiveWizard(parseCliArgs([], {}), extended, 'en');
+    expect(result.request.deliveryOptions?.v1).toBe(true);
 
     expect(clackMocks.multiselect).toHaveBeenCalledTimes(2);
     expect(result.request.deliveryOptions?.dockerCompose).toBe(false);

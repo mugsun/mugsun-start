@@ -16,6 +16,7 @@ import {
   buildNextSteps,
   formatBytes,
   formatWarnings,
+  labelTerminals,
   renderDryRunOutput,
   renderInfraConsoleSummary,
 } from './render.js';
@@ -35,6 +36,19 @@ export interface RunCliOptions {
   stderr?: (line: string) => void;
   fetchImpl?: FetchLike;
   promptWizard?: PromptWizardFn;
+}
+
+// The CLI package and catalog are released together. Ignore opaque legacy versions.
+function olderCatalog(actual: string, expected: string): boolean {
+  const version = /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/;
+  const a = version.exec(actual);
+  const b = version.exec(expected);
+  if (!a || !b) return false;
+  for (let i = 1; i <= 3; i++) {
+    const difference = Number(a[i]) - Number(b[i]);
+    if (difference !== 0) return difference < 0;
+  }
+  return Boolean(a[4] && !b[4]);
 }
 
 function formatDegradedSourcesHint(
@@ -103,6 +117,23 @@ export async function runCli(
         ),
       );
       return 1;
+    }
+
+    const version = metadata.catalogVersion;
+    const healthVersion = health?.catalogVersion;
+    const expected = readCliVersion();
+    if (healthVersion && version && healthVersion !== version) {
+      stderr(pc.yellow(t(locale,
+        '警告：/api/v1/metadata 与 /healthz 的 catalogVersion 不一致，请检查缓存和部署版本。',
+        'Warning: catalogVersion mismatch between /api/v1/metadata and /healthz. Check caches and deployments.',
+      ) + ' (' + version + ' / ' + healthVersion + ')'));
+    }
+    const older = [version, healthVersion].find((v) => v && olderCatalog(v, expected));
+    if (older) {
+      stderr(pc.yellow(t(locale,
+        '警告：服务端 catalogVersion 低于 CLI 预期，请检查服务端升级。',
+        'Warning: server catalogVersion is older than the CLI expects. Check the server upgrade.',
+      ) + ' (' + older + ' < ' + expected + ')'));
     }
 
     const degradedHint = formatDegradedSourcesHint(metadata, locale);
@@ -235,7 +266,7 @@ export async function runCli(
     if (nextSteps.length > 0) {
       stdout('');
       stdout(pc.bold(t(locale, '下一步（快速启动）：', 'Next steps:')));
-      nextSteps.forEach((step, idx) => {
+      labelTerminals(nextSteps, request.projectType, locale).forEach((step, idx) => {
         stdout(`  ${pc.cyan(`${idx + 1}.`)} ${step}`);
       });
     }

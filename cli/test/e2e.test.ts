@@ -213,6 +213,22 @@ afterEach(async () => {
 });
 
 describe('CLI end-to-end with local stub HTTP server', () => {
+  it('warns on stale and inconsistent catalog versions without failing a dry run', async () => {
+    const metadata = loadCatalogMetadata();
+    const stub = await startStubServer({
+      metadata: { ...metadata, catalogVersion: '1.1.0' },
+      healthBody: { status: 'UP', catalogVersion: metadata.catalogVersion },
+    });
+    cleanups.push(() => stub.close());
+    const errors: string[] = [];
+    const code = await runCli(['v1', '--endpoint', stub.endpoint, '--yes', '--dry-run'], {
+      isTTY: false, stdout: () => {}, stderr: (line) => errors.push(line),
+    });
+    expect(code).toBe(0);
+    expect(errors.join(' ')).toContain('/healthz');
+    expect(errors.join(' ')).toContain('1.1.0 < ');
+  });
+
   it.each([['--app-api-url', ''], ['--app-api-url=']])('posts an explicit empty URL for %s', async (...flags) => {
     const cwd = await mkdtemp(join(tmpdir(), 'create-mugsun-empty-'));
     cleanups.push(() => rm(cwd, { recursive: true, force: true }));

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { buildNextSteps, starterCapabilities } from '../src/render.js';
-import { validateGenerateRequest } from '../src/validation.js';
+import { buildNextSteps, labelTerminals, starterCapabilities } from '../src/render.js';
+import { computeWarnings, validateGenerateRequest } from '../src/validation.js';
 import { loadCatalogMetadata } from './helpers/fixtures.js';
 
 const meta = loadCatalogMetadata();
@@ -49,5 +49,35 @@ it.each(cases)('Server fallback #%# $request', ({ request, expected, composeFile
   for (const locale of ['en', 'zh'] as const) {
     const steps = buildNextSteps({ request, metadata: meta, targetDir: '.', locale });
     expect(steps).toEqual(expected);
+  }
+});
+
+it('keeps every server step and identifies terminals for both launch guides', () => {
+  const params = {
+    request: { projectType: 'fullstack', database: 'mysql', artifactId: 'v1' },
+    metadata: meta, locale: 'en' as const, targetDir: "v1 a'b",
+  };
+  const serverNextSteps = [
+    'unzip v1.zip && cd v1', 'a', 'b', 'c', 'd',
+    'cd backend && ./mvnw spring-boot:run', 'cd frontend && pnpm dev',
+  ];
+  const steps = buildNextSteps({ ...params, serverNextSteps });
+  expect(steps).toHaveLength(7);
+  for (const guide of [steps, buildNextSteps(params)]) {
+    expect(guide[0]).toBe("cd 'v1 a'\\''b'");
+    const labeled = labelTerminals(guide, params.request.projectType, params.locale);
+    expect(labeled.at(-2)).toContain('Terminal 1');
+    expect(labeled.at(-1)).toContain('Terminal 2');
+    expect(guide.at(-1)).toContain('cd frontend');
+  }
+});
+
+it.each(['gis', 'ai'])('limits local MySQL warnings to %s', (id) => {
+  const warning = computeWarnings({
+    projectType: 'backend', artifactId: 'v1', database: 'mysql', modules: [id],
+  }, meta).find((item) => item.code === 'DIALECT_EXTENSION_FALLBACK');
+  for (const text of [warning?.message.zh, warning?.message.en]) {
+    expect(text).toContain(id === 'gis' ? 'PostGIS MVT' : 'pgvector');
+    expect(text).not.toContain(id === 'gis' ? 'AI' : 'GIS');
   }
 });

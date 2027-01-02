@@ -327,6 +327,35 @@ class RequestValidationAndWarningsTests {
 	}
 
 	@Test
+	@DisplayName("GIS 和 AI 仅对选中且降级的模块发出一条双语告警")
+	void extensionWarningsMatchSelectedModules() {
+		for (String type : List.of("backend", "fullstack")) {
+			for (String db : List.of("postgresql", "mysql", "dameng", "opengauss", "kingbase", "oracle", "sqlserver")) {
+				for (var modules : List.of(List.<String>of(), List.of("gis"), List.of("ai"), List.of("gis", "ai"))) {
+					GenerateRequest request = new GenerateRequest();
+					request.setProjectType(type);
+					request.setDatabase(db);
+					request.setModules(modules);
+					var warnings = this.validator.validateAndResolve(request).warnings().stream()
+							.filter(w -> "DIALECT_EXTENSION_FALLBACK".equals(w.code())).toList();
+					boolean fallback = !"postgresql".equals(db) && !modules.isEmpty();
+					assertThat(warnings).as("%s %s %s", type, db, modules).hasSize(fallback ? 1 : 0);
+					if (fallback) {
+						var message = warnings.getFirst().message();
+						for (String locale : List.of("zh", "en")) {
+							String text = message.get(locale);
+							assertThat(text.contains("GIS")).isEqualTo(modules.contains("gis"));
+							assertThat(text.contains("PostGIS MVT")).isEqualTo(modules.contains("gis"));
+							assertThat(text.contains("AI")).isEqualTo(modules.contains("ai"));
+							assertThat(text.contains("pgvector")).isEqualTo(modules.contains("ai"));
+						}
+					}
+				}
+			}
+		}
+	}
+
+	@Test
 	@DisplayName("非阻塞警告准确覆盖全部 6 条规则")
 	void allSixWarningsTriggeredAccurately() {
 		// 1-3: opengauss + [gis, track, ai] -> TRACK_UNSUPPORTED_DATABASE + FLYWAY_MANUAL_INIT_REQUIRED + DIALECT_EXTENSION_FALLBACK

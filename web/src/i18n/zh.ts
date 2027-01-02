@@ -15,6 +15,42 @@ export default {
       create: '创建工程'
     }
   },
+  guide: {
+    guided: '智能向导', novice: '新手推荐', expert: '专家直配', sheet: '单页规格单', mode: '配置模式',
+    steps: { goal: '业务目标', scale: '规模与团队', requirement: '信创与国密', database: '数据库', extras: '业务扩展' },
+    questions: {
+      goal: '你想构建什么？', scale: '业务规模和团队如何？', requirement: '有哪些国产化或合规要求？',
+      database: '选用哪种数据库？', extras: '还需要哪些扩展？', service: '选择独立服务场景', mobile: '确认移动端配置'
+    },
+    goals: {
+      admin: '完整管理后台', backend: '仅后端接口', webMobile: 'Web 与移动端',
+      service: '独立服务', mobile: '仅移动应用', evaluate: '多服务微服务评估'
+    },
+    scales: { prototype: '原型体验', small: '中小业务', growth: '高并发成长', domains: '多团队按域独立发版、分库' },
+    requirements: { none: '暂无要求', domestic: '需要国产数据库', sm4: '国密传输 SM4-GCM', audit: '需要合规验收提示' },
+    scenes: { api: '轻量接口', persistence: '数据持久化', cache: '缓存与锁', events: '消息与事务', reporting: '数据报表', integration: '系统集成' },
+    custom: '保留当前自选 Starter，选择场景将替换此组合。',
+    noDb: '移动端使用已有 API，无需选择数据库。', noStorage: '当前 Starter 无需数据库。选择持久化场景后可查看容器支持。',
+    auto: '帮我推荐', domestic: '国产', addApp: '附带移动端', why: '推荐理由', skills: '下载后显示 Mugsun Skills 引导',
+    prev: '上一步', next: '下一步', review: '查看完整规格单', edit: '编辑', progress: '选型进度', result: '当前方案',
+    impacts: '查看全部 {count} 项影响', collapse: '收起 {count} 项影响'
+  },
+  impact: {
+    title: '数据库影响', switch: '换回 PostgreSQL', keep: '接受降级', kept: '已接受降级',
+    feature: { gis: 'GIS', ai: 'AI 向量', track: '埋点', docker: '本地 Docker', flyway: 'Flyway' },
+    status: { native: '原生支持', fallback: '兼容降级', external_required: '需另行配置', unsupported: '不支持' },
+    remove: { gis: '关闭 GIS', ai: '关闭 AI', track: '关闭埋点' }
+  },
+  skills: {
+    title: '使用 AI 继续开发？推荐安装 Mugsun Skills（可选）',
+    install: '安装命令', first: '第一句提示词', skip: '暂时跳过',
+    prompt: {
+      fullstack: '请根据项目结构规划一个前后端联动的管理页面，跳过所有密钥和私有配置。先只给方案，不修改文件',
+      backend: '请根据后端模块规划一个业务接口及测试，跳过所有密钥和私有配置。先只给方案，不修改文件',
+      'starter-service': '请根据已选 Starter 规划一个独立服务接口及测试，跳过所有密钥和私有配置。先只给方案，不修改文件',
+      'mobile-app': '请根据移动端目录规划一个跨端列表页面，跳过所有密钥和私有配置。先只给方案，不修改文件'
+    }
+  },
   masthead: {
     title: '创建 Mugsun 工程',
     stamp: 'v{catalog} · JDK {java} · Spring Boot {boot}',
@@ -367,7 +403,6 @@ export default {
     actionRemoveTrack: '移除埋点',
     manualInit: '{db} 首次启动前需运行 ./scripts/init-db.sh 按版本号顺序导入基线与增量迁移 SQL。',
     actionViewInit: '查看建表命令',
-    fallbackInfo: '{db} 不含 PostGIS/pgvector，已选的 {mods} 将自动使用应用层兼容模式。',
     starterH2: '测试期自动加入 H2 内存库，离线 ./mvnw test 可直接通过。',
     starterRedis: '生产需 Redis，测试期已自动切换为内存 Mock。',
     starterCloud: '运行期对接 Nacos，测试期自动关闭发现与限流确保离线通过。',

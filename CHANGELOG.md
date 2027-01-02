@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+### Added
+
+- 七种数据库新增信创、本地容器、迁移模式及 GIS、AI、埋点和演示能力。
+- 发布流程复用现有 CI，支持标签发布、手动补发、GHCR 镜像和生产 ZIP 验收。
+  补发与回滚步骤见 `docs/release-runbook.md`。
+
+### Fixed
+
+- 后端与 CLI 仅提示所选 GIS 或 AI 模块的降级，保留原告警码。
+- CLI 保留完整启动步骤，引用含空格目录，标明前后端终端。
+  按目录传递交付选项，并提示服务版本过旧或探针版本不一致。
+
 ## [2.0.0] - 2027-01-01
 
 ### Changed
@@ -13,14 +25,6 @@
   守卫裁剪并通过全栈真实快照一致性校验。
 - 全仓与生成模板全面升级至 JDK 25 LTS 与 `mugsun-core 2.0.0`：服务端、
   Dockerfile、GitHub Actions、CLI 与 Web 关键字校验同步切换至 Java 25。
-- 升级上游模板基线 `bootVersion`、`pcVersion` 与 `appVersion` 至 `1.1.0`，
-  同步达梦驱动 `DmJdbcDriver18` 至 `8.1.3.140` 与生态版本总表。
-
-### Added
-
-- 为 `web/` 与 `deploy/Dockerfile` 接入默认关闭、环境变量驱动的 51.LA V6 与
-  Microsoft Clarity 隐私安全埋点（仅上报枚举配置 ID，表单自定义输入全量
-  `data-clarity-mask="true"` 脱敏，零硬编码 ID，广告拦截零报错）。
 
 ### Fixed
 
@@ -79,6 +83,21 @@
   本地模式整仓拷堆；恢复解包残留目录自愈并兼容 Git worktree 与 `packed-refs`。
 - 修复 Web 生成 CLI 命令自定义 `baseDir` 丢失 `--base-dir` 及健康 Mock 缺失
   `provenance` 字段。
+
+## [1.1.0]
+
+### Changed
+
+- 升级上游模板基线 `bootVersion`、`pcVersion` 与 `appVersion` 至 `1.1.0`，
+  同步达梦驱动 `DmJdbcDriver18` 至 `8.1.3.140` 与生态版本总表。
+
+### Added
+
+- 为 `web/` 与 `deploy/Dockerfile` 接入默认关闭、环境变量驱动的 51.LA V6 与
+  Microsoft Clarity 隐私安全埋点（仅上报枚举配置 ID，表单自定义输入全量
+  `data-clarity-mask="true"` 脱敏，零硬编码 ID，广告拦截零报错）。
+
+### Fixed
 
 - 清理 `UpstreamSnapshotParityTests` 与 `messageGuard.test.ts` 中的本机绝对
   路径，改为工作区相对路径解析与通用示例路径，确保零个人路径残留。

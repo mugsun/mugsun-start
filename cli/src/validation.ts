@@ -202,6 +202,21 @@ export function hasAnyAppFlag(args: ParsedCliArgs): boolean {
   );
 }
 
+// Only explicit flags override the catalog. Never look up arbitrary IDs on args.
+export function deliveryChoices(args: ParsedCliArgs, metadata: MetadataResponse) {
+  const overrides = new Map([
+    ['dockerCompose', args.dockerCompose],
+    ['dockerfile', args.dockerfile],
+    ['githubCi', args.githubCi],
+  ]);
+  const defaults = metadata.defaults.deliveryOptions;
+  return metadata.deliveryOptions.map(({ id, default: fallback }) => {
+    const override = overrides.get(id);
+    const initial = Object.hasOwn(defaults, id) ? defaults[id] : fallback;
+    return { id, specified: override !== undefined, enabled: override ?? initial ?? false };
+  });
+}
+
 export function buildGenerateRequest(
   args: ParsedCliArgs,
   metadata: MetadataResponse,
@@ -299,11 +314,9 @@ export function buildGenerateRequest(
     args.dockerfile !== undefined ||
     args.githubCi !== undefined
   ) {
-    request.deliveryOptions = {
-      dockerCompose: args.dockerCompose ?? defaults.deliveryOptions.dockerCompose,
-      dockerfile: args.dockerfile ?? defaults.deliveryOptions.dockerfile,
-      githubCi: args.githubCi ?? defaults.deliveryOptions.githubCi,
-    };
+    request.deliveryOptions = Object.fromEntries(
+      deliveryChoices(args, metadata).map(({ id, enabled }) => [id, enabled]),
+    );
   }
 
   // Infra services: preserve explicit --infra values so validation catches unknown/inapplicable IDs;
@@ -984,22 +997,28 @@ export function computeWarnings(
     });
   }
 
-  // 3. DIALECT_EXTENSION_FALLBACK
-  if (
-    pt.supportsModules &&
-    db &&
-    db.id !== 'postgresql' &&
-    (modules.includes('gis') || modules.includes('ai'))
-  ) {
-    warnings.push({
-      code: 'DIALECT_EXTENSION_FALLBACK',
-      severity: 'info',
-      field: 'database',
-      message: {
-        zh: `非 PostgreSQL 方言（${db.name.zh}）不含 PostGIS / pgvector 扩展：GIS 空间查询与 AI 知识库向量检索将自动回落至应用层实现。`,
-        en: `Non-PostgreSQL dialect (${db.name.en}) lacks PostGIS / pgvector extensions: GIS spatial queries and AI vector RAG will fall back to in-app implementations.`,
-      },
-    });
+  // Older servers do not include the feature matrix.
+  if (pt.supportsModules && db) {
+    const support = db.featureSupport;
+    const gis = modules.includes('gis') && (support ? support.gis === 'fallback' : db.id !== 'postgresql');
+    const ai = modules.includes('ai') && (support ? support.aiVector === 'fallback' : db.id !== 'postgresql');
+    if (gis || ai) {
+      warnings.push({
+        code: 'DIALECT_EXTENSION_FALLBACK',
+        severity: 'info',
+        field: 'database',
+        message: {
+          zh: [
+            gis && 'GIS 空间查询回落到 Java 计算，不提供 PostGIS MVT 矢量瓦片。',
+            ai && 'AI 知识库缺少 pgvector，向量检索回落到关键词检索或外置向量库。',
+          ].filter(Boolean).join(''),
+          en: [
+            gis && 'GIS spatial queries use Java calculations without PostGIS MVT tiles.',
+            ai && 'AI vector search falls back to keywords or an external vector store without pgvector.',
+          ].filter(Boolean).join(' '),
+        },
+      });
+    }
   }
 
   // 4-6. Starter service guidance warnings (metadata-driven via requiresDatabase/Redis/Nacos)

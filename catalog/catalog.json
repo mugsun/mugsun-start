@@ -331,6 +331,15 @@
   "databases": [
     {
       "id": "postgresql",
+      "xinchuang": false,
+      "localDocker": true,
+      "flywayMode": "auto",
+      "featureSupport": {
+        "gis": "native",
+        "aiVector": "native",
+        "track": "native",
+        "demoMode": "native"
+      },
       "default": true,
       "dialectFamily": "pg",
       "name": {
@@ -367,6 +376,15 @@
     },
     {
       "id": "mysql",
+      "xinchuang": false,
+      "localDocker": true,
+      "flywayMode": "auto",
+      "featureSupport": {
+        "gis": "fallback",
+        "aiVector": "fallback",
+        "track": "native",
+        "demoMode": "unsupported"
+      },
       "default": false,
       "dialectFamily": "mysql",
       "name": {
@@ -406,6 +424,15 @@
     },
     {
       "id": "dameng",
+      "xinchuang": true,
+      "localDocker": false,
+      "flywayMode": "plugin",
+      "featureSupport": {
+        "gis": "fallback",
+        "aiVector": "fallback",
+        "track": "external_required",
+        "demoMode": "unsupported"
+      },
       "default": false,
       "dialectFamily": "oracle",
       "name": {
@@ -445,6 +472,15 @@
     },
     {
       "id": "opengauss",
+      "xinchuang": true,
+      "localDocker": false,
+      "flywayMode": "manual",
+      "featureSupport": {
+        "gis": "fallback",
+        "aiVector": "fallback",
+        "track": "external_required",
+        "demoMode": "unsupported"
+      },
       "default": false,
       "dialectFamily": "pg",
       "name": {
@@ -480,6 +516,15 @@
     },
     {
       "id": "kingbase",
+      "xinchuang": true,
+      "localDocker": false,
+      "flywayMode": "manual",
+      "featureSupport": {
+        "gis": "fallback",
+        "aiVector": "fallback",
+        "track": "external_required",
+        "demoMode": "unsupported"
+      },
       "default": false,
       "dialectFamily": "pg",
       "name": {
@@ -515,6 +560,15 @@
     },
     {
       "id": "oracle",
+      "xinchuang": false,
+      "localDocker": false,
+      "flywayMode": "auto",
+      "featureSupport": {
+        "gis": "fallback",
+        "aiVector": "fallback",
+        "track": "external_required",
+        "demoMode": "unsupported"
+      },
       "default": false,
       "dialectFamily": "oracle",
       "name": {
@@ -554,6 +608,15 @@
     },
     {
       "id": "sqlserver",
+      "xinchuang": false,
+      "localDocker": false,
+      "flywayMode": "auto",
+      "featureSupport": {
+        "gis": "fallback",
+        "aiVector": "fallback",
+        "track": "external_required",
+        "demoMode": "unsupported"
+      },
       "default": false,
       "dialectFamily": "sqlserver",
       "name": {

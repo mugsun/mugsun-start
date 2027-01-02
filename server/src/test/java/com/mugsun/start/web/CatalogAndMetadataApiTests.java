@@ -69,12 +69,35 @@ class CatalogAndMetadataApiTests {
 		assertThat(body.path("catalogVersion").asString()).isEqualTo("2.0.0");
 		assertThat(body.path("sourceMode").asString()).isEqualTo("local");
 		assertThat(body.path("sourcesReady").path("boot").asBoolean()).isFalse();
+		assertThat(body.path("platform").path("javaVersion").asString()).isEqualTo("25");
 		assertThat(body.path("platform").path("mugsunCoreVersion").asString()).isEqualTo("2.0.0");
 		assertThat(body.path("platform").path("springBootVersion").asString()).isEqualTo("4.1.4");
 		assertThat(body.path("platform").path("jacksonVersion").asString()).isEqualTo("3.1.9");
 		assertThat(body.path("projectTypes").size()).isEqualTo(5);
 		assertThat(body.path("modules").size()).isEqualTo(3);
 		assertThat(body.path("databases").size()).isEqualTo(7);
+		var ids = new java.util.HashSet<String>();
+		for (JsonNode db : body.path("databases")) {
+			String id = db.path("id").asString();
+			ids.add(id);
+			boolean pg = "postgresql".equals(id);
+			boolean local = pg || "mysql".equals(id);
+			boolean manual = "kingbase".equals(id) || "opengauss".equals(id);
+			boolean plugin = "dameng".equals(id);
+			assertThat(db.path("xinchuang").isBoolean()).isTrue();
+			assertThat(db.path("xinchuang").asBoolean()).as(id).isEqualTo(manual || plugin);
+			assertThat(db.path("localDocker").isBoolean()).isTrue();
+			assertThat(db.path("localDocker").asBoolean()).as(id).isEqualTo(local);
+			assertThat(db.path("flywayMode").asString()).as(id)
+					.isEqualTo(manual ? "manual" : plugin ? "plugin" : "auto");
+			JsonNode support = db.path("featureSupport");
+			assertThat(support.path("gis").asString()).as(id).isEqualTo(pg ? "native" : "fallback");
+			assertThat(support.path("aiVector").asString()).as(id).isEqualTo(pg ? "native" : "fallback");
+			assertThat(support.path("track").asString()).as(id).isEqualTo(local ? "native" : "external_required");
+			assertThat(support.path("demoMode").asString()).as(id).isEqualTo(pg ? "native" : "unsupported");
+		}
+		assertThat(ids).containsExactlyInAnyOrder("postgresql", "mysql", "dameng", "opengauss",
+				"kingbase", "oracle", "sqlserver");
 		assertThat(body.path("starters").size()).isEqualTo(17);
 		assertThat(body.path("infraServices").size()).isEqualTo(5);
 		assertThat(body.path("appOptions").path("fields").size()).isEqualTo(11);

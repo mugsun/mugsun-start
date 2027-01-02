@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useClipboard } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
@@ -20,10 +20,20 @@ import { joinEnumIds, trackEvent } from '@/lib/analytics'
 import { localizedDocsUrl } from '@/lib/siteCookie'
 import RunStepsPanel from './RunStepsPanel.vue'
 
-const props = defineProps<{ narrow: boolean; downloaded: boolean }>()
+const props = withDefaults(defineProps<{
+  narrow: boolean
+  downloaded: boolean
+  showSkills?: boolean
+  downloadedType?: string
+}>(), { showSkills: true, downloadedType: '' })
 const open = defineModel<boolean>({ required: true })
 const { t, locale } = useI18n()
 const { copy } = useClipboard({ legacy: true })
+
+const skillsSkipped = ref(false)
+const installSkills = 'npx skills add mugsun/mugsun-skills'
+const firstPrompt = computed(() => t(`skills.prompt.${props.downloadedType || form.projectType}`))
+watch(open, () => { skillsSkipped.value = false })
 
 const cmdTab = ref<'cli' | 'curl'>('cli')
 const gettingStartedHref = computed(() => localizedDocsUrl(docsLinks.value.gettingStarted, locale.value))
@@ -67,7 +77,7 @@ const downloadedBannerText = computed(() => {
   return t('drawer.downloadedBanner', { n: stepCount.value })
 })
 
-async function copyText(val: string, kind: 'cli' | 'curl') {
+async function copyText(val: string, kind: 'cli' | 'curl' | 'skills') {
   await copy(val)
   if (kind === 'cli') {
     trackEvent('copy_cli', {
@@ -100,6 +110,20 @@ async function copyText(val: string, kind: 'cli' | 'curl') {
 
       <section class="sec">
         <RunStepsPanel :compact="true" />
+      </section>
+
+      <section v-if="downloaded && showSkills && !skillsSkipped" class="skills" data-testid="skills-guide">
+        <h3>{{ t('skills.title') }}</h3>
+        <div v-for="(content, index) in [installSkills, firstPrompt]" :key="index">
+          <div class="skills-line">
+            <strong>{{ t(index ? 'skills.first' : 'skills.install') }}</strong>
+            <button type="button" :data-testid="index ? 'copy-prompt' : 'copy-skills'" @click="copyText(content, 'skills')">
+              {{ t('drawer.copy') }}
+            </button>
+          </div>
+          <code>{{ content }}</code>
+        </div>
+        <button type="button" data-testid="skip-skills" @click="skillsSkipped = true">{{ t('skills.skip') }}</button>
       </section>
 
       <!-- CLI / cURL 底线双 Tab（overflow-x: auto; white-space: pre，永不 break-all） -->
@@ -269,6 +293,34 @@ async function copyText(val: string, kind: 'cli' | 'curl') {
   -webkit-user-select: none;
 }
 
+.skills {
+  padding: 17px 20px;
+  border-left: 3px solid var(--sun);
+  background: var(--well);
+  color: var(--ink);
+  line-height: 1.6;
+  font-size: 13px;
+}
+.skills h3 { font-size: 16px; margin: 0; }
+.skills-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 12px;
+}
+.skills code { overflow-wrap: anywhere; color: var(--code-text); }
+.skills button {
+  border: 0;
+  background: transparent;
+  color: var(--warn-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 6px 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.skills > button { margin-top: 10px; }
 .cmd-copy-btn {
   appearance: none;
   height: 26px;

@@ -57,6 +57,7 @@ async function withPage({ width = 1440, height = 900, locale = 'zh-CN', theme = 
 // 1. 桌面 1440×900（中文 + 亮色）：瑞士印刷建筑规格单、三色品牌体系、全画布检视器、容器编排、暗黑模式
 await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name: 'desktop-1440-zh-swiss' }, async (page) => {
   await page.goto(BASE)
+  await page.getByTestId('mode-expert').click()
   await page.waitForSelector('[data-testid="spec-sheet"]')
   await page.waitForSelector('[data-testid="dock-spec"]')
 
@@ -297,6 +298,7 @@ await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name
 // 2. 笔记本 1280×800（英文 + 亮色）：零横向溢出、零中文全角冒号、零截断
 await withPage({ width: 1280, height: 800, locale: 'en', theme: 'light', name: 'laptop-1280x800-en' }, async (page) => {
   await page.goto(BASE)
+  await page.getByTestId('mode-expert').click()
   await page.waitForSelector('[data-db-id="dameng"]')
   await page.locator('[data-testid="toggle-planned"]').click()
   await page.waitForSelector('[data-testid="planned-detail"]')
@@ -343,6 +345,7 @@ await withPage({ width: 1440, height: 900, locale: 'en', theme: 'dark', name: 'd
 // 4. 移动端 390×844（中文 + 亮色）：单列建筑规格单 + 精简 2 钮底坞 + 全画布移动检视器
 await withPage({ width: 390, height: 844, locale: 'zh-CN', theme: 'light', name: 'mobile-390-zh-swiss' }, async (page) => {
   await page.goto(BASE)
+  await page.getByTestId('mode-expert').click()
   await page.waitForSelector('[data-project-type="fullstack"]')
 
   const m = await page.evaluate(() => {
@@ -391,6 +394,7 @@ await withPage({ width: 390, height: 844, locale: 'zh-CN', theme: 'light', name:
 // 5. 下载 429 冷却（?mock=download-429）：桌面 1440 + 移动 390
 await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name: 'download-429-1440-zh' }, async (page) => {
   await page.goto(`${BASE}/?mock=download-429`)
+  await page.getByTestId('mode-expert').click()
   await page.waitForSelector('[data-project-type="fullstack"]')
   const btn = page.locator('[data-testid="bar-download-btn"]')
   await btn.click()
@@ -413,6 +417,7 @@ await withPage({ width: 1440, height: 900, locale: 'zh-CN', theme: 'light', name
 
 await withPage({ width: 390, height: 844, locale: 'zh-CN', theme: 'light', name: 'download-429-390-zh' }, async (page) => {
   await page.goto(`${BASE}/?mock=download-429`)
+  await page.getByTestId('mode-expert').click()
   await page.waitForSelector('[data-project-type="fullstack"]')
   await page.locator('[data-testid="bar-download-btn"]').click()
   await page.waitForSelector('.action-region .rate')
@@ -439,6 +444,7 @@ await withPage({ width: 390, height: 844, locale: 'zh-CN', theme: 'light', name:
 // 6. ?lang=en 启动覆盖校验（即使 localStorage 为 zh-CN，跨子域带 ?lang=en 直达仍以英文启动）+ 1024px 导航零换行
 await withPage({ width: 1024, height: 768, locale: 'zh-CN', theme: 'dark', name: 'boot-lang-override-1024' }, async (page) => {
   await page.goto(`${BASE}/?lang=en`)
+  await page.getByTestId('mode-expert').click()
   await page.waitForSelector('[data-testid="spec-sheet"]')
   const nav = await page.evaluate(() => {
     const header = document.querySelector('[data-testid="app-header"]')?.getBoundingClientRect()

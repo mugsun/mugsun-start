@@ -113,6 +113,7 @@ const specSegments = computed(() => {
 })
 
 /* ---------- 条件单行提示条（仅在告警/校验错误/冷却/缺源时浮现于底栏正上方） ---------- */
+const expanded = ref(false)
 const primaryNotice = computed<PreviewWarning | null>(() => {
   const warns = activeWarnings.value.filter((w) => w.severity === 'warning')
   if (warns.length) return warns[0]
@@ -123,15 +124,6 @@ function warningCopy(w: PreviewWarning): string {
   const db = shortDbName.value || form.database
   if (w.code === 'TRACK_UNSUPPORTED_DATABASE') return t('warn.trackDb', { db })
   if (w.code === 'FLYWAY_MANUAL_INIT_REQUIRED') return t('warn.manualInit', { db })
-  if (w.code === 'DIALECT_EXTENSION_FALLBACK') {
-    const mods = [
-      form.modules.includes('gis') ? t('modules.copy.gis.title') : null,
-      form.modules.includes('ai') ? t('modules.copy.ai.title') : null
-    ]
-      .filter(Boolean)
-      .join(' / ')
-    return t('warn.fallbackInfo', { db, mods: mods || 'GIS / AI' })
-  }
   if (w.code === 'STARTER_DATABASE_TEST_H2') return t('warn.starterH2')
   if (w.code === 'STARTER_REDIS_DEV_FALLBACK') return t('warn.starterRedis')
   if (w.code === 'STARTER_CLOUD_OFFLINE_TEST') return t('warn.starterCloud')
@@ -215,7 +207,7 @@ const rateId = computed(() => t('bar.idPart', { id: downloadError.value?.request
       </div>
     </div>
 
-    <div v-else-if="primaryNotice" class="notice-outer">
+    <div v-if="primaryNotice" class="notice-outer business" @keydown.esc="expanded = false">
       <div
         class="notice-strip"
         :class="{ 'is-warn': primaryNotice.severity === 'warning' }"
@@ -223,6 +215,17 @@ const rateId = computed(() => t('bar.idPart', { id: downloadError.value?.request
         :data-warning-code="primaryNotice.code"
       >
         <span class="notice-text">{{ warningCopy(primaryNotice) }}</span>
+        <button
+          v-if="activeWarnings.length > 1"
+          class="notice-action notice-count"
+          type="button"
+          data-testid="warning-count"
+          aria-controls="all-impacts"
+          :aria-expanded="expanded"
+          @click="expanded = !expanded"
+        >
+          {{ t(expanded ? 'guide.collapse' : 'guide.impacts', { count: activeWarnings.length }) }}
+        </button>
         <button
           v-if="primaryNotice.code === 'TRACK_UNSUPPORTED_DATABASE'"
           type="button"
@@ -242,6 +245,9 @@ const rateId = computed(() => t('bar.idPart', { id: downloadError.value?.request
           {{ t('warn.actionViewInit') }}
         </button>
       </div>
+      <ul v-if="activeWarnings.length > 1" v-show="expanded" id="all-impacts" tabindex="0">
+        <li v-for="item in activeWarnings" :key="item.code">{{ loc(item.message, locale) }}</li>
+      </ul>
     </div>
 
     <!-- 沉稳暖石 / 曜石黑底部操作坞（64px，零圆点、零 kbd 胶囊） -->
@@ -329,6 +335,36 @@ const rateId = computed(() => t('bar.idPart', { id: downloadError.value?.request
   color: var(--warn-text);
 }
 
+.business {
+  flex-direction: column;
+  align-items: center;
+  max-height: 42dvh;
+  overflow: auto;
+  justify-content: flex-start;
+}
+.business .notice-strip {
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.business .notice-text {
+  flex: 1 1 200px;
+}
+.business .notice-count {
+  border: 1px solid var(--warn-border);
+  color: var(--warn-text);
+  padding: 3px 8px;
+}
+#all-impacts {
+  width: 100%;
+  max-width: 1080px;
+  color: var(--ink);
+  padding: 0 12px 12px 28px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+#all-impacts li + li { margin-top: 6px; }
 .notice-strip.is-error {
   border-left-color: var(--danger);
   color: var(--danger);

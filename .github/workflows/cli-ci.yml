@@ -6,10 +6,11 @@ on:
     paths: ['cli/**', 'catalog/**', '.github/workflows/cli-ci.yml']
   pull_request:
     paths: ['cli/**', 'catalog/**', '.github/workflows/cli-ci.yml']
+  workflow_call:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  group: cli-ci-${{ github.workflow }}-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:

@@ -69,6 +69,13 @@ describe('Swiss Editorial Specification Sheet theme tokens & anti-AI hygiene', (
     expect(contrastRatio('#ffd9a0', '#141416')).toBeGreaterThanOrEqual(4.5)
   })
 
+  it('does not fade the database region or explanatory copy when storage is optional', () => {
+    const db = sourceRawFiles['../components/DatabaseSelector.vue']
+    expect(db).toBeDefined()
+    expect(db).not.toMatch(/\.is-dimmed[^{]*\{[^}]*opacity\s*:/)
+    expect(db).toMatch(/\.db-note\s*\{[^}]*color: var\(--faint\)/)
+  })
+
   it('bans Tailwind blue/slate clichés, Element blue, Arial fallback, half-pixel fonts, and v-html across web/src & favicon', () => {
     const forbiddenHex = [
       '#2b5ae0',

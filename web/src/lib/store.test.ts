@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
-import { ApiError } from '@/api'
-import { setMockMode } from '@/api/mock'
+import { api, ApiError } from '@/api'
+import { buildMockMetadata, setMockMode } from '@/api/mock'
 import { toQuery } from './share'
 import {
   __resetForTest,
@@ -30,6 +30,8 @@ import {
   previewFileData,
   previewFilePath,
   previewFileState,
+  previewState,
+  previewRequestKey,
   removeModule,
   restoreArtifactId,
   serverErrors,
@@ -233,4 +235,28 @@ describe('store', () => {
     form.projectType = 'mobile-app'
     expect(toRequest().infraServices).toBeUndefined()
   })
+})
+
+it.each(['database', 'module', 'both'])('invalidates stale previews on catalog removal of %s', async removal => {
+  await loadMetadata()
+  form.database = 'mysql'
+  form.modules = ['gis', 'ai']
+  await loadPreview()
+  expect(preview.value).not.toBeNull()
+  previewFilePath.value = 'v1'
+  const updated = buildMockMetadata()
+  if (removal !== 'module') updated.databases = updated.databases.filter(d => d.id !== 'mysql')
+  if (removal !== 'database') updated.modules = updated.modules.filter(m => m.id !== 'gis')
+  const refresh = vi.spyOn(api, 'getMetadata').mockResolvedValueOnce(updated)
+  try {
+    await loadMetadata()
+    expect(form.database).toBe(removal === 'module' ? 'mysql' : updated.defaults.database)
+    expect(form.modules).toEqual(removal === 'database' ? ['gis', 'ai'] : ['ai'])
+    expect(preview.value).toBeNull()
+    expect(previewState.value).toBe('idle')
+    expect(previewRequestKey.value).toBe('')
+    expect(previewFilePath.value).toBeNull()
+  } finally {
+    refresh.mockRestore()
+  }
 })

@@ -58,7 +58,7 @@ export function compactRequest(req: GenerateRequest): GenerateRequest {
   if (req.appOptions) {
     const app: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(req.appOptions)) {
-      if (v === undefined || v === null || v === '') continue
+      if (v === undefined || v === null || (v === '' && k !== 'apiBaseUrl')) continue
       app[k] = v
     }
     if (Object.keys(app).length > 0) out.appOptions = app

@@ -1,31 +1,25 @@
 # mugsun-start
 
-[English](./README_EN.md) | [在线使用](https://start.mugsun.com) | [管理后台演示](https://demo.mugsun.com) | [文档](https://mugsun.com/start/) | [Gitee 镜像](https://gitee.com/mugsun/mugsun-start) | [接口契约](./docs/api-contract.md)
+[在线生成](https://start.mugsun.com) · [English](./README_EN.md) · [文档](https://mugsun.com/start/) · [接口契约](./docs/api-contract.md) · [发布与回滚](./docs/release-runbook.md)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
-[![JDK 25](https://img.shields.io/badge/JDK-25%2B-ED8B00.svg)](#本地运行)
-[![Spring Boot 4.1.4](https://img.shields.io/badge/Spring%20Boot-4.1.4-6DB33F.svg)](#架构与目录)
+选择工程类型、模块和数据库，预览源码后下载 ZIP，或用 CLI 直接创建工程。
+v2.0.0 使用 JDK 25、Spring Boot 4.1.4 和 Mugsun Core 2.0.0。
 
-Mugsun 开源生态的官方项目脚手架生成器（[start.mugsun.com](https://start.mugsun.com)）。选择工程形态、可选模块、数据库方言或 `mugsun-core` Starter，实时预览目录树与关键源码，一键下载确定性 ZIP 或通过 CLI 初始化可编译运行的工程。
+```bash
+npx create-mugsun demo-service --type starter-service --starters web --yes
+```
 
 ## 支持的工程形态
 
-| 形态 ID | 名称 | 说明 |
-| --- | --- | --- |
-| `fullstack` | 全栈平台（默认） | 基于 `mugsun-boot 2.0.0` + `mugsun-pc 2.0.0` 裁剪并配置，支持可选附带 `mugsun-app` 移动端与业务扩展包 |
-| `backend` | 单体后端 | 基于 `mugsun-boot 2.0.0` 的模块化企业级后端，按需裁剪 GIS / 埋点 / AI，支持可选附带 `mugsun-app` |
-| `starter-service` | 独立业务服务 | 基于 Maven Central `com.mugsun:mugsun-bom:2.0.0` 从零构建独立 Spring Boot 4 业务服务，按需勾选 17 个 Starter |
-| `mobile-app` | 跨端移动应用 | 基于 `mugsun-app 2.0.0`（uni-app x 蒸汽模式）预初始化的五端工程，对齐 `init-app.mjs` 全量参数 |
+| 形态 | 适用场景 |
+| --- | --- |
+| `fullstack`（默认） | 同时生成后端与管理前端，可附带移动端 |
+| `backend` | 按需选择 GIS、埋点和 AI 模块，可附带移动端 |
+| `starter-service` | 从 17 个 Starter 组合独立服务，无需上游源码 |
+| `mobile-app` | 初始化独立的 uni-app x 跨端应用 |
 
-> `cloud`（`mugsun-cloud` 自治领域微服务套件：6 核心必选 + 4 可选服务、默认 8 物理分库、Transactional Outbox、Cell 单元化与 K8s 极简 Profile，零 `src/boot/` 拷贝）已在 `catalog/catalog.json` 中预留为 `planned` 扩展位。
-
-## 核心特性
-
-- **零 Spring Initializr，自举 Spring Boot 4 + Jackson 3**：生成服务基于 JDK 25、Spring Boot `4.1.4`、Jackson `3.1.9`（`tools.jackson.*`）与 Maven Central `com.mugsun:mugsun-bom:2.0.0` 构建，无状态、零数据库依赖。
-- **单一真源（Single Source of Truth）**：所有平台版本、工程形态、可选模块裁剪规则、7 大数据库方言、17 个 Starter 与 5 项可选本地容器服务统一声明在 [`catalog/catalog.json`](./catalog/catalog.json)（v2.0.0），由服务端、Web 规格单与 CLI 共享。
-- **7 大数据库方言与可选本地容器编排**：支持 PostgreSQL 16、MySQL 8.4、达梦 DM8、openGauss 6、人大金仓 KingbaseES 9、Oracle 23 与 SQL Server 2022；按需勾选 RustFS（S3/MinIO 兼容）、PowerJob 5.1、可观测 5 件套、Mailpit 或 Nacos 3，生成 `!test & !prod` 隔离配置与幂等 `scripts/init-env.sh` 零弱口令初始化脚本。
-- **官网同源瑞士规格单与全画幅工程检视器**：与 [`mugsun.com`](https://mugsun.com/) 共用官方朝阳标识与三色体系（纯白/暖石/墨黑与暗黑曜石/琥珀金，无蓝灰卡片墙），一屏双栏细线完成配置；通过全画幅检视器实时查看 `POST /api/v1/preview` 与缓存加速的 `POST /api/v1/preview/file` 语法高亮源码、左栏金线差异、启动步骤、本地服务入口及 CLI/分享链接。
-- **浏览器端秒拼 + 三端一致**：支持 Web Worker 零重压分片拼接（`/api/v1/bundles/*` + `/api/v1/generate/overlay`）、原生下载预热（`/api/v1/generate/prepare`）、单 IP 频控保护，以及 Web、`curl /starter.zip`、`npx create-mugsun` 三端一致契约。
+[能力矩阵](./docs/api-contract.md#数据库能力矩阵)列出七种数据库的迁移方式和功能支持。
+`cloud` 仍在规划中。[后台演示](https://demo.mugsun.com) · [Gitee 镜像](https://gitee.com/mugsun/mugsun-start)
 
 ## 架构与目录
 

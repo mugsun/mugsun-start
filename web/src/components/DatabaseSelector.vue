@@ -153,18 +153,13 @@ async function copyInitHint(text: string) {
 <style scoped>
 .spec-sec {
   min-width: 0;
-  transition: opacity 0.16s;
 }
-
-.spec-sec.is-dimmed {
-  opacity: 0.58;
+.spec-sec.is-dimmed .sec-num {
+  color: var(--faint);
 }
-
-.spec-sec.is-dimmed:hover,
-.spec-sec.is-dimmed:focus-within {
-  opacity: 1;
+.spec-sec.is-dimmed .db-row.el-radio {
+  border-bottom-color: color-mix(in srgb, var(--line) 60%, transparent);
 }
-
 .sec-head {
   display: flex;
   align-items: baseline;

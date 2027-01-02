@@ -79,6 +79,32 @@
 
 > 说明：`starter-service` 零外部源码依赖，无论 `sourcesReady` 各值真假均可生成；当请求 `fullstack` / `backend` / `mobile-app`（或 `includeApp=true`）且所需上游源未就绪时，服务端返回 `503 TEMPLATE_UNAVAILABLE`。
 
+### 数据库能力矩阵
+
+`databases[]` 保留所有旧字段及 `schemaVersion`。以下增量字段由目录提供。
+旧客户端可忽略新字段，新客户端连接旧服务时应将缺失字段视为未知。
+
+| id | xinchuang | localDocker | flywayMode | gis | aiVector | track | demoMode |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| postgresql | false | true | auto | native | native | native | native |
+| mysql | false | true | auto | fallback | fallback | native | unsupported |
+| dameng | true | false | plugin | fallback | fallback | external_required | unsupported |
+| opengauss | true | false | manual | fallback | fallback | external_required | unsupported |
+| kingbase | true | false | manual | fallback | fallback | external_required | unsupported |
+| oracle | false | false | auto | fallback | fallback | external_required | unsupported |
+| sqlserver | false | false | auto | fallback | fallback | external_required | unsupported |
+
+- `xinchuang` 与 `localDocker` 为布尔值，分别表示信创方言与本地数据库容器支持。
+- `flywayMode` 取 `auto`（自动迁移）、`plugin`（达梦插件）或 `manual`。
+  手工模式关闭 Flyway，用 `scripts/init-db.sh` 调用 gsql 或 ksql，
+  按归档中实际存在的版本顺序执行迁移，如 V1、V18、V19、V20、V21。
+- 表末四列属于嵌套对象 `featureSupport`。GIS、AI 原生能力分别使用 PostGIS、
+  pgvector。降级时使用 Java 空间计算（无 PostGIS MVT）或关键词、外置向量库。
+  openGauss V1 跳过 gis_feature 且无 embedding 列。`external_required` 表示
+  需单独的 PostgreSQL 或 MySQL 埋点库。演示模式仅 PostgreSQL 原生支持。
+- CLI 对 metadata 与 healthz 的 `catalogVersion` 不一致或服务端低于 CLI 包版本
+  输出双语环境对应的警告，版本提示本身不改变退出码。交付选项按目录 ID 回传布尔值。
+
 ---
 
 ## 3. 统一请求模型 `GenerateRequest`
@@ -214,7 +240,7 @@
 | `PC_LOCKFILE_MISSING` | `fullstack` 使用的本地 PC 快照缺少 `pnpm-lock.yaml` | `warning` | 在 README 提示补锁，CI 和镜像显式使用 `--no-frozen-lockfile`。发布模式缺锁或任何模式的锁文件校验失败均返回 `503 TEMPLATE_UNAVAILABLE` |
 | `TRACK_UNSUPPORTED_DATABASE` | `modules` 含 `track` 且 `database` 不在 `{postgresql, mysql}` | `warning` | 保留 `mugsun-boot-track` 代码，在生成配置中默认写入 `MUGSUN_TRACK_ENABLED=false` 并注释说明如何通过 `TRACK_JDBC_URL` 指向独立 PG/MySQL 实例 |
 | `FLYWAY_MANUAL_INIT_REQUIRED` | `projectType` 为 `fullstack`/`backend` 且 `database` 为 `opengauss` 或 `kingbase` | `warning` | 生成配置中写入 `spring.flyway.enabled=false`，并在 `nextSteps` 与 `README.md` 给出 `gsql`/`ksql` 基线导入命令 |
-| `DIALECT_EXTENSION_FALLBACK` | `database != "postgresql"` 且 `modules` 含 `gis` 或 `ai` | `info` | 提示 PostGIS / pgvector 扩展在非 PG 方言下自动回落至 Java 空间计算 / 关键词检索 |
+| `DIALECT_EXTENSION_FALLBACK` | 平台工程选中 `gis` 或 `ai` 且对应能力为 `fallback` | `info` | 只说明所选模块的降级。两者均降级时合并为一条双语提示 |
 | `STARTER_DATABASE_TEST_H2` | `projectType == "starter-service"` 且 `starters` 含 `mybatis` 或 `test` | `info` | 自动补充测试期 `com.h2database:h2`（`scope=test`）与 `application-test.yml`，保证离线 `mvn test` 绿灯 |
 | `STARTER_REDIS_DEV_FALLBACK` | `projectType == "starter-service"` 且 `starters` 含 `cache` | `info` | 测试类自动标注 `@ActiveProfiles("test")` 且 `application-test.yml` 置 `mugsun.cache.dev-fallback-mode=mock` |
 | `STARTER_CLOUD_OFFLINE_TEST` | `projectType == "starter-service"` 且 `starters` 含 `cloud` | `info` | `application-test.yml` 自动关闭 Nacos 服务发现与 Sentinel，保证离线 `mvn test` 绿灯 |
@@ -288,27 +314,19 @@
     "infraServices": ["minio", "powerjob"],
     "includeApp": false
   },
-  "warnings": [
-    {
-      "code": "DIALECT_EXTENSION_FALLBACK",
-      "severity": "info",
-      "field": "database",
-      "message": {
-        "zh": "...",
-        "en": "..."
-      }
-    }
-  ],
+  "warnings": [],
   "nextSteps": {
     "zh": [
       "unzip acme-erp.zip && cd acme-erp",
       "./scripts/init-env.sh && docker compose up -d",
-      "set -a && source .env && set +a && cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run"
+      "set -a && source .env && set +a && cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run",
+      "cd frontend && pnpm install && pnpm dev"
     ],
     "en": [
       "unzip acme-erp.zip && cd acme-erp",
       "./scripts/init-env.sh && docker compose up -d",
-      "set -a && source .env && set +a && cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run"
+      "set -a && source .env && set +a && cd backend && ./mvnw -pl mugsun-boot-server -am spring-boot:run",
+      "cd frontend && pnpm install && pnpm dev"
     ]
   },
   "cliCommand": "npx create-mugsun acme-erp --type fullstack --group-id com.acme --artifact-id acme-erp --database postgresql --modules gis,ai",

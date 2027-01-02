@@ -5,6 +5,7 @@ import { mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import { i18n } from '@/i18n'
 import zh from '@/i18n/zh'
+import en from '@/i18n/en'
 import { api } from '@/api'
 import { buildMockMetadata } from '@/api/mock'
 import {
@@ -259,7 +260,12 @@ describe('Swiss Editorial Specification Sheet Vue components', () => {
       })
 
       expect(wrapper.find('kbd').exists()).toBe(false)
-      const trackWarn = wrapper.find('[data-warning-code="TRACK_UNSUPPORTED_DATABASE"]')
+      const count = wrapper.get('[data-testid="warning-count"]')
+    expect(count.text()).toContain('2')
+    await count.trigger('click')
+    expect(wrapper.findAll('#all-impacts li')).toHaveLength(2)
+    expect(wrapper.get('#all-impacts').text()).toContain('MVT')
+    const trackWarn = wrapper.find('[data-warning-code="TRACK_UNSUPPORTED_DATABASE"]')
       expect(trackWarn.exists()).toBe(true)
       expect(trackWarn.text()).not.toContain('TRACK_UNSUPPORTED_DATABASE')
 
@@ -589,9 +595,112 @@ describe('Swiss Editorial Specification Sheet Vue components', () => {
       )
       await nextTick()
       expect(banner.text()).toContain('基础包已缓存')
+      const skills = wrapper.get('[data-testid="skills-guide"]')
+      expect(skills.text()).toContain('npx skills add mugsun/mugsun-skills')
+      for (const downloadedType of ['backend', 'fullstack', 'mobile-app', 'starter-service'] as const) {
+        await wrapper.setProps({ downloadedType })
+        expect(skills.text()).toContain(zh.skills.prompt[downloadedType])
+        expect(zh.skills.prompt[downloadedType].endsWith('先只给方案，不修改文件')).toBe(true)
+      }
+      await wrapper.setProps({ showSkills: false })
+      expect(wrapper.find('[data-testid="skills-guide"]').exists()).toBe(false)
+      await wrapper.setProps({ showSkills: true })
+      await wrapper.get('[data-testid="skip-skills"]').trigger('click')
+      expect(wrapper.find('[data-testid="skills-guide"]').exists()).toBe(false)
       wrapper.unmount()
     } finally {
       i18n.global.locale.value = prevLocale
+    }
+  })
+
+  it('shows localized Skills tips only after download and resets skip on reopening', async () => {
+    await loadMetadata()
+    const previous = i18n.global.locale.value
+    const wrapper = mount(StartDrawer, {
+      props: { modelValue: true, narrow: true, downloaded: false },
+      global: { plugins: [ElementPlus, i18n], stubs: { ElDrawer: { template: '<div><slot /></div>' } } }
+    })
+    const card = '[data-testid="skills-guide"]'
+    try {
+      expect(wrapper.find(card).exists()).toBe(false)
+      i18n.global.locale.value = 'en'
+      await wrapper.setProps({ downloaded: true })
+      expect(wrapper.get(card).text()).toContain(en.skills.title)
+      expect(wrapper.get(card).get('[data-testid="copy-skills"]').text()).toBe(en.drawer.copy)
+      expect(wrapper.get(card).get('[data-testid="copy-prompt"]').text()).toBe(en.drawer.copy)
+      for (const downloadedType of ['backend', 'fullstack', 'mobile-app', 'starter-service'] as const) {
+        await wrapper.setProps({ downloadedType })
+        expect(wrapper.get(card).text()).toContain(en.skills.prompt[downloadedType])
+        expect(en.skills.prompt[downloadedType]).toMatch(/plan only\. Do not change files\.$/)
+      }
+      await wrapper.get('[data-testid="skip-skills"]').trigger('click')
+      expect(wrapper.find(card).exists()).toBe(false)
+      await wrapper.setProps({ modelValue: false })
+      i18n.global.locale.value = 'zh-CN'
+      await wrapper.setProps({ modelValue: true })
+      expect(wrapper.get(card).text()).toContain(zh.skills.title)
+      expect(wrapper.get(card).text()).toContain(zh.skills.prompt['starter-service'])
+    } finally {
+      wrapper.unmount()
+      i18n.global.locale.value = previous
+    }
+  })
+
+  it('walks all five steps and shares choices with expert mode without silently dropping modules', async () => {
+    const wrapper = mount(App, { attachTo: document.body, global: { plugins: [ElementPlus, i18n] } })
+    try {
+      await vi.waitFor(() => expect(wrapper.find('[data-testid="guided-wizard"]').exists()).toBe(true))
+      const click = (selector: string) => wrapper.get(selector).trigger('click')
+      const advance = () => click('[data-testid="wizard-next"]')
+      expect(wrapper.get('[data-testid="mode-guided"]').attributes('aria-pressed')).toBe('true')
+      await click('[data-goal="webMobile"]')
+      expect(form.includeApp).toBe(true)
+      await advance()
+      await click('[data-scale="growth"]')
+      expect(wrapper.get('aside').text()).not.toContain('Cell/Split')
+      await advance()
+      await click('[data-requirement="domestic"]')
+      expect(form.database).toBe('dameng')
+      await advance()
+      await click('[data-db="opengauss"]')
+      expect(wrapper.get('[data-impact="flyway"]').attributes('data-status')).toBe('external_required')
+      await advance()
+      await wrapper.get('[data-module="track"]').setValue(true)
+      await wrapper.get('[data-module="ai"]').setValue(true)
+      expect(wrapper.get('[data-impact="track"]').text()).toContain('TRACK_JDBC_URL')
+      await click('[data-testid="switch-pg"]')
+      expect(form.database).toBe('postgresql')
+      expect(form.modules).toEqual(['track', 'ai'])
+      await click('[data-testid="mode-expert"]')
+      expect(wrapper.get('[data-testid="spec-sheet"]').isVisible()).toBe(true)
+      expect(wrapper.findAll('[data-testid="db-impact"]')).toHaveLength(1)
+      form.database = 'mysql'
+      await click('[data-testid="mode-guided"]')
+      expect(form.database).toBe('mysql')
+      expect(form.modules).toEqual(['track', 'ai'])
+      await click('[data-step="goal"]')
+      await click('[data-goal="service"]')
+      await click('[data-step="extras"]')
+      expect(wrapper.findAll('[data-scene]')).toHaveLength(6)
+      await click('[data-scene="persistence"]')
+      expect(form.starters).toContain('mybatis')
+    } finally {
+      wrapper.unmount()
+      localStorage.removeItem('mugsun-start-mode')
+    }
+  })
+
+  it('opens a shared database selection directly in expert mode', async () => {
+    const original = location.href
+    history.replaceState(null, '', '?db=mysql&modules=ai')
+    const wrapper = mount(App, { global: { plugins: [ElementPlus, i18n] } })
+    try {
+      await vi.waitFor(() => expect(wrapper.get('[data-testid="mode-expert"]').attributes('aria-pressed')).toBe('true'))
+      expect(form.database).toBe('mysql')
+      expect(form.modules).toEqual(['ai'])
+    } finally {
+      wrapper.unmount()
+      history.replaceState(null, '', original)
     }
   })
 

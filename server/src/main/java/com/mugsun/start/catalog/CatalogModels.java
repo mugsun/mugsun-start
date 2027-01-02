@@ -100,6 +100,9 @@ public final class CatalogModels {
 			String purpose) {
 	}
 
+	public record FeatureSupport(String gis, String aiVector, String track, String demoMode) {
+	}
+
 	public record DatabaseSpec(
 			String id,
 			boolean isDefault,
@@ -116,7 +119,11 @@ public final class CatalogModels {
 			String dockerImage,
 			boolean trackSupported,
 			String trackFlywayLocations,
-			LocalizedText warnings) {
+			LocalizedText warnings,
+			boolean xinchuang,
+			boolean localDocker,
+			String flywayMode,
+			FeatureSupport featureSupport) {
 	}
 
 	public record StarterSpec(

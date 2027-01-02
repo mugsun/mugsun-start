@@ -617,13 +617,17 @@ public class GenerateRequestValidator {
 						"Flyway auto-migration is disabled by default for this dialect (spring.flyway.enabled=false); run the baseline SQL script manually before first startup."
 								+ (enHint.isEmpty() ? "" : " " + enHint)));
 			}
-			if (!"postgresql".equals(database.id()) && (modules.contains("gis") || modules.contains("ai"))) {
-				warnings.add(GenerationWarning.of(
-						"DIALECT_EXTENSION_FALLBACK",
-						"info",
-						"database",
-						"非 PostgreSQL 方言不含 PostGIS 与 pgvector 扩展：GIS 空间查询自动回落应用层计算（无 MVT 矢量瓦片），AI 知识库回落关键词或外置向量库检索。",
-						"Non-PostgreSQL dialects lack PostGIS and pgvector extensions: GIS spatial queries fall back to Java-side evaluation (without MVT tiles) and AI RAG falls back to keyword or external vector search."));
+			var support = database.featureSupport();
+			boolean gis = modules.contains("gis") && "fallback".equals(support.gis());
+			boolean ai = modules.contains("ai") && "fallback".equals(support.aiVector());
+			if (gis || ai) {
+				String zh = gis ? "GIS 空间查询回落到 Java 计算，不提供 PostGIS MVT 矢量瓦片。" : "";
+				String en = gis ? "GIS spatial queries use Java calculations without PostGIS MVT tiles." : "";
+				if (ai) {
+					zh += "AI 知识库缺少 pgvector，向量检索回落到关键词检索或外置向量库。";
+					en += (gis ? " " : "") + "AI vector search falls back to keywords or an external vector store without pgvector.";
+				}
+				warnings.add(GenerationWarning.of("DIALECT_EXTENSION_FALLBACK", "info", "database", zh, en));
 			}
 		}
 		if ("starter-service".equals(projectType.id())) {

@@ -480,6 +480,26 @@ function hydrateDefaultsFromMetadata(m: Metadata) {
 /* ---------- metadata 加载（只采用最新一次，取消旧请求） ---------- */
 let metaCtrl: AbortController | null = null
 let hydratedOnce = false
+
+function reconcileSelection(m: Metadata) {
+  const ids = new Set(m.databases.map((d) => d.id))
+  const modules = form.modules.filter((id) => m.modules.some((mod) => mod.id === id))
+  const starters = form.starters.filter((id) => m.starters.some((s) => s.id === id))
+  if (ids.has(form.database) && modules.length === form.modules.length && starters.length === form.starters.length) return
+  if (!ids.has(form.database)) {
+    form.database = ids.has(m.defaults.database) ? m.defaults.database : (m.databases[0]?.id ?? '')
+  }
+  form.modules = modules
+  form.starters = starters
+  previewCtrl?.abort()
+  previewCtrl = null
+  preview.value = null
+  previewRequestKey.value = ''
+  previewState.value = 'idle'
+  previewError.value = null
+  preparedGuide.value = null
+  resetPreviewFile()
+}
 export async function loadMetadata() {
   metaCtrl?.abort()
   const ctrl = (metaCtrl = new AbortController())
@@ -493,6 +513,7 @@ export async function loadMetadata() {
       hydrateDefaultsFromMetadata(m)
       if (pendingSearch) applyParsedShare(m, pendingSearch)
     }
+    reconcileSelection(m)
     metaState.value = 'ready'
   } catch (e) {
     if (isAbort(e) || ctrl !== metaCtrl) return

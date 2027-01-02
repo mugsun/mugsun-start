@@ -17,6 +17,42 @@ const en: typeof zh = {
       create: 'Create'
     }
   },
+  guide: {
+    guided: 'Guided setup', novice: 'For beginners', expert: 'Expert setup', sheet: 'Single page', mode: 'Setup mode',
+    steps: { goal: 'Goal', scale: 'Team & scale', requirement: 'Compliance', database: 'Database', extras: 'Extensions' },
+    questions: {
+      goal: 'What are you building?', scale: 'How will your team and workload grow?', requirement: 'Which requirements apply?',
+      database: 'Which database do you prefer?', extras: 'Which extensions do you need?', service: 'Choose a service scenario', mobile: 'Review the mobile app'
+    },
+    goals: {
+      admin: 'Full admin console', backend: 'Backend APIs only', webMobile: 'Web and mobile',
+      service: 'Standalone service', mobile: 'Mobile app only', evaluate: 'Evaluate microservices'
+    },
+    scales: { prototype: 'Prototype', small: 'Small or medium business', growth: 'Growing traffic', domains: 'Teams release by domain with separate databases' },
+    requirements: { none: 'No requirements', domestic: 'Chinese domestic database', sm4: 'SM4-GCM transport', audit: 'Compliance review guidance' },
+    scenes: { api: 'Lightweight API', persistence: 'Persistence', cache: 'Caching and locks', events: 'Messaging and transactions', reporting: 'Reporting', integration: 'Systems integration' },
+    custom: 'Your custom starters are preserved. Selecting a scenario replaces this set.',
+    noDb: 'The mobile app connects to an existing API and needs no database.', noStorage: 'These starters need no database. Choose a persistence scenario for container support.',
+    auto: 'Recommend one', domestic: 'Domestic', addApp: 'Include mobile app', why: 'Why this setup', skills: 'Show Mugsun Skills tips after download',
+    prev: 'Back', next: 'Continue', review: 'Review full specification', edit: 'Edit', progress: 'Setup progress', result: 'Current setup',
+    impacts: 'View all {count} impacts', collapse: 'Hide {count} impacts'
+  },
+  impact: {
+    title: 'Database impact', switch: 'Switch to PostgreSQL', keep: 'Accept fallback', kept: 'Fallback accepted',
+    feature: { gis: 'GIS', ai: 'AI vectors', track: 'Track', docker: 'Local Docker', flyway: 'Flyway' },
+    status: { native: 'Native', fallback: 'Fallback', external_required: 'Setup required', unsupported: 'Unsupported' },
+    remove: { gis: 'Remove GIS', ai: 'Remove AI', track: 'Remove Track' }
+  },
+  skills: {
+    title: 'Continuing with AI? Install Mugsun Skills (optional)',
+    install: 'Install command', first: 'First prompt', skip: 'Skip for now',
+    prompt: {
+      fullstack: 'Plan an admin page with a matching API using this project structure. Skip secrets and private configuration. Give me a plan only. Do not change files.',
+      backend: 'Plan a business API and tests for the backend modules. Skip secrets and private configuration. Give me a plan only. Do not change files.',
+      'starter-service': 'Plan a service endpoint and tests using the selected starters. Skip secrets and private configuration. Give me a plan only. Do not change files.',
+      'mobile-app': 'Plan a cross-platform list page using the mobile app structure. Skip secrets and private configuration. Give me a plan only. Do not change files.'
+    }
+  },
   masthead: {
     title: 'Create a Mugsun project',
     stamp: 'v{catalog} · JDK {java} · Spring Boot {boot}',
@@ -369,7 +405,6 @@ const en: typeof zh = {
     actionRemoveTrack: 'Remove Analytics',
     manualInit: '{db} requires running ./scripts/init-db.sh before first launch to apply baseline and incremental SQL migrations in order.',
     actionViewInit: 'View init command',
-    fallbackInfo: '{db} lacks PostGIS/pgvector; {mods} will run in app-level fallback mode automatically.',
     starterH2: 'Test-scoped H2 is added automatically so offline ./mvnw test passes.',
     starterRedis: 'Redis is required in production; tests automatically use an in-memory mock.',
     starterCloud: 'Connects to Nacos at runtime; test profile disables discovery for offline tests.',
