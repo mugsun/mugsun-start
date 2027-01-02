@@ -673,8 +673,10 @@ describe('Swiss Editorial Specification Sheet Vue components', () => {
       expect(form.modules).toEqual(['track', 'ai'])
       await click('[data-testid="mode-expert"]')
       expect(wrapper.get('[data-testid="spec-sheet"]').isVisible()).toBe(true)
-      expect(wrapper.findAll('[data-testid="db-impact"]')).toHaveLength(1)
+      expect(wrapper.findAll('[data-testid="db-impact"]')).toHaveLength(0)
       form.database = 'mysql'
+      await flushPromises()
+      expect(wrapper.findAll('[data-testid="db-impact"]')).toHaveLength(1)
       await click('[data-testid="mode-guided"]')
       expect(form.database).toBe('mysql')
       expect(form.modules).toEqual(['track', 'ai'])

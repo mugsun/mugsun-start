@@ -421,7 +421,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                   :dimmed="dbSectionDimmed"
                 />
 
-                <DbImpactCard v-if="expert && currentTypeMeta?.supportsDatabase" />
+                <DbImpactCard v-if="expert && currentTypeMeta?.supportsDatabase" :non-native-only="true" />
                 <!-- starter-service 勾选 cloud Starter 时，05 本地容器（Nacos 3）落于左栏 03 下方 -->
                 <InfraServiceSelector v-if="currentTypeMeta?.supportsStarters" />
               </template>
@@ -564,30 +564,30 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   flex: none;
   display: flex;
   justify-content: center;
-  padding: 20px 32px 0;
+  padding: 14px 32px 0;
 }
 
 .masthead-in {
   width: 100%;
   max-width: 1080px;
-  padding-bottom: 16px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--line-2);
 }
 
 .mode-switch {
   display: flex;
   gap: 20px;
-  margin-top: 15px;
+  margin-top: 8px;
 }
 .mode-switch button {
   appearance: none;
   background: transparent;
   color: var(--faint);
-  font: 600 15px/1.5 var(--sans);
+  font: 600 14px/1.4 var(--sans);
   text-align: left;
   border: 0;
-  border-bottom: 3px solid transparent;
-  padding: 5px 0;
+  border-bottom: 2px solid transparent;
+  padding: 3px 0;
   cursor: pointer;
 }
 .mode-switch button[aria-pressed="true"] { border-color: var(--sun); color: var(--ink); }
@@ -637,19 +637,19 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 }
 
 .col-left {
-  padding: 32px 48px 28px 0;
+  padding: 20px 48px 18px 0;
   border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
-  gap: 32px;
+  gap: 24px;
   min-width: 0;
 }
 
 .col-right {
-  padding: 32px 0 28px 48px;
+  padding: 20px 0 18px 48px;
   display: flex;
   flex-direction: column;
-  gap: 30px;
+  gap: 22px;
   min-width: 0;
 }
 

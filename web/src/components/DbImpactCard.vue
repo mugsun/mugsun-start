@@ -5,9 +5,12 @@ import { currentDatabaseMeta, currentTypeMeta, form, metadata, removeModule, toR
 import { databaseImpacts, type Impact } from '@/lib/capabilities'
 import { loc } from '@/lib/l10n'
 
+const props = withDefaults(defineProps<{ nonNativeOnly?: boolean }>(), { nonNativeOnly: false })
 const emit = defineEmits<{ switched: [] }>()
 const { locale, t } = useI18n()
-const rows = computed(() => metadata.value ? databaseImpacts(toRequest(), metadata.value) : [])
+const allRows = computed(() => metadata.value ? databaseImpacts(toRequest(), metadata.value) : [])
+const rows = computed(() => (props.nonNativeOnly ? allRows.value.filter((r) => r.status !== 'native') : allRows.value))
+const visible = computed(() => Boolean(currentDatabaseMeta.value) && (!props.nonNativeOnly || rows.value.length > 0))
 const marks = { native: '✓', fallback: '⚠', external_required: '⚒', unsupported: '×' }
 const accepted = ref<Impact['id'][]>([])
 watch(() => form.database, () => { accepted.value = [] })
@@ -18,7 +21,7 @@ function switchDatabase() {
 </script>
 
 <template>
-  <section v-if="currentDatabaseMeta" class="impacts" data-testid="db-impact" aria-live="polite">
+  <section v-if="visible" class="impacts" data-testid="db-impact" aria-live="polite">
     <h3>{{ t('impact.title') }} · {{ loc(currentDatabaseMeta.name, locale) }}</h3>
     <p v-if="!rows.length && currentTypeMeta?.supportsStarters">{{ t('guide.noStorage') }}</p>
     <div v-for="row in rows" :key="row.id" class="impact" :data-impact="row.id" :data-status="row.status">
